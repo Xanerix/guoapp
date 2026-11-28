@@ -80,6 +80,15 @@ kotlin {
 
 flutter { source = "../.." }
 
+dependencies {
+    val media3Version = "1.9.2"
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-rtsp:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-smoothstreaming:$media3Version")
+}
+
 tasks.withType<JavaCompile>().configureEach {
     if (name.contains("Release")) {
         doFirst {

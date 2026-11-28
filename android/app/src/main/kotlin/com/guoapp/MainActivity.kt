@@ -75,6 +75,7 @@ class MainActivity : FlutterActivity() {
     private var permissionResult: MethodChannel.Result? = null
     private var textInput: TextInputBridge? = null
     private var mediaControls: MediaControls? = null
+    private var exoPlayer: ExoPlayerBridge? = null
     private var headroomReadAt = 0L
     private var thermalHeadroom: Double? = null
     private var deviceChannel: MethodChannel? = null
@@ -284,6 +285,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        exoPlayer?.dispose()
+        exoPlayer = null
         pictureInPictureReceiver?.let { unregisterReceiver(it) }
         pictureInPictureReceiver = null
         super.onDestroy()
@@ -335,6 +338,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         textInput = TextInputBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         mediaControls = MediaControls(this, flutterEngine.dartExecutor.binaryMessenger)
+        exoPlayer?.dispose()
+        exoPlayer = ExoPlayerBridge(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/device")
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->

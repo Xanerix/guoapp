@@ -211,6 +211,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
       preopen: widget.store.playbackPreferences.preopens(
         television: AppScope.of(context).television,
       ),
+      television: AppScope.of(context).television,
     );
     handle.session.start(index, position: position);
     await Navigator.of(context, rootNavigator: true).push(

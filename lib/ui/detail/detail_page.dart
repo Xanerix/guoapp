@@ -263,6 +263,7 @@ class _DetailPageState extends State<DetailPage> {
     preopen: widget.store.playbackPreferences.preopens(
       television: AppScope.of(context).television,
     ),
+    television: AppScope.of(context).television,
   );
 
   void _detailsChanged() {

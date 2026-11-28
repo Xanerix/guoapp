@@ -1,6 +1,65 @@
 import 'dart:async';
 
+import 'package:duanju_app/android_exo_player.dart';
 import 'package:media_kit/media_kit.dart';
+
+class FakeSeamlessPlatform extends PlatformPlayer
+    implements SeamlessQueuePlayer {
+  FakeSeamlessPlatform() : super(configuration: const PlayerConfiguration());
+
+  final queued = <({String url, Map<String, String> headers, String tag})>[];
+  var clearCalls = 0;
+  var advanceCalls = 0;
+  var speedBytesPerSecond = 0;
+  final _transitions = StreamController<({String tag, bool auto})>.broadcast(
+    sync: true,
+  );
+
+  @override
+  Stream<({String tag, bool auto})> get onQueueTransition =>
+      _transitions.stream;
+
+  void emitTransition(String tag, {bool auto = true}) {
+    _transitions.add((tag: tag, auto: auto));
+  }
+
+  @override
+  Future<void> setNextItem(
+    String url, {
+    Map<String, String> headers = const {},
+    required String tag,
+  }) async {
+    queued.add((url: url, headers: headers, tag: tag));
+  }
+
+  @override
+  Future<void> clearNextItem() async {
+    clearCalls++;
+    queued.clear();
+  }
+
+  @override
+  Future<bool> advanceNextItem({bool play = true}) async {
+    advanceCalls++;
+    return queued.isNotEmpty;
+  }
+
+  @override
+  Future<int?> networkSpeedBytesPerSecond() async => speedBytesPerSecond;
+
+  @override
+  Future<Map<String, Object?>?> videoDiagnostics() async => const {
+    'backend': 'exoplayer',
+    'software': false,
+    'lowMemory': true,
+    'videoCodec': 'video/avc',
+    'audioCodec': 'audio/mp4a-latm',
+    'fps': 30.0,
+    'width': 1080,
+    'height': 1920,
+    'droppedFrames': 0,
+  };
+}
 
 class FakePlayer implements Player {
   @override

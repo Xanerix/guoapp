@@ -2,10 +2,18 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/binary"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func cencTestBox(kind string, parts ...[]byte) []byte {
@@ -121,5 +129,121 @@ func TestCENCRequestRange(t *testing.T) {
 		if valid != (expected[2] == 1) || valid && (start != expected[0] || end != expected[1]) {
 			t.Errorf("%q 解析成 %d-%d %v", header, start, end, valid)
 		}
+	}
+}
+
+func TestStreamCENCQueryAndPrefetch(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	_, _, media := cencTestFile(key, nil, [2]uint32{})
+	second := uint32(media + 40 + 33 + len("gap between chunks"))
+	file, plain, _ := cencTestFile(key, nil, [2]uint32{uint32(media), second})
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("ETag", `"v1"`)
+		http.ServeContent(w, r, "test.mp4", time.Unix(1700000000, 0), bytes.NewReader(file))
+	}))
+	defer upstream.Close()
+
+	engine := &nativeEngine{downloader: &Downloader{client: upstream.Client()}}
+	stream, err := engine.streamServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stream.server.Close() })
+
+	choice := nativePlaybackChoices(ProviderMedia{
+		URL:     upstream.URL + "/video.mp4",
+		CENCKey: key,
+	}, 0)
+	plan, err := engine.nativeOpenPlayback(context.Background(), choice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { engine.nativeReleasePlayback(plan.Session) })
+	if plan.DecryptedURL != plan.URL+"?decrypt=1" {
+		t.Fatalf("unexpected decrypted url: %q", plan.DecryptedURL)
+	}
+
+	engine.mu.Lock()
+	streamToken := engine.playbacks[plan.Session].streamSession
+	engine.mu.Unlock()
+	stream.nativePrefetch(context.Background(), streamToken, plan.URL, 0)
+
+	rawResp, err := http.Get(plan.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawBody, _ := io.ReadAll(rawResp.Body)
+	rawResp.Body.Close()
+	if !bytes.Equal(rawBody, file) {
+		t.Fatalf("raw stream should stay encrypted for mpv")
+	}
+
+	decResp, err := http.Get(plan.DecryptedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decBody, _ := io.ReadAll(decResp.Body)
+	decResp.Body.Close()
+	if decResp.StatusCode != http.StatusOK {
+		t.Fatalf("decrypted status=%d", decResp.StatusCode)
+	}
+	if !bytes.Equal(decBody[media:], plain) {
+		t.Fatalf("decrypted stream payload mismatch")
+	}
+	if !bytes.Contains(decBody[:media], []byte("avc1")) || bytes.Contains(decBody[:media], []byte("encv")) {
+		t.Fatalf("decrypted stream header still encrypted")
+	}
+
+	rangeReq, _ := http.NewRequest(http.MethodGet, plan.DecryptedURL, nil)
+	rangeReq.Header.Set("Range", "bytes=10-80")
+	rangeResp, err := http.DefaultClient.Do(rangeReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rangeBody, _ := io.ReadAll(rangeResp.Body)
+	rangeResp.Body.Close()
+	if rangeResp.StatusCode != http.StatusPartialContent || !bytes.Equal(rangeBody, decBody[10:81]) {
+		t.Fatalf("decrypted range mismatch status=%d len=%d", rangeResp.StatusCode, len(rangeBody))
+	}
+}
+
+func TestStreamLocalCENCDecrypt(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	_, _, media := cencTestFile(key, nil, [2]uint32{})
+	second := uint32(media + 40 + 33 + len("gap between chunks"))
+	file, plain, _ := cencTestFile(key, nil, [2]uint32{uint32(media), second})
+
+	localPath := filepath.Join(t.TempDir(), "episode.mp4")
+	if err := os.WriteFile(localPath, file, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := &nativeEngine{downloader: &Downloader{client: http.DefaultClient}}
+	stream, err := engine.streamServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stream.server.Close() })
+
+	plan := engine.attachLocalDecryptedStream(context.Background(), nativePlan{
+		Local: true,
+		URL:   localPath,
+		Key:   hex.EncodeToString(key),
+	})
+	t.Cleanup(func() { engine.nativeReleasePlayback(plan.Session) })
+	if plan.DecryptedURL == "" || plan.Session == "" {
+		t.Fatalf("expected decrypted url and session for local cenc")
+	}
+
+	resp, err := http.Get(plan.DecryptedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(body[media:], plain) {
+		t.Fatalf("local decrypted payload mismatch status=%d", resp.StatusCode)
 	}
 }
