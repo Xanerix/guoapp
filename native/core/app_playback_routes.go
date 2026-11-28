@@ -105,7 +105,19 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		return nativePlan{}, err
 	}
 	plan.URL, choice.streamSession = stream.nativeOpen(choice.source, media)
+	if len(media.CENCKey) > 0 {
+		plan.DecryptedURL = plan.URL + "?decrypt=1"
+	}
 	choice.created = time.Now()
+	engine.registerPlayback(plan.Session, choice, stream)
+	if err := ctx.Err(); err != nil {
+		engine.nativeReleasePlayback(plan.Session)
+		return nativePlan{}, err
+	}
+	return plan, nil
+}
+
+func (engine *nativeEngine) registerPlayback(session string, choice nativePlaybackChoice, stream *nativeStreamServer) {
 	engine.mu.Lock()
 	if engine.playbacks == nil {
 		engine.playbacks = map[string]nativePlaybackChoice{}
@@ -127,16 +139,36 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		expired = append(expired, engine.playbacks[oldest].streamSession)
 		delete(engine.playbacks, oldest)
 	}
-	engine.playbacks[plan.Session] = choice
+	engine.playbacks[session] = choice
 	engine.mu.Unlock()
 	for _, token := range expired {
 		stream.nativeRelease(token)
 	}
-	if err := ctx.Err(); err != nil {
-		engine.nativeReleasePlayback(plan.Session)
-		return nativePlan{}, err
+}
+
+func (engine *nativeEngine) attachLocalDecryptedStream(ctx context.Context, plan nativePlan) nativePlan {
+	if !plan.Local || plan.Key == "" || plan.URL == "" {
+		return plan
 	}
-	return plan, nil
+	key, err := hex.DecodeString(plan.Key)
+	if err != nil || len(key) == 0 {
+		return plan
+	}
+	stream, err := engine.streamServer()
+	if err != nil {
+		return plan
+	}
+	if err := stream.ensureLoopback(ctx); err != nil {
+		return plan
+	}
+	decryptedURL, streamSession := stream.nativeOpenLocalCENC(plan.URL, key)
+	plan.DecryptedURL = decryptedURL
+	plan.Session = streamSession
+	engine.registerPlayback(plan.Session, nativePlaybackChoice{
+		streamSession: streamSession,
+		created:       time.Now(),
+	}, stream)
+	return plan
 }
 
 func (engine *nativeEngine) nativeNextPlayback(ctx context.Context, session string) (nativePlan, error) {

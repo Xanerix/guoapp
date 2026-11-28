@@ -127,4 +127,22 @@ void main() {
     expect(size(VideoFit.ratio4x3), const Size(360, 480));
     expect(size(VideoFit.ratio16x9), const Size(360, 640));
   });
+
+  test('android player engine defaults to exoplayer and round trips', () {
+    expect(
+      PlaybackPreferences.fromJson(const {'speed': 1}).androidEngine,
+      AndroidPlayerEngine.exoplayer,
+    );
+    expect(
+      PlaybackPreferences.fromJson(const {
+        'androidEngine': 'unknown',
+      }).androidEngine,
+      AndroidPlayerEngine.exoplayer,
+    );
+    const mpv = PlaybackPreferences(androidEngine: AndroidPlayerEngine.mpv);
+    expect(
+      PlaybackPreferences.fromJson(mpv.toJson()).androidEngine,
+      AndroidPlayerEngine.mpv,
+    );
+  });
 }

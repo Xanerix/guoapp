@@ -117,6 +117,7 @@ type nativePlan struct {
 	DanmakuID       string            `json:"danmakuId,omitempty"`
 	Local           bool              `json:"local"`
 	URL             string            `json:"url"`
+	DecryptedURL    string            `json:"decryptedUrl,omitempty"`
 	Headers         map[string]string `json:"headers"`
 	Key             string            `json:"decryptionKey,omitempty"`
 	Quality         int               `json:"quality"`
@@ -453,6 +454,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return true, engine.downloads.finishConversion(input.JobID, input.Command)
 	case "localPlayback":
 		plan, _, err := engine.downloads.localPlan(input.Drama.ID, input.Index)
+		if err == nil {
+			plan = engine.attachLocalDecryptedStream(ctx, plan)
+		}
 		return plan, err
 	case "catalog":
 		return engine.nativeCatalog(ctx, input)
@@ -660,6 +664,9 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 	}
 	if !input.Force && engine.downloads != nil {
 		if plan, found, err := engine.downloads.localPlan(input.Drama.ID, input.Index); found || err != nil {
+			if err == nil {
+				plan = engine.attachLocalDecryptedStream(ctx, plan)
+			}
 			return plan, err
 		}
 	}

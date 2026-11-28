@@ -25,6 +25,7 @@ import (
 type nativeStreamAsset struct {
 	kind        string
 	address     string
+	localFile   string
 	data        []byte
 	contentType string
 	total       int64
@@ -45,6 +46,7 @@ type nativeStreamSession struct {
 	lastUsed     time.Time
 	diagnosticID string
 	cencKey      []byte
+	cencAuto     bool
 	cencMu       sync.Mutex
 	cenc         *cencLayout
 }
@@ -203,7 +205,7 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 	stream.listenerMu.Lock()
 	origin := stream.address
 	stream.listenerMu.Unlock()
-	session := &nativeStreamSession{origin: origin, assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials, source: source, diagnosticID: nativeStreamID(token)}
+	session := &nativeStreamSession{origin: origin, assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...), ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials, source: source, diagnosticID: nativeStreamID(token)}
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -395,6 +397,10 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 	stop := context.AfterFunc(session.ctx, cancel)
 	defer stop()
 	writer.Header().Set("Cache-Control", "no-store")
+	if len(session.cencKey) > 0 && asset.kind == "media" && (session.cencAuto || request.URL.Query().Get("decrypt") == "1") {
+		stream.nativeServeDecrypted(ctx, writer, request, session, asset)
+		return
+	}
 	if len(asset.data) > 0 && asset.total > int64(len(asset.data)) {
 		if stream.nativeServePrefix(ctx, writer, request, session, asset) {
 			return
@@ -420,10 +426,6 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			}
 			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
 		}
-		return
-	}
-	if len(session.cencKey) > 0 && asset.kind == "media" {
-		stream.nativeServeDecrypted(ctx, writer, request, session, asset)
 		return
 	}
 	upstream, err := http.NewRequestWithContext(ctx, request.Method, asset.address, nil)

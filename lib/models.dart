@@ -400,6 +400,7 @@ class CatalogPage {
 class PlaybackPlan {
   const PlaybackPlan({
     required this.url,
+    this.decryptedUrl = '',
     this.headers = const {},
     this.decryptionKey = '',
     this.quality = 0,
@@ -413,6 +414,7 @@ class PlaybackPlan {
     this.local = false,
   });
   final String url;
+  final String decryptedUrl;
   final Map<String, String> headers;
   final String decryptionKey;
   final int quality;
@@ -425,8 +427,10 @@ class PlaybackPlan {
   final int routeCount;
   final bool local;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
+  String get decryptedOrRawUrl => decryptedUrl.isNotEmpty ? decryptedUrl : url;
   factory PlaybackPlan.fromJson(Map<String, dynamic> json) => PlaybackPlan(
     url: json['url'] as String? ?? '',
+    decryptedUrl: json['decryptedUrl'] as String? ?? '',
     local: json['local'] == true,
     headers: (json['headers'] as Map? ?? {}).map(
       (key, value) => MapEntry(key.toString(), value.toString()),

@@ -1,0 +1,409 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+
+abstract class SeamlessQueuePlayer {
+  Stream<({String tag, bool auto})> get onQueueTransition;
+  Future<void> setNextItem(
+    String url, {
+    Map<String, String> headers = const {},
+    required String tag,
+  });
+  Future<void> clearNextItem();
+  Future<bool> advanceNextItem({bool play = true});
+  Future<int?> networkSpeedBytesPerSecond();
+  Future<Map<String, Object?>?> videoDiagnostics();
+}
+
+class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
+  AndroidExoPlayer({
+    required super.configuration,
+    this.software = false,
+    this.lowMemory = false,
+  }) {
+    _ensureHandler();
+    unawaited(_initialize());
+  }
+
+  static const _channel = MethodChannel('duanju/exoplayer');
+  static final _instances = <int, AndroidExoPlayer>{};
+  static var _handlerBound = false;
+
+  static void _ensureHandler() {
+    if (_handlerBound) return;
+    _handlerBound = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'event') return;
+      final arguments = call.arguments;
+      if (arguments is! Map) return;
+      final id = arguments['id'];
+      if (id is! int) return;
+      _instances[id]?._onEvent(arguments);
+    });
+  }
+
+  final bool software;
+  final bool lowMemory;
+  final ValueNotifier<int?> textureId = ValueNotifier<int?>(null);
+  final _transitionController =
+      StreamController<({String tag, bool auto})>.broadcast();
+
+  int? _id;
+  bool _disposed = false;
+  bool _ready = false;
+
+  @override
+  Stream<({String tag, bool auto})> get onQueueTransition =>
+      _transitionController.stream;
+
+  Future<void> _initialize() async {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>('create', {
+        'software': software,
+        'lowMemory': lowMemory,
+      });
+      if (_disposed) {
+        final createdId = result?['id'];
+        if (createdId is int) {
+          unawaited(
+            _channel
+                .invokeMethod<void>('dispose', {'id': createdId})
+                .catchError((Object _) {}),
+          );
+        }
+        return;
+      }
+      final id = result?['id'] as int?;
+      final texture = (result?['textureId'] as num?)?.toInt();
+      if (id == null || texture == null) {
+        throw StateError('无法初始化 ExoPlayer');
+      }
+      _id = id;
+      _instances[id] = this;
+      textureId.value = texture;
+      _ready = true;
+      if (!completer.isCompleted) completer.complete();
+      configuration.ready?.call();
+    } catch (error, stack) {
+      if (!completer.isCompleted) completer.completeError(error, stack);
+      if (!_disposed) {
+        errorController.add('ExoPlayer 初始化失败: $error');
+      }
+    }
+  }
+
+  Future<int?> _requireId() async {
+    if (_disposed) return null;
+    if (!_ready) {
+      try {
+        await completer.future;
+      } catch (_) {
+        return null;
+      }
+    }
+    return _disposed ? null : _id;
+  }
+
+  void _onEvent(Map<Object?, Object?> event) {
+    if (_disposed) return;
+    switch (event['type']) {
+      case 'state':
+        final playing = event['playing'] == true;
+        final completed = event['completed'] == true;
+        final buffering = event['buffering'] == true;
+        final position = Duration(
+          milliseconds: (event['positionMs'] as num? ?? 0).toInt(),
+        );
+        final buffer = Duration(
+          milliseconds: (event['bufferedMs'] as num? ?? 0).toInt(),
+        );
+        final duration = Duration(
+          milliseconds: (event['durationMs'] as num? ?? 0).toInt(),
+        );
+        state = state.copyWith(
+          playing: playing,
+          completed: completed,
+          buffering: buffering,
+          position: position,
+          buffer: buffer,
+          duration: duration,
+        );
+        playingController.add(playing);
+        completedController.add(completed);
+        bufferingController.add(buffering);
+        positionController.add(position);
+        bufferController.add(buffer);
+        durationController.add(duration);
+      case 'progress':
+        final position = Duration(
+          milliseconds: (event['positionMs'] as num? ?? 0).toInt(),
+        );
+        final buffer = Duration(
+          milliseconds: (event['bufferedMs'] as num? ?? 0).toInt(),
+        );
+        final duration = Duration(
+          milliseconds: (event['durationMs'] as num? ?? 0).toInt(),
+        );
+        final durationChanged = duration != state.duration;
+        state = state.copyWith(
+          position: position,
+          buffer: buffer,
+          duration: duration,
+        );
+        if (durationChanged) durationController.add(duration);
+        bufferController.add(buffer);
+        positionController.add(position);
+      case 'playbackState':
+        final buffering = event['buffering'] == true;
+        final completed = event['completed'] == true;
+        final playing = event['playing'] == true;
+        state = state.copyWith(
+          buffering: buffering,
+          completed: completed,
+          playing: playing,
+        );
+        bufferingController.add(buffering);
+        playingController.add(playing);
+        completedController.add(completed);
+      case 'playing':
+        final playing = event['playing'] == true;
+        state = state.copyWith(playing: playing);
+        playingController.add(playing);
+      case 'videoSize':
+        final width = (event['width'] as num? ?? 0).toInt();
+        final height = (event['height'] as num? ?? 0).toInt();
+        final rotation = (event['rotation'] as num? ?? 0).toInt();
+        if (width <= 0 || height <= 0) return;
+        final params = VideoParams(
+          w: width,
+          h: height,
+          dw: width,
+          dh: height,
+          rotate: rotation,
+        );
+        state = state.copyWith(
+          width: width,
+          height: height,
+          videoParams: params,
+        );
+        widthController.add(width);
+        heightController.add(height);
+        videoParamsController.add(params);
+      case 'tracks':
+        final hasVideo = event['hasVideo'] == true;
+        final hasAudio = event['hasAudio'] == true;
+        final tracks = Tracks(
+          video: [
+            VideoTrack.auto(),
+            VideoTrack.no(),
+            if (hasVideo) const VideoTrack('0', null, null),
+          ],
+          audio: [
+            AudioTrack.auto(),
+            AudioTrack.no(),
+            if (hasAudio) const AudioTrack('0', null, null),
+          ],
+          subtitle: [SubtitleTrack.auto(), SubtitleTrack.no()],
+        );
+        state = state.copyWith(tracks: tracks);
+        tracksController.add(tracks);
+      case 'rate':
+        final rate = (event['rate'] as num? ?? 1.0).toDouble();
+        state = state.copyWith(rate: rate);
+        rateController.add(rate);
+      case 'volume':
+        final volume = (event['volume'] as num? ?? 100.0).toDouble();
+        state = state.copyWith(volume: volume);
+        volumeController.add(volume);
+      case 'transition':
+        final tag = event['tag'] as String? ?? '';
+        final auto = event['auto'] == true;
+        if (tag.isNotEmpty) {
+          state = state.copyWith(
+            completed: false,
+            position: Duration.zero,
+            duration: Duration.zero,
+            buffer: Duration.zero,
+          );
+          completedController.add(false);
+          durationController.add(Duration.zero);
+          bufferController.add(Duration.zero);
+          positionController.add(Duration.zero);
+          _transitionController.add((tag: tag, auto: auto));
+        }
+      case 'error':
+        final message = event['message'] as String? ?? '播放出错';
+        errorController.add(message);
+    }
+  }
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    final id = await _requireId();
+    if (id == null) return;
+    final Media media;
+    if (playable is Media) {
+      media = playable;
+    } else if (playable is Playlist && playable.medias.isNotEmpty) {
+      media =
+          playable.medias[playable.index.clamp(0, playable.medias.length - 1)];
+    } else {
+      return;
+    }
+    final tag = media.extras?['tag']?.toString();
+    await _channel.invokeMethod<void>('open', {
+      'id': id,
+      'url': media.uri,
+      'headers': media.httpHeaders ?? const <String, String>{},
+      'startMs': media.start?.inMilliseconds ?? 0,
+      'play': play,
+      'tag': tag,
+    });
+  }
+
+  @override
+  Future<void> setNextItem(
+    String url, {
+    Map<String, String> headers = const {},
+    required String tag,
+  }) async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('setNext', {
+      'id': id,
+      'url': url,
+      'headers': headers,
+      'tag': tag,
+    });
+  }
+
+  @override
+  Future<void> clearNextItem() async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('clearNext', {'id': id});
+  }
+
+  @override
+  Future<bool> advanceNextItem({bool play = true}) async {
+    final id = await _requireId();
+    if (id == null) return false;
+    return await _channel.invokeMethod<bool>('advanceNext', {
+          'id': id,
+          'play': play,
+        }) ??
+        false;
+  }
+
+  @override
+  Future<int?> networkSpeedBytesPerSecond() async {
+    final id = await _requireId();
+    if (id == null) return null;
+    final value = await _channel.invokeMethod<num>('networkSpeed', {'id': id});
+    return value?.toInt();
+  }
+
+  @override
+  Future<Map<String, Object?>?> videoDiagnostics() async {
+    final id = await _requireId();
+    if (id == null) return null;
+    return _channel.invokeMapMethod<String, Object?>('diagnostics', {'id': id});
+  }
+
+  @override
+  Future<void> play() async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('play', {'id': id});
+  }
+
+  @override
+  Future<void> pause() async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('pause', {'id': id});
+  }
+
+  @override
+  Future<void> playOrPause() => state.playing ? pause() : play();
+
+  @override
+  Future<void> stop() async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('stop', {'id': id});
+  }
+
+  @override
+  Future<void> seek(Duration duration) async {
+    final id = await _requireId();
+    if (id == null) return;
+    final target = duration < Duration.zero ? Duration.zero : duration;
+    state = state.copyWith(position: target);
+    positionController.add(target);
+    await _channel.invokeMethod<void>('seek', {
+      'id': id,
+      'positionMs': target.inMilliseconds,
+    });
+  }
+
+  @override
+  Future<void> setRate(double rate) async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('setRate', {'id': id, 'rate': rate});
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    final id = await _requireId();
+    if (id == null) return;
+    await _channel.invokeMethod<void>('setVolume', {
+      'id': id,
+      'volume': volume,
+    });
+  }
+
+  @override
+  Future<void> setPitch(double pitch) async {}
+
+  @override
+  Future<void> setPlaylistMode(PlaylistMode playlistMode) async {}
+
+  @override
+  Future<void> setShuffle(bool shuffle) async {}
+
+  @override
+  Future<void> setAudioDevice(AudioDevice audioDevice) async {}
+
+  @override
+  Future<void> setVideoTrack(VideoTrack track) async {}
+
+  @override
+  Future<void> setAudioTrack(AudioTrack track) async {}
+
+  @override
+  Future<void> setSubtitleTrack(SubtitleTrack track) async {}
+
+  @override
+  Future<int> get handle async => (await _requireId()) ?? 0;
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    final id = _id;
+    _id = null;
+    if (id != null) {
+      _instances.remove(id);
+      try {
+        await _channel.invokeMethod<void>('dispose', {'id': id});
+      } catch (_) {}
+    }
+    textureId.value = null;
+    await _transitionController.close();
+    await super.dispose();
+  }
+}

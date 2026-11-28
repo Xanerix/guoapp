@@ -2,14 +2,61 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 )
+
+func (stream *nativeStreamServer) nativeOpenLocalCENC(filePath string, key []byte) (string, string) {
+	tokenBytes := make([]byte, 24)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		panic(err)
+	}
+	token := hex.EncodeToString(tokenBytes)
+	ctx, cancel := context.WithCancel(context.Background())
+	stream.listenerMu.Lock()
+	origin := stream.address
+	stream.listenerMu.Unlock()
+	session := &nativeStreamSession{
+		origin:       origin,
+		assets:       map[string]nativeStreamAsset{},
+		cencKey:      append([]byte(nil), key...),
+		cencAuto:     true,
+		ctx:          ctx,
+		cancel:       cancel,
+		lastUsed:     time.Now(),
+		diagnosticID: nativeStreamID(token),
+	}
+	stream.mu.Lock()
+	for id, old := range stream.sessions {
+		if time.Since(old.lastUsed) > 10*time.Minute {
+			stream.nativeCancel(old, "idle_expired")
+			delete(stream.sessions, id)
+		}
+	}
+	if len(stream.sessions) >= 8 {
+		oldest := ""
+		for id, old := range stream.sessions {
+			if oldest == "" || old.lastUsed.Before(stream.sessions[oldest].lastUsed) {
+				oldest = id
+			}
+		}
+		stream.nativeCancel(stream.sessions[oldest], "capacity_eviction")
+		delete(stream.sessions, oldest)
+	}
+	stream.sessions[token] = session
+	stream.mu.Unlock()
+	entry := nativeStreamAsset{kind: "media", address: filePath, localFile: filePath, contentType: "video/mp4"}
+	return stream.nativeAsset(token, session, entry), token
+}
 
 func (stream *nativeStreamServer) cencRange(ctx context.Context, session *nativeStreamSession, address string, start, end int64) (*http.Response, int64, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -32,8 +79,36 @@ func (stream *nativeStreamServer) cencRange(ctx context.Context, session *native
 	return response, total, nil
 }
 
-func (stream *nativeStreamServer) cencBytes(ctx context.Context, session *nativeStreamSession, address string, start, end int64) ([]byte, int64, error) {
-	response, total, err := stream.cencRange(ctx, session, address, start, end)
+func (stream *nativeStreamServer) cencBytes(ctx context.Context, session *nativeStreamSession, asset nativeStreamAsset, start, end int64) ([]byte, int64, error) {
+	if asset.localFile != "" {
+		file, err := os.Open(asset.localFile)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return nil, 0, err
+		}
+		total := info.Size()
+		if start >= total {
+			return nil, total, nil
+		}
+		limit := min(end, total-1) - start + 1
+		data := make([]byte, limit)
+		read, err := file.ReadAt(data, start)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, 0, err
+		}
+		return data[:read], total, nil
+	}
+	if len(asset.data) > 0 && asset.total > 0 && start >= 0 && start < int64(len(asset.data)) {
+		cachedEnd := min(end, int64(len(asset.data))-1)
+		if cachedEnd >= end || cachedEnd == asset.total-1 {
+			return append([]byte{}, asset.data[start:cachedEnd+1]...), asset.total, nil
+		}
+	}
+	response, total, err := stream.cencRange(ctx, session, asset.address, start, end)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -42,7 +117,7 @@ func (stream *nativeStreamServer) cencBytes(ctx context.Context, session *native
 	return data, total, err
 }
 
-func (stream *nativeStreamServer) cencLayout(ctx context.Context, session *nativeStreamSession, address string) (*cencLayout, error) {
+func (stream *nativeStreamServer) cencLayout(ctx context.Context, session *nativeStreamSession, asset nativeStreamAsset) (*cencLayout, error) {
 	session.cencMu.Lock()
 	defer session.cencMu.Unlock()
 	if session.cenc != nil {
@@ -50,7 +125,7 @@ func (stream *nativeStreamServer) cencLayout(ctx context.Context, session *nativ
 	}
 	const window = 1 << 20
 	position, origin := int64(0), int64(0)
-	data, total, err := stream.cencBytes(ctx, session, address, 0, window-1)
+	data, total, err := stream.cencBytes(ctx, session, asset, 0, window-1)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +135,7 @@ func (stream *nativeStreamServer) cencLayout(ctx context.Context, session *nativ
 				break
 			}
 			origin = position
-			if data, _, err = stream.cencBytes(ctx, session, address, origin, origin+window-1); err != nil {
+			if data, _, err = stream.cencBytes(ctx, session, asset, origin, origin+window-1); err != nil {
 				return nil, err
 			}
 		}
@@ -86,7 +161,7 @@ func (stream *nativeStreamServer) cencLayout(ctx context.Context, session *nativ
 		}
 		if position+size > origin+int64(len(data)) {
 			origin = position
-			if data, _, err = stream.cencBytes(ctx, session, address, position, position+size-1); err != nil {
+			if data, _, err = stream.cencBytes(ctx, session, asset, position, position+size-1); err != nil {
 				return nil, err
 			}
 		}
@@ -112,7 +187,8 @@ func (stream *nativeStreamServer) nativeDecrypt(ctx context.Context, token strin
 		return errors.New("播放已结束")
 	}
 	session.cencKey = media.CENCKey
-	_, err := stream.cencLayout(providerMediaContext(withProxySource(ctx, session.source), session.credentials), session, media.URL)
+	session.cencAuto = true
+	_, err := stream.cencLayout(providerMediaContext(withProxySource(ctx, session.source), session.credentials), session, nativeStreamAsset{address: media.URL})
 	return err
 }
 
@@ -147,7 +223,7 @@ func cencRequestRange(header string, total int64) (int64, int64, bool) {
 }
 
 func (stream *nativeStreamServer) nativeServeDecrypted(ctx context.Context, writer http.ResponseWriter, request *http.Request, session *nativeStreamSession, asset nativeStreamAsset) {
-	layout, err := stream.cencLayout(ctx, session, asset.address)
+	layout, err := stream.cencLayout(ctx, session, asset)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadGateway)
 		return
@@ -175,16 +251,58 @@ func (stream *nativeStreamServer) nativeServeDecrypted(ctx context.Context, writ
 		respond()
 		return
 	}
-	response, _, err := stream.cencRange(ctx, session, asset.address, start, end)
-	if err != nil {
-		http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
+	if asset.localFile != "" {
+		file, err := os.Open(asset.localFile)
+		if err != nil {
+			http.Error(writer, "读取本地媒体失败，请重试", http.StatusBadGateway)
+			return
+		}
+		defer file.Close()
+		if _, err := file.Seek(start, io.SeekStart); err != nil {
+			http.Error(writer, "读取本地媒体失败，请重试", http.StatusBadGateway)
+			return
+		}
+		respond()
+		cencWriteDecrypted(writer, file, layout, start, end)
 		return
 	}
-	defer response.Body.Close()
+	var cached []byte
+	upstreamStart := start
+	if len(asset.data) > 0 && asset.total == layout.total && start < int64(len(asset.data)) {
+		cachedEnd := min(end+1, int64(len(asset.data)))
+		cached = asset.data[start:cachedEnd]
+		upstreamStart = cachedEnd
+	}
+	var response *http.Response
+	if upstreamStart <= end {
+		response, _, err = stream.cencRange(ctx, session, asset.address, upstreamStart, end)
+		if err != nil {
+			http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
+			return
+		}
+		defer response.Body.Close()
+	}
 	respond()
+	if len(cached) > 0 {
+		chunk := make([]byte, min(len(cached), 64<<10))
+		for offset := int64(0); offset < int64(len(cached)); {
+			size := copy(chunk, cached[offset:])
+			layout.apply(start+offset, chunk[:size])
+			if _, writeErr := writer.Write(chunk[:size]); writeErr != nil {
+				return
+			}
+			offset += int64(size)
+		}
+	}
+	if response != nil {
+		cencWriteDecrypted(writer, response.Body, layout, upstreamStart, end)
+	}
+}
+
+func cencWriteDecrypted(writer http.ResponseWriter, reader io.Reader, layout *cencLayout, start, end int64) {
 	buffer := make([]byte, 64<<10)
 	for offset := start; offset <= end; {
-		size, err := io.ReadFull(response.Body, buffer[:min(int64(len(buffer)), end-offset+1)])
+		size, err := io.ReadFull(reader, buffer[:min(int64(len(buffer)), end-offset+1)])
 		if size > 0 {
 			layout.apply(offset, buffer[:size])
 			if _, writeErr := writer.Write(buffer[:size]); writeErr != nil {
