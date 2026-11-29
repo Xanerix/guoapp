@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../media_controls.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../theme/app_theme.dart';
@@ -254,6 +256,22 @@ class PlaybackSettingsList extends StatelessWidget {
                   dense: true,
                 ),
               ],
+            ),
+          ],
+          if (MediaControls.supported) ...[
+            if (!session.danmakuSupported) const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('后台播放'),
+              subtitle: Text(
+                Platform.isAndroid || Platform.isIOS
+                    ? '离开应用或锁屏后继续播放'
+                    : '最小化后继续播放',
+                style: TextStyle(fontSize: 12, color: label.color),
+              ),
+              value: session.backgroundPlayback,
+              onChanged: (value) =>
+                  _change(() => session.setBackgroundPlayback(value)),
             ),
           ],
           if (onMiniWindow case final onMiniWindow?)

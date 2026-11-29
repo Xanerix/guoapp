@@ -395,6 +395,7 @@ class PlaybackSession extends ChangeNotifier {
   List<int> get qualities => _plan?.qualities ?? const [];
   bool get danmakuSupported => SourceSite.byId(detail.drama.source).danmaku;
   bool get danmakuEnabled => _danmakuEnabled;
+  bool get backgroundPlayback => _backgroundPlayback;
   PlaybackPreferences get preferences => _preferences;
   DanmakuStyle get danmakuStyle => DanmakuStyle.of(store.playbackPreferences);
   bool get hasPrevious => _index > 0;
@@ -1835,6 +1836,12 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> setDanmakuWords(List<String> words) async {
     final normalized = normalizeDanmakuWords(words);
     await _savePreferences(_preferences.copyWith(danmakuWords: normalized));
+    _notify();
+  }
+
+  Future<void> setBackgroundPlayback(bool value) async {
+    if (value == _backgroundPlayback) return;
+    await _savePreferences(_preferences.copyWith(backgroundPlayback: value));
     _notify();
   }
 

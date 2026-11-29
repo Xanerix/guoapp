@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../media_controls.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
@@ -759,6 +760,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     final showFit = !_session.audio && fits(_iconSlot);
     final showMiniWindow = widget.onMiniWindow != null && fits(_iconSlot);
     final showSleep = fits(_iconSlot);
+    final showBackground = MediaControls.supported && fits(_iconSlot);
     final showCast = castSupported && fits(_iconSlot);
     return Row(
       children: [
@@ -831,6 +833,21 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               () => _open(_Popup.sleep),
               color: sleeping ? colors.primary : null,
             ),
+          ),
+        if (showBackground)
+          _icon(
+            _session.backgroundPlayback
+                ? Icons.headphones_rounded
+                : Icons.headphones_outlined,
+            _session.backgroundPlayback ? '关闭后台播放' : '开启后台播放',
+            () => unawaited(
+              _change(() async {
+                final next = !_session.backgroundPlayback;
+                await _session.setBackgroundPlayback(next);
+                widget.onSay(next ? '已开启后台播放' : '已关闭后台播放');
+              }),
+            ),
+            color: _session.backgroundPlayback ? colors.primary : null,
           ),
         if (showVolume)
           _popupTarget(

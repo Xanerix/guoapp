@@ -108,6 +108,8 @@ Future<void> _settle(FakePlayer player) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('blocked words saved elsewhere reach the playing session', () async {
     final store = await openStore();
     final (session, _) = await _open(_PlaybackRepository(), store);
@@ -713,6 +715,50 @@ void main() {
       expect(platform.clearCalls, greaterThanOrEqualTo(1));
       expect(platform.queued, isEmpty);
       expect(repository.released, contains('session-2'));
+    },
+  );
+
+  test(
+    'toggling background playback saves preference and keeps playing in background',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final player = FakePlayer();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        index: 0,
+      );
+      addTearDown(() async {
+        session.dispose();
+        await pumpEventQueue();
+      });
+      await pumpEventQueue();
+      await _settle(player);
+
+      var notifications = 0;
+      session.addListener(() => notifications++);
+
+      expect(session.backgroundPlayback, isFalse);
+      await session.setBackgroundPlayback(true);
+      expect(session.backgroundPlayback, isTrue);
+      expect(store.playbackPreferences.backgroundPlayback, isTrue);
+      expect(notifications, greaterThan(0));
+
+      session.setForeground(false);
+      expect(session.paused, isFalse);
+      expect(player.state.playing, isTrue);
+
+      session.setForeground(true);
+      await session.setBackgroundPlayback(false);
+      expect(session.backgroundPlayback, isFalse);
+      expect(store.playbackPreferences.backgroundPlayback, isFalse);
+
+      session.setForeground(false);
+      expect(session.paused, isTrue);
+      expect(player.state.playing, isFalse);
     },
   );
 }
