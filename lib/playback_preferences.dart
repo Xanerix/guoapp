@@ -20,7 +20,6 @@ enum TelevisionDecoder {
   optimized,
   hardware,
   software,
-  hardwareSwapUv,
   hardwareDirect,
 }
 

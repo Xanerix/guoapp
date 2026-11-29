@@ -4,7 +4,6 @@ import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'android_exo_player.dart';
 import 'core_bridge.dart';
@@ -24,22 +23,6 @@ final _mpvHardwareLog = RegExp(
   r'hwdec|videotoolbox|hardware decod|software decoding|CVOpenGLESTexture',
   caseSensitive: false,
 );
-
-const _swapChromaSource = '''
-//!HOOK NATIVE
-//!BIND HOOKED
-//!DESC swap chroma
-vec4 hook() {
-    return HOOKED_tex(HOOKED_pos).xzyw;
-}
-''';
-
-Future<String> _swapChromaShader() async {
-  final directory = await getApplicationSupportDirectory();
-  final file = File('${directory.path}/swap_chroma.glsl');
-  await file.writeAsString(_swapChromaSource);
-  return file.path;
-}
 
 Size? videoDisplaySize(VideoParams parameters) {
   final width = (parameters.dw ?? 0) > 0 ? parameters.dw! : parameters.w ?? 0;
@@ -894,9 +877,7 @@ class PlaybackSession extends ChangeNotifier {
     final hwdec = switch (decoder) {
       TelevisionDecoder.software => 'no',
       TelevisionDecoder.hardwareDirect when Platform.isAndroid => 'mediacodec',
-      TelevisionDecoder.hardware || TelevisionDecoder.hardwareSwapUv
-          when Platform.isAndroid =>
-        'mediacodec-copy',
+      TelevisionDecoder.hardware when Platform.isAndroid => 'mediacodec-copy',
       TelevisionDecoder.hardware when Platform.isIOS || Platform.isMacOS =>
         'videotoolbox-copy',
       TelevisionDecoder.hardware when Platform.isLinux => 'auto-copy',
@@ -937,12 +918,6 @@ class PlaybackSession extends ChangeNotifier {
       await platform.setProperty('vd-lavc-fast', 'yes');
       await platform.setProperty('video-sync', 'audio');
       await platform.setProperty('framedrop', 'vo');
-      await platform.setProperty(
-        'glsl-shaders',
-        decoder == TelevisionDecoder.hardwareSwapUv
-            ? await _swapChromaShader()
-            : '',
-      );
     }
     await platform.setProperty(
       'demuxer-lavf-o',
