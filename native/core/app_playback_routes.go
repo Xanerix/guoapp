@@ -11,6 +11,8 @@ import (
 
 type nativePlaybackChoice struct {
 	source        string
+	danmakuID     string
+	danmakuFile   string
 	danmakuSource string
 	danmakuSeries string
 	danmakuVideo  string
@@ -140,9 +142,17 @@ func (engine *nativeEngine) registerPlayback(session string, choice nativePlayba
 		delete(engine.playbacks, oldest)
 	}
 	engine.playbacks[session] = choice
+	activeStream := stream
+	if activeStream == nil {
+		activeStream = engine.stream
+	}
 	engine.mu.Unlock()
-	for _, token := range expired {
-		stream.nativeRelease(token)
+	if activeStream != nil {
+		for _, token := range expired {
+			if token != "" {
+				activeStream.nativeRelease(token)
+			}
+		}
 	}
 }
 
@@ -168,6 +178,76 @@ func (engine *nativeEngine) attachLocalDecryptedStream(ctx context.Context, plan
 		streamSession: streamSession,
 		created:       time.Now(),
 	}, stream)
+	return plan
+}
+
+func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan nativePlan, dramaID string, index int) nativePlan {
+	plan = engine.attachLocalDecryptedStream(ctx, plan)
+	if !plan.Local || engine.downloads == nil {
+		return plan
+	}
+	record, file, ok := engine.downloads.recordSnapshot(dramaID, index)
+	if !ok {
+		return plan
+	}
+	cached, hasOffline := readOfflineDanmaku(file)
+	var danmakuSource, danmakuSeries, danmakuVideo string
+	if engine.downloader != nil {
+		if p, found := engine.downloader.provider(record.Drama.Source); found {
+			if dm, supported := providerAs[DanmakuProvider](p); supported {
+				task := Task{
+					DramaID:    record.Drama.ID,
+					DramaTitle: record.Drama.Title,
+					Chapter:    record.Chapter,
+					Index:      record.Index,
+				}
+				if series, video, valid := dm.DanmakuIDs(task); valid {
+					danmakuSource, danmakuSeries, danmakuVideo = p.Descriptor().ID, series, video
+				}
+			}
+		}
+	}
+	danmakuID := danmakuVideo
+	if danmakuID == "" && hasOffline {
+		danmakuID = cached.EpisodeID
+	}
+	if danmakuID == "" {
+		return plan
+	}
+	localFile := ""
+	if hasOffline {
+		localFile = file
+	}
+	if plan.Session != "" {
+		engine.mu.Lock()
+		if choice, exists := engine.playbacks[plan.Session]; exists {
+			choice.source = record.Drama.Source
+			choice.danmakuID = danmakuID
+			choice.danmakuFile = localFile
+			choice.danmakuSource = danmakuSource
+			choice.danmakuSeries = danmakuSeries
+			choice.danmakuVideo = danmakuVideo
+			engine.playbacks[plan.Session] = choice
+		}
+		engine.mu.Unlock()
+	} else {
+		tokenBytes := make([]byte, 24)
+		if _, err := rand.Read(tokenBytes); err != nil {
+			return plan
+		}
+		plan.Session = hex.EncodeToString(tokenBytes)
+		engine.registerPlayback(plan.Session, nativePlaybackChoice{
+			source:        record.Drama.Source,
+			danmakuID:     danmakuID,
+			danmakuFile:   localFile,
+			danmakuSource: danmakuSource,
+			danmakuSeries: danmakuSeries,
+			danmakuVideo:  danmakuVideo,
+			created:       time.Now(),
+		}, nil)
+	}
+	plan.DanmakuID = danmakuID
+	plan.DanmakuLocal = hasOffline
 	return plan
 }
 

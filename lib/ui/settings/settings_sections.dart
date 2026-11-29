@@ -468,6 +468,18 @@ class SettingsSection extends StatelessWidget {
                       savePreferences(preferences.copyWith(includeVip: value))
                 : null,
           ),
+          SwitchTile(
+            title: '下载时同时缓存弹幕',
+            subtitle: canDownload
+                ? '支持弹幕的站源在视频下载完成后自动缓存弹幕，离线播放时优先使用'
+                : _noDownload,
+            value: preferences.downloadDanmaku,
+            onChanged: canDownload
+                ? (value) => savePreferences(
+                    preferences.copyWith(downloadDanmaku: value),
+                  )
+                : null,
+          ),
         ],
       ),
       SettingsCard(

@@ -63,7 +63,8 @@ class DownloadOverview extends ChangeNotifier {
   static String _signature(List<DownloadJob> jobs) => [
     for (final job in jobs)
       '${job.id}|${job.state}|${job.progress}|${job.bytes}|${job.total}|'
-          '${job.actualQuality}|${job.error}|${job.drama.title}',
+          '${job.actualQuality}|${job.error}|${job.drama.title}|'
+          '${job.revision}|${job.danmakuCached}|${job.danmakuCount}',
   ].join('\n');
 
   void _replace(List<DownloadJob> jobs) {

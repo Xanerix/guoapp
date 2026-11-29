@@ -13,6 +13,7 @@ import '../../download_merge.dart';
 import '../../merge_queue.dart';
 import '../../download_overview.dart';
 import '../../local_store.dart';
+import '../../media_pipeline.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
@@ -192,6 +193,199 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     }
   }
 
+  Future<void> _cacheDramaDanmaku(DownloadedDrama item) async {
+    final missing = [
+      for (final job in item.episodes)
+        if (!job.danmakuCached) job,
+    ];
+    List<DownloadJob>? targets;
+    if (missing.length == item.episodes.length) {
+      targets = item.episodes;
+    } else if (missing.isEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('更新弹幕'),
+          content: Text('已下载的 ${item.episodes.length} 集都已缓存弹幕，重新拉取将覆盖更新为最新弹幕。'),
+          actions: [
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+            ),
+            FocusRing(
+              radius: 20,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('更新全部'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true) targets = item.episodes;
+    } else {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('缓存弹幕'),
+          content: Text(
+            '共有 ${missing.length} 集尚未缓存弹幕，其余 ${item.episodes.length - missing.length} 集已有缓存。',
+          ),
+          actions: [
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+            ),
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context, 'all'),
+                child: Text('全部更新 (${item.episodes.length})'),
+              ),
+            ),
+            FocusRing(
+              radius: 20,
+              child: FilledButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context, 'missing'),
+                child: Text('仅补未缓存 (${missing.length})'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (choice == 'missing') {
+        targets = missing;
+      } else if (choice == 'all') {
+        targets = item.episodes;
+      }
+    }
+    if (targets == null || targets.isEmpty || !mounted) return;
+    await _cacheDanmakuJobs(item, targets);
+  }
+
+  Future<void> _cacheSelectedDanmaku(
+    DownloadedDrama item,
+    Set<String> ids,
+  ) async {
+    final jobs = [
+      for (final job in item.episodes)
+        if (ids.contains(job.id)) job,
+    ];
+    if (jobs.isEmpty) return;
+    await _cacheDanmakuJobs(item, jobs);
+  }
+
+  Future<int> _resolveJobDurationMs(
+    AppRepository repository,
+    MediaExecutor executor,
+    DownloadJob job,
+  ) async {
+    if (job.durationMs > 0) return job.durationMs;
+    final plan = await repository.localPlayback(job.drama, job.episode);
+    if (plan == null || !plan.local) {
+      throw AppFailure('第 ${job.episode.number} 集本地文件不可用');
+    }
+    try {
+      final probe = await executor.probe(plan.url);
+      if (probe.duration.isFinite && probe.duration > 0) {
+        return (probe.duration * 1000).round();
+      }
+      throw AppFailure('无法读取第 ${job.episode.number} 集时长');
+    } finally {
+      if (plan.session.isNotEmpty) {
+        unawaited(repository.release(plan.session));
+      }
+    }
+  }
+
+  Future<void> _cacheDanmakuJobs(
+    DownloadedDrama item,
+    List<DownloadJob> jobs,
+  ) async {
+    final repository = AppScope.of(context).repository;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final executor = FFmpegExecutor();
+    final progress = ValueNotifier(0);
+    var stopped = false;
+    setState(() => _busy = true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('缓存弹幕'),
+          content: ValueListenableBuilder(
+            valueListenable: progress,
+            builder: (context, count, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [
+                Text('已处理 $count / ${jobs.length} 集'),
+                LinearProgressIndicator(value: count / jobs.length),
+              ],
+            ),
+          ),
+          actions: [
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: () => stopped = true,
+                child: const Text('停止'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    var succeeded = 0;
+    var totalItems = 0;
+    final failures = <String>[];
+    for (final job in jobs) {
+      if (stopped) break;
+      try {
+        final durationMs = await _resolveJobDurationMs(
+          repository,
+          executor,
+          job,
+        );
+        if (stopped) break;
+        totalItems += await repository.cacheDownloadDanmaku(
+          job.id,
+          durationMs: durationMs,
+        );
+        succeeded++;
+      } catch (error) {
+        failures.add('$error');
+      }
+      progress.value++;
+    }
+    navigator.pop();
+    progress.dispose();
+    await widget.downloads.refresh();
+    final summary = stopped
+        ? '已停止，已缓存 $succeeded 集弹幕（共 $totalItems 条）'
+        : failures.isEmpty
+        ? '已缓存 $succeeded 集弹幕，共 $totalItems 条'
+        : '已缓存 $succeeded 集，${failures.length} 集失败：${failures.first}';
+    messenger.showSnackBar(SnackBar(content: Text(summary)));
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _selection = null;
+    });
+  }
+
   Future<void> _play(DownloadedDrama item, int index) async {
     if (_playing) return;
     _playing = true;
@@ -283,30 +477,74 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     );
   }
 
-  Widget _mergeButton(DownloadedDrama item, Set<String> selection) => FocusRing(
+  Widget _mergeButton(
+    DownloadedDrama item,
+    Set<String> selection, {
+    bool compact = false,
+  }) => FocusRing(
     radius: 20,
     child: FilledButton.tonalIcon(
+      style: compact
+          ? FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            )
+          : null,
       onPressed: selection.length < 2 || _busy
           ? null
           : () => _merge(item, selection),
-      icon: const Icon(Icons.merge_rounded, size: 18),
-      label: const Text('合并'),
+      icon: Icon(Icons.merge_rounded, size: compact ? 16 : 18),
+      label: const Text('合并', maxLines: 1, softWrap: false),
     ),
   );
 
-  Widget _exportButton(DownloadedDrama item, Set<String> selection) =>
-      FocusRing(
-        radius: 20,
-        child: FilledButton.tonalIcon(
-          onPressed: selection.isEmpty || _busy
-              ? null
-              : () => _export(item, selection),
-          icon: const Icon(Icons.drive_folder_upload_outlined, size: 18),
-          label: const Text('导出'),
-        ),
-      );
+  Widget _danmakuButton(
+    DownloadedDrama item,
+    Set<String> selection, {
+    bool compact = false,
+  }) => FocusRing(
+    radius: 20,
+    child: FilledButton.tonalIcon(
+      style: compact
+          ? FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            )
+          : null,
+      onPressed: selection.isEmpty || _busy
+          ? null
+          : () => _cacheSelectedDanmaku(item, selection),
+      icon: Icon(Icons.subtitles_outlined, size: compact ? 16 : 18),
+      label: const Text('弹幕', maxLines: 1, softWrap: false),
+    ),
+  );
 
-  Widget _deleteButton(DownloadedDrama item, Set<String> selection) {
+  Widget _exportButton(
+    DownloadedDrama item,
+    Set<String> selection, {
+    bool compact = false,
+  }) => FocusRing(
+    radius: 20,
+    child: FilledButton.tonalIcon(
+      style: compact
+          ? FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            )
+          : null,
+      onPressed: selection.isEmpty || _busy
+          ? null
+          : () => _export(item, selection),
+      icon: Icon(
+        Icons.drive_folder_upload_outlined,
+        size: compact ? 16 : 18,
+      ),
+      label: const Text('导出', maxLines: 1, softWrap: false),
+    ),
+  );
+
+  Widget _deleteButton(
+    DownloadedDrama item,
+    Set<String> selection, {
+    bool compact = false,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
       radius: 20,
@@ -314,12 +552,15 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
         style: FilledButton.styleFrom(
           backgroundColor: colors.error,
           foregroundColor: colors.onError,
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 6)
+              : null,
         ),
         onPressed: selection.isEmpty || _busy
             ? null
             : () => _remove(item, selection),
-        icon: const Icon(Icons.delete_outline_rounded, size: 18),
-        label: const Text('删除'),
+        icon: Icon(Icons.delete_outline_rounded, size: compact ? 16 : 18),
+        label: const Text('删除', maxLines: 1, softWrap: false),
       ),
     );
   }
@@ -367,12 +608,22 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                   height: 48,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 12,
+                    spacing: 8,
                     children: [
-                      Expanded(child: _mergeButton(item, selection)),
+                      Expanded(
+                        child: _mergeButton(item, selection, compact: true),
+                      ),
+                      if (SourceSite.byId(item.drama.source).danmaku)
+                        Expanded(
+                          child: _danmakuButton(item, selection, compact: true),
+                        ),
                       if (Platform.isAndroid)
-                        Expanded(child: _exportButton(item, selection)),
-                      Expanded(child: _deleteButton(item, selection)),
+                        Expanded(
+                          child: _exportButton(item, selection, compact: true),
+                        ),
+                      Expanded(
+                        child: _deleteButton(item, selection, compact: true),
+                      ),
                     ],
                   ),
                 ),
@@ -443,6 +694,8 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                                 _fillButton(drama),
                                 _selectAll(item, selection),
                                 _mergeButton(item, selection),
+                                if (SourceSite.byId(item.drama.source).danmaku)
+                                  _danmakuButton(item, selection),
                                 if (Platform.isAndroid)
                                   _exportButton(item, selection),
                                 _deleteButton(item, selection),
@@ -488,6 +741,11 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   }) {
     final colors = Theme.of(context).colorScheme;
     final updater = _updater!;
+    final danmakuSupported =
+        item != null && SourceSite.byId(item.drama.source).danmaku;
+    final danmakuCached = item == null
+        ? 0
+        : item.episodes.where((job) => job.danmakuCached).length;
     final header = <Widget>[
       if (item != null)
         Padding(
@@ -500,9 +758,16 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
               SourceTag(item.drama.source),
               Text(
                 '已下载 ${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
+                '${danmakuSupported ? ' · 弹幕 $danmakuCached/${item.episodes.length}' : ''}'
                 '${item.pending > 0 ? ' · 另有 ${item.pending} 集在下载中' : ''}',
                 style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
               ),
+              if (danmakuSupported && selection == null)
+                _textButton(
+                  danmakuCached == item.episodes.length ? '更新弹幕' : '缓存弹幕',
+                  _busy ? null : () => _cacheDramaDanmaku(item),
+                  icon: Icons.subtitles_outlined,
+                ),
             ],
           ),
         ),
@@ -947,9 +1212,12 @@ class _EpisodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final episode = job.episode;
-    final meta = job.actualQuality > 0
-        ? '${job.actualQuality}P · ${formatBytes(job.bytes)}'
-        : formatBytes(job.bytes);
+    final meta = [
+      if (job.actualQuality > 0) '${job.actualQuality}P',
+      formatBytes(job.bytes),
+      if (job.danmakuCached)
+        job.danmakuCount > 0 ? '弹幕 ${job.danmakuCount}' : '无弹幕',
+    ].join(' · ');
     return Semantics(
       button: true,
       checked: selected,

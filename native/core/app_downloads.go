@@ -38,6 +38,9 @@ type nativeDownloadJob struct {
 	Error         string       `json:"error,omitempty"`
 	Created       int64        `json:"created"`
 	Revision      int64        `json:"revision,omitempty"`
+	DurationMS    int64        `json:"durationMs,omitempty"`
+	DanmakuCached bool         `json:"danmakuCached,omitempty"`
+	DanmakuCount  int          `json:"danmakuCount,omitempty"`
 }
 
 type nativeDownloadRecord struct {
@@ -526,6 +529,20 @@ func (manager *nativeDownloads) transfer(ctx context.Context, job nativeDownload
 		}
 	}
 	return nativeDownloadResult{}, err
+}
+
+func (manager *nativeDownloads) danmakuFile(id string) string {
+	return filepath.Join(manager.root, "danmaku", id+".json")
+}
+
+func (manager *nativeDownloads) recordSnapshot(drama string, index int) (nativeDownloadRecord, string, bool) {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	record := manager.jobs[nativeDownloadID(drama, index)]
+	if record == nil {
+		return nativeDownloadRecord{}, "", false
+	}
+	return *record, manager.danmakuFile(record.ID), true
 }
 
 func (manager *nativeDownloads) localPlan(drama string, index int) (nativePlan, bool, error) {

@@ -76,7 +76,7 @@ func (manager *nativeDownloads) outputFile(output string) string {
 }
 
 func (manager *nativeDownloads) outputFolderTakenLocked(drama, folder string) bool {
-	if strings.EqualFold(folder, "exports") {
+	if strings.EqualFold(folder, "exports") || strings.EqualFold(folder, "danmaku") {
 		return true
 	}
 	for _, other := range manager.jobs {
@@ -121,6 +121,9 @@ func (manager *nativeDownloads) removeFiles(record nativeDownloadRecord) error {
 	if err := os.RemoveAll(manager.jobDirectory(record.nativeDownloadJob)); err != nil {
 		return err
 	}
+	if err := os.Remove(manager.danmakuFile(record.ID)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if record.Output == "" {
 		return nil
 	}
@@ -162,7 +165,7 @@ func (manager *nativeDownloads) beginConversion(id string) (nativeDownloadConver
 		Output: filepath.Join(directory, nativeConversionFile)}, nil
 }
 
-func (manager *nativeDownloads) finishConversion(id, result string) error {
+func (manager *nativeDownloads) finishConversion(id, result string, durationMS int64) error {
 	if result != "done" && result != "failed" && result != "cancel" {
 		return errors.New("无效的处理结果")
 	}
@@ -216,6 +219,9 @@ func (manager *nativeDownloads) finishConversion(id, result string) error {
 	record.State, record.Error, record.Output = "completed", "", output
 	record.File, record.Key = "", ""
 	record.Bytes, record.Total = info.Size(), info.Size()
+	if durationMS > 0 && durationMS <= DanmakuMaxDurationMS {
+		record.DurationMS = durationMS
+	}
 	if err := manager.saveLocked(); err != nil {
 		*record = previous
 		return err

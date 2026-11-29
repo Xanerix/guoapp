@@ -115,6 +115,7 @@ type nativePlan struct {
 	ExpiresAt       int64             `json:"expiresAt,omitempty"`
 	PrefetchedBytes int64             `json:"prefetchedBytes,omitempty"`
 	DanmakuID       string            `json:"danmakuId,omitempty"`
+	DanmakuLocal    bool              `json:"danmakuLocal,omitempty"`
 	Local           bool              `json:"local"`
 	URL             string            `json:"url"`
 	DecryptedURL    string            `json:"decryptedUrl,omitempty"`
@@ -348,6 +349,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 	duration := 60 * time.Second
 	if input.Action == "moveDownloads" || input.Action == "deleteAllData" {
 		duration = 10 * time.Minute
+	} else if input.Action == "cacheDownloadDanmaku" {
+		duration = 2 * time.Minute
 	} else if input.Action == "danmaku" {
 		duration = 10 * time.Second
 	} else if input.Action == "preload" {
@@ -451,11 +454,13 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "beginConversion":
 		return engine.downloads.beginConversion(input.JobID)
 	case "finishConversion":
-		return true, engine.downloads.finishConversion(input.JobID, input.Command)
+		return true, engine.downloads.finishConversion(input.JobID, input.Command, input.DurationMS)
+	case "cacheDownloadDanmaku":
+		return engine.cacheDownloadDanmaku(ctx, input.JobID, input.DurationMS)
 	case "localPlayback":
 		plan, _, err := engine.downloads.localPlan(input.Drama.ID, input.Index)
 		if err == nil {
-			plan = engine.attachLocalDecryptedStream(ctx, plan)
+			plan = engine.attachLocalPlayback(ctx, plan, input.Drama.ID, input.Index)
 		}
 		return plan, err
 	case "catalog":
@@ -665,7 +670,7 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 	if !input.Force && engine.downloads != nil {
 		if plan, found, err := engine.downloads.localPlan(input.Drama.ID, input.Index); found || err != nil {
 			if err == nil {
-				plan = engine.attachLocalDecryptedStream(ctx, plan)
+				plan = engine.attachLocalPlayback(ctx, plan, input.Drama.ID, input.Index)
 			}
 			return plan, err
 		}

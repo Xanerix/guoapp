@@ -117,6 +117,9 @@ DownloadJob downloadJob(
   double progress = 1,
   int bytes = 0,
   int created = 0,
+  int revision = 0,
+  bool danmakuCached = false,
+  int danmakuCount = 0,
 }) => DownloadJob(
   id: '${drama.id}:$episode',
   drama: drama,
@@ -125,6 +128,9 @@ DownloadJob downloadJob(
   progress: progress,
   bytes: bytes,
   created: created,
+  revision: revision,
+  danmakuCached: danmakuCached,
+  danmakuCount: danmakuCount,
 );
 
 DramaDetail dramaDetail(

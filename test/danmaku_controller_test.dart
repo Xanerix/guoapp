@@ -202,7 +202,7 @@ void main() {
     expect(repository.cancellations, 3);
   });
 
-  test('local and unsupported plans make no requests', () async {
+  test('unsupported plans make no requests; local plans with danmaku load', () async {
     final repository = _DanmakuRepository();
     final controller = DanmakuController(repository);
     addTearDown(controller.dispose);
@@ -210,8 +210,6 @@ void main() {
       const PlaybackPlan(
         url: 'file:///synthetic.mp4',
         local: true,
-        session: 'local',
-        danmakuId: '1001',
       ),
       const PlaybackPlan(
         url: 'https://media.example.test/other.mp4',
@@ -224,6 +222,21 @@ void main() {
     }
     await _flush();
     expect(repository.calls, isEmpty);
+
+    controller.setPlan(
+      const PlaybackPlan(
+        url: 'file:///synthetic.mp4',
+        local: true,
+        session: 'local',
+        danmakuId: '1001',
+        danmakuLocal: true,
+      ),
+    );
+    _update(controller);
+    await _flush();
+    expect(controller.visible, isTrue);
+    expect(repository.calls, hasLength(1));
+    expect(controller.status, '已载入 1 条离线弹幕');
   });
 
   test(

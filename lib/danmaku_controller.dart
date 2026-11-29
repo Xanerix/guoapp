@@ -43,7 +43,6 @@ class DanmakuController extends ChangeNotifier {
 
   bool get supported =>
       _plan != null &&
-      !_plan!.local &&
       _plan!.session.isNotEmpty &&
       _plan!.danmakuId.isNotEmpty;
   bool get visible =>
@@ -65,12 +64,15 @@ class DanmakuController extends ChangeNotifier {
   int get blockedCount => _blocked;
   String get status {
     if (!_enabled) return '弹幕已关闭';
-    if (_plan?.local == true) return '本地播放不加载弹幕';
     if (_plan != null && !supported) return '本集暂不支持弹幕';
     if (canRetry) return '弹幕暂不可用，可重试';
     if (loading && _pages.isEmpty) return '正在加载弹幕';
     if (_pages.isNotEmpty) {
-      if (items.isNotEmpty) return '已载入 $itemCount 条弹幕';
+      if (items.isNotEmpty) {
+        return _plan?.danmakuLocal == true
+            ? '已载入 $itemCount 条离线弹幕'
+            : '已载入 $itemCount 条弹幕';
+      }
       return _blocked > 0 ? '这段弹幕都被屏蔽了' : '这段暂无弹幕';
     }
     return '等待播放';

@@ -48,6 +48,22 @@ void main() {
     await overview.refresh();
     expect(changes, 2);
     expect(overview.active, 1);
+
+    repository.jobs = [
+      downloadJob(
+        first,
+        1,
+        state: 'queued',
+        progress: 0,
+        revision: 1,
+        danmakuCached: true,
+        danmakuCount: 15,
+      ),
+    ];
+    await overview.refresh();
+    expect(changes, 3);
+    expect(overview.jobs.single.danmakuCached, isTrue);
+    expect(overview.jobs.single.danmakuCount, 15);
   });
 
   test('users without download permission are never polled', () async {

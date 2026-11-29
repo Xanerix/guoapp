@@ -4,6 +4,7 @@ import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/diary_service.dart';
 import 'package:duanju_app/download_converter.dart';
 import 'package:duanju_app/download_overview.dart';
+import 'package:duanju_app/download_preferences.dart';
 import 'package:duanju_app/media_pipeline.dart';
 import 'package:duanju_app/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +14,10 @@ import 'support/fakes.dart';
 class _ConvertingRepository extends FakeRepository {
   final begun = <String>[];
   final finished = <String>[];
+  final finishedDurations = <String, int>{};
+  final cachedDanmaku = <(String, int)>[];
   final failingBegins = <String>{};
+  bool failDanmakuCache = false;
 
   @override
   Future<DownloadConversion> beginConversion(String id) async {
@@ -27,8 +31,13 @@ class _ConvertingRepository extends FakeRepository {
   }
 
   @override
-  Future<void> finishConversion(String id, String result) async {
+  Future<void> finishConversion(
+    String id,
+    String result, {
+    int durationMs = 0,
+  }) async {
     finished.add('$id|$result');
+    finishedDurations[id] = durationMs;
     if (result != 'done') return;
     jobs = [
       for (final job in jobs!)
@@ -36,6 +45,13 @@ class _ConvertingRepository extends FakeRepository {
             ? downloadJob(job.drama, job.episode.number, created: job.created)
             : job,
     ];
+  }
+
+  @override
+  Future<int> cacheDownloadDanmaku(String id, {int durationMs = 0}) async {
+    cachedDanmaku.add((id, durationMs));
+    if (failDanmakuCache) throw AppFailure('限流');
+    return 12;
   }
 }
 
@@ -208,5 +224,35 @@ void main() {
     expect(repository.begun, ['hongguo:a:2']);
     expect(repository.finished, ['hongguo:a:2|cancel']);
     expect(executor.runs, isEmpty);
+  });
+
+  test('caches danmaku after conversion when enabled and ignores failures', () async {
+    final repository = _ConvertingRepository()
+      ..jobs = [downloadJob(show, 1, state: 'converting')]
+      ..failDanmakuCache = true;
+    final executor = _Executor();
+    await start(repository, executor);
+
+    executor.finish();
+    await pumpEventQueue();
+    expect(repository.finished, ['hongguo:a:1|done']);
+    expect(repository.finishedDurations['hongguo:a:1'], 12000);
+    expect(repository.cachedDanmaku, [('hongguo:a:1', 12000)]);
+    expect(DiaryService.entries.last, contains('剧甲 第 1 集弹幕缓存失败'));
+  });
+
+  test('skips danmaku cache when preference is disabled', () async {
+    final repository = _ConvertingRepository()
+      ..jobs = [downloadJob(show, 1, state: 'converting')];
+    final executor = _Executor();
+    final (overview, _) = await start(repository, executor);
+    await overview.store.setDownloadPreferences(
+      const DownloadPreferences(downloadDanmaku: false),
+    );
+
+    executor.finish();
+    await pumpEventQueue();
+    expect(repository.finished, ['hongguo:a:1|done']);
+    expect(repository.cachedDanmaku, isEmpty);
   });
 }
