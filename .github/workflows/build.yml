@@ -148,8 +148,18 @@ jobs:
           "$apksigner" --version || true
           for apk in dist/android/*.apk; do
             echo "== $(basename "$apk")"
-            output=$("$apksigner" verify --print-certs "$apk" 2>&1 || true)
-            printf '%s\n' "$output"
+            if ! output=$("$apksigner" verify --verbose --min-sdk-version 21 --print-certs "$apk" 2>&1); then
+              printf '%s\n' "$output" >&2
+              echo "APK 签名校验失败，已终止。" >&2
+              exit 1
+            fi
+            printf '%s\n' "$output" | sed '/^WARNING: META-INF\/.* not protected by signature\./d'
+            for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
+              if ! printf '%s\n' "$output" | grep -F "Verified using ${scheme}: true" >/dev/null; then
+                echo "APK 缺少 ${scheme} 签名，已终止。" >&2
+                exit 1
+              fi
+            done
             if ! printf '%s' "$output" | tr -d ':' | tr '[:upper:]' '[:lower:]' | grep "$expected" >/dev/null; then
               echo "签名证书与发布证书不一致，已终止。" >&2
               exit 1
