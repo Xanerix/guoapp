@@ -8,6 +8,7 @@ class NativeTextInput {
     bool search = true,
     bool password = false,
     bool url = false,
+    bool multiline = false,
     int? maxLength,
     required void Function(String text) onChanged,
     required void Function(String text, bool submit) onDone,
@@ -29,6 +30,7 @@ class NativeTextInput {
           'search': search,
           'password': password,
           'url': url,
+          'multiline': multiline,
           'maxLength': maxLength,
         })
         .catchError((_) {

@@ -21,7 +21,8 @@ import 'download_collections.dart';
 import 'resource_settings.dart';
 import 'diary_service.dart';
 import 'app_update.dart';
-import 'sorani_account.dart';
+import 'source_account.dart';
+import 'slider_captcha_solver.dart';
 import 'source_modules.dart';
 
 typedef _NativeRequest = Pointer<Utf8> Function(Pointer<Utf8>);
@@ -262,16 +263,19 @@ abstract class AppRepository {
   Future<void> reportUsage(String version) async {}
   Future<bool> sourceDevices(String source, {bool register = false}) async =>
       true;
-  Future<SoraniAccount> soraniAccount() async => const SoraniAccount();
-  Future<SoraniCaptcha> soraniCaptcha() async =>
-      throw AppFailure(tr('当前版本不支持登录青空次元'));
-  Future<SoraniAccount> soraniLogin({
-    required String identifier,
-    required String password,
-    required String captchaId,
-    required SoraniCaptchaTrack track,
-  }) async => throw AppFailure(tr('当前版本不支持登录青空次元'));
-  Future<SoraniAccount> soraniLogout() async => const SoraniAccount();
+  Future<SourceAccount> sourceAccount(String source) async =>
+      const SourceAccount();
+  Future<SliderCaptcha> sourceAccountCaptcha(String source) async =>
+      throw AppFailure(tr('当前版本不支持登录此站源'));
+  Future<SourceAccount> sourceAccountLogin(
+    String source,
+    Map<String, Object?> payload,
+  ) async => throw AppFailure(tr('当前版本不支持登录此站源'));
+  Future<SourceAccount> sourceAccountLogout(String source) async =>
+      const SourceAccount();
+  Future<String> installId() async => '';
+  Future<SourceAccount> ensureGuestSourceAccount(String source) async =>
+      sourceAccount(source);
   Future<void> initialize();
   Future<CatalogPage> catalog(
     String source, {
@@ -553,11 +557,7 @@ class NativeRepository extends AppRepository {
     );
   }
 
-  void _authorize(
-    String source, {
-    bool download = false,
-    bool browse = false,
-  }) {
+  void _authorize(String source, {bool download = false, bool browse = false}) {
     if (!SourceSite.isAvailable(source)) {
       throw AppFailure(tr('当前版本不包含此站源'));
     }
@@ -688,52 +688,146 @@ class NativeRepository extends AppRepository {
       }))['ready'] ==
       true;
 
-  void _soraniPermission() {
+  void _sourceAccountPermission() {
     if (access != null && (access!.locked || !access!.profile.admin)) {
-      throw AppFailure(tr('仅管理员可登录或退出青空次元账号'));
+      throw AppFailure(tr('仅管理员可登录或退出站源账号'));
     }
   }
 
   @override
-  Future<SoraniAccount> soraniAccount() async =>
-      SoraniAccount.fromJson(await _call({'action': 'soraniAccount'}));
+  Future<SourceAccount> sourceAccount(String source) async =>
+      SourceAccount.fromJson(
+        await _call({'action': 'sourceAccount', 'source': source}),
+      );
 
   @override
-  Future<SoraniCaptcha> soraniCaptcha() async {
-    _soraniPermission();
-    return SoraniCaptcha.fromJson(
-      await _call({'action': 'soraniAccount', 'command': 'captcha'}),
-    );
-  }
-
-  @override
-  Future<SoraniAccount> soraniLogin({
-    required String identifier,
-    required String password,
-    required String captchaId,
-    required SoraniCaptchaTrack track,
-  }) async {
-    _soraniPermission();
-    return SoraniAccount.fromJson(
+  Future<SliderCaptcha> sourceAccountCaptcha(String source) async {
+    _sourceAccountPermission();
+    return SliderCaptcha.fromJson(
       await _call({
-        'action': 'soraniAccount',
-        'command': 'login',
-        'account': {
-          'identifier': identifier,
-          'password': password,
-          'captchaId': captchaId,
-          'track': track.toJson(),
-        },
+        'action': 'sourceAccount',
+        'source': source,
+        'command': 'captcha',
       }),
     );
   }
 
   @override
-  Future<SoraniAccount> soraniLogout() async {
-    _soraniPermission();
-    return SoraniAccount.fromJson(
-      await _call({'action': 'soraniAccount', 'command': 'logout'}),
+  Future<SourceAccount> sourceAccountLogin(
+    String source,
+    Map<String, Object?> payload,
+  ) async {
+    _sourceAccountPermission();
+    return SourceAccount.fromJson(
+      await _call({
+        'action': 'sourceAccount',
+        'source': source,
+        'command': 'login',
+        'account': payload,
+      }),
     );
+  }
+
+  @override
+  Future<SourceAccount> sourceAccountLogout(String source) async {
+    _sourceAccountPermission();
+    return SourceAccount.fromJson(
+      await _call({
+        'action': 'sourceAccount',
+        'source': source,
+        'command': 'logout',
+      }),
+    );
+  }
+
+  @override
+  Future<String> installId() async =>
+      (await _call({'action': 'installId'}))['id'] as String? ?? '';
+
+  final _guestLogins = <String, Future<SourceAccount>>{};
+
+  @override
+  Future<SourceAccount> ensureGuestSourceAccount(String source) async {
+    _sourceAccountPermission();
+    final pending = _guestLogins[source];
+    if (pending != null) return pending;
+    late final Future<SourceAccount> future;
+    future = _ensureGuestSourceAccount(source).whenComplete(() {
+      if (identical(_guestLogins[source], future)) {
+        _guestLogins.remove(source);
+      }
+    });
+    _guestLogins[source] = future;
+    return future;
+  }
+
+  Future<SourceAccount> _ensureGuestSourceAccount(String source) async {
+    final current = await sourceAccount(source);
+    if (current.loggedIn || !current.guest) return current;
+    final id = (await installId()).trim();
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) {
+      throw AppFailure(tr('设备号无效'));
+    }
+    try {
+      final registered = await _guestAccount(source, 'register', id);
+      if (registered.loggedIn) return registered;
+    } catch (failure) {
+      if (!_guestAccountExists(failure)) rethrow;
+    }
+    return _guestAccount(source, 'login', id);
+  }
+
+  Future<SourceAccount> _guestAccount(
+    String source,
+    String command,
+    String id,
+  ) async {
+    final scene = command == 'register' ? 'register' : 'login';
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final captcha = await _guestCaptcha(source, scene);
+      final track = await solveSliderCaptcha(captcha);
+      try {
+        return SourceAccount.fromJson(
+          await _call({
+            'action': 'sourceAccount',
+            'source': source,
+            'command': command,
+            'account': {
+              'identifier': id,
+              'password': id,
+              'captchaId': captcha.id,
+              'track': track.toJson(),
+            },
+          }),
+        );
+      } catch (failure) {
+        if (attempt == 2 || !_guestCaptchaFailure(failure)) rethrow;
+      }
+    }
+    throw AppFailure(tr('安全验证失败'));
+  }
+
+  Future<SliderCaptcha> _guestCaptcha(String source, String scene) async =>
+      SliderCaptcha.fromJson(
+        await _call({
+          'action': 'sourceAccount',
+          'source': source,
+          'command': 'captcha',
+          'account': {'scene': scene},
+        }),
+      );
+
+  bool _guestCaptchaFailure(Object failure) {
+    final message = '$failure';
+    return message.contains('安全验证') || message.contains('验证码');
+  }
+
+  bool _guestAccountExists(Object failure) {
+    final message = '$failure';
+    return message.contains('已存在') ||
+        message.contains('已注册') ||
+        message.contains('重复') ||
+        message.contains('占用');
   }
 
   Future<Map<String, dynamic>> _call(Map<String, dynamic> input) async {

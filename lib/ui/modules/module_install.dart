@@ -28,6 +28,19 @@ Future<String?> applyModuleInstall(
       return tr('{0} 已安装，但{1}；下次打开应用时会再次注册', [module.name, failure]);
     }
   }
+  if (site.account) {
+    try {
+      final account = await repository.sourceAccount(id);
+      if (account.guest && !account.loggedIn) {
+        final result = await repository.ensureGuestSourceAccount(id);
+        if (!result.loggedIn) {
+          throw AppFailure(tr('游客账号注册未完成'));
+        }
+      }
+    } catch (failure) {
+      return tr('{0} 已安装，但{1}；稍后可在模块页手动登录', [module.name, failure]);
+    }
+  }
   return null;
 }
 

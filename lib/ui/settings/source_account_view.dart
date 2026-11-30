@@ -7,37 +7,54 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_language.dart';
 import '../../core_bridge.dart';
 import '../../models.dart';
-import '../../sorani_account.dart';
+import '../../slider_captcha_solver.dart';
+import '../../source_account.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 
-const _soraniSite = 'https://www.sorani.net/';
-
-Future<SoraniAccount?> showSoraniLogin(BuildContext context) =>
-    showDialog<SoraniAccount>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          _SoraniLoginDialog(repository: AppScope.of(context).repository),
-    );
-
-bool soraniAccountAvailable() {
-  final site = SourceSite.byId('sorani');
-  return site.available && site.account;
+String _resolveSourceName(String source, String? sourceName) {
+  final given = sourceName?.trim() ?? '';
+  if (given.isNotEmpty) return given;
+  final siteName = SourceSite.byId(source).name.trim();
+  return siteName.isNotEmpty ? siteName : source;
 }
 
-class SoraniAccountButton extends StatefulWidget {
-  const SoraniAccountButton({super.key, required this.admin, this.style});
+Future<SourceAccount?> showSourceAccountLogin(
+  BuildContext context, {
+  required String source,
+  String? sourceName,
+}) => showDialog<SourceAccount>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => _SourceLoginDialog(
+    repository: AppScope.of(context).repository,
+    source: source,
+    sourceName: _resolveSourceName(source, sourceName),
+  ),
+);
+
+class SourceAccountButton extends StatefulWidget {
+  const SourceAccountButton({
+    super.key,
+    required this.source,
+    this.sourceName,
+    required this.admin,
+    this.revision = 0,
+    this.style,
+  });
+  final String source;
+  final String? sourceName;
   final bool admin;
+  final int revision;
   final ButtonStyle? style;
 
   @override
-  State<SoraniAccountButton> createState() => _SoraniAccountButtonState();
+  State<SourceAccountButton> createState() => _SourceAccountButtonState();
 }
 
-class _SoraniAccountButtonState extends State<SoraniAccountButton> {
-  SoraniAccount? _account;
+class _SourceAccountButtonState extends State<SourceAccountButton> {
+  SourceAccount? _account;
   var _busy = false;
 
   AppRepository get _repository => AppScope.of(context).repository;
@@ -48,23 +65,46 @@ class _SoraniAccountButtonState extends State<SoraniAccountButton> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void didUpdateWidget(SourceAccountButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _account = null;
+      _busy = false;
+      _load();
+    } else if (oldWidget.revision != widget.revision) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
-    final account = await _repository.soraniAccount().catchError(
-      (_) => const SoraniAccount(),
-    );
-    if (mounted) setState(() => _account = account);
+    final source = widget.source;
+    final account = await _repository
+        .sourceAccount(source)
+        .catchError((_) => const SourceAccount());
+    if (mounted && widget.source == source) setState(() => _account = account);
   }
 
   Future<void> _login() async {
-    final account = await showSoraniLogin(context);
-    if (account != null && mounted) setState(() => _account = account);
+    final source = widget.source;
+    final account = await showSourceAccountLogin(
+      context,
+      source: source,
+      sourceName: widget.sourceName,
+    );
+    if (account != null && mounted && widget.source == source) {
+      setState(() => _account = account);
+    }
   }
 
   Future<void> _logout() async {
+    final source = widget.source;
     setState(() => _busy = true);
     try {
-      final account = await _repository.soraniLogout();
-      if (mounted) setState(() => _account = account);
+      final account = await _repository.sourceAccountLogout(source);
+      if (mounted && widget.source == source) {
+        setState(() => _account = account);
+      }
     } catch (failure) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -72,7 +112,7 @@ class _SoraniAccountButtonState extends State<SoraniAccountButton> {
         ).showSnackBar(SnackBar(content: Text('$failure')));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && widget.source == source) setState(() => _busy = false);
     }
   }
 
@@ -97,88 +137,231 @@ class _SoraniAccountButtonState extends State<SoraniAccountButton> {
   }
 }
 
-class _SoraniLoginDialog extends StatefulWidget {
-  const _SoraniLoginDialog({required this.repository});
+class _SourceLoginDialog extends StatefulWidget {
+  const _SourceLoginDialog({
+    required this.repository,
+    required this.source,
+    required this.sourceName,
+  });
   final AppRepository repository;
+  final String source;
+  final String sourceName;
 
   @override
-  State<_SoraniLoginDialog> createState() => _SoraniLoginDialogState();
+  State<_SourceLoginDialog> createState() => _SourceLoginDialogState();
 }
 
-class _SoraniLoginDialogState extends State<_SoraniLoginDialog> {
-  final _identifier = TextEditingController();
-  final _password = TextEditingController();
-  final _passwordFocus = FocusNode();
+class _SourceLoginDialogState extends State<_SourceLoginDialog> {
+  static const _autoSolveAttempts = 3;
+
+  SourceAccount? _config;
+  String? _loadError;
+  List<SourceAccountField> _fields = const [];
+  final _controllers = <TextEditingController>[];
+  final _focusNodes = <FocusNode>[];
   var _verifying = false;
   var _busy = false;
-  SoraniCaptcha? _captcha;
+  var _reloading = false;
+  var _captchaGeneration = 0;
+  SliderCaptcha? _captcha;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _loadConfig();
+  }
+
+  @override
   void dispose() {
-    _identifier.dispose();
-    _password.dispose();
-    _passwordFocus.dispose();
+    _clearFieldInputs();
     super.dispose();
   }
 
+  void _clearFieldInputs() {
+    for (final controller in _controllers) {
+      controller.dispose();
+    }
+    for (final node in _focusNodes) {
+      node.dispose();
+    }
+    _controllers.clear();
+    _focusNodes.clear();
+  }
+
+  void _installFields(SourceAccount config) {
+    _clearFieldInputs();
+    final fields = config.effectiveFields;
+    _fields = fields;
+    for (var i = 0; i < fields.length; i++) {
+      _controllers.add(TextEditingController());
+      _focusNodes.add(FocusNode());
+    }
+    _config = config;
+  }
+
+  Future<void> _loadConfig() async {
+    setState(() {
+      _config = null;
+      _loadError = null;
+    });
+    try {
+      final config = await widget.repository.sourceAccount(widget.source);
+      if (!mounted) return;
+      setState(() => _installFields(config));
+    } catch (failure) {
+      if (mounted) setState(() => _loadError = '$failure');
+    }
+  }
+
+  Map<String, Object?>? _collectPayload() {
+    final payload = <String, Object?>{};
+    for (var i = 0; i < _fields.length; i++) {
+      final field = _fields[i];
+      final raw = _controllers[i].text;
+      final value = field.obscure ? raw : raw.trim();
+      if (field.required && value.isEmpty) {
+        setState(() => _error = tr('请输入{0}', [field.label]));
+        _focusNodes[i].requestFocus();
+        return null;
+      }
+      payload[field.key] = value;
+    }
+    return payload;
+  }
+
   void _next() {
-    if (_identifier.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = tr('请输入用户名或邮箱和密码'));
+    final config = _config;
+    if (config == null || _busy) return;
+    final payload = _collectPayload();
+    if (payload == null) return;
+    if (config.usesSliderCaptcha) {
+      setState(() {
+        _verifying = true;
+        _error = null;
+        _captcha = null;
+      });
+      _autoSolve(payload, 1);
       return;
     }
-    setState(() {
-      _verifying = true;
-      _error = null;
-    });
-    _reload();
+    _submit(payload);
   }
 
-  Future<void> _reload() async {
-    setState(() => _captcha = null);
-    try {
-      final captcha = await widget.repository.soraniCaptcha();
-      if (mounted) setState(() => _captcha = captcha);
-    } catch (failure) {
-      if (mounted) setState(() => _error = '$failure');
-    }
-  }
-
-  Future<void> _submit(SoraniCaptchaTrack track) async {
-    final captcha = _captcha;
-    if (captcha == null || _busy) return;
+  Future<void> _autoSolve(Map<String, Object?> payload, int attempt) async {
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final account = await widget.repository.soraniLogin(
-        identifier: _identifier.text.trim(),
-        password: _password.text,
-        captchaId: captcha.id,
-        track: track,
+      final captcha = await widget.repository.sourceAccountCaptcha(
+        widget.source,
+      );
+      if (!mounted) return;
+      setState(() => _captcha = captcha);
+      final track = await solveSliderCaptcha(captcha);
+      if (!mounted) return;
+      final body = Map<String, Object?>.from(payload);
+      body['captchaId'] = captcha.id;
+      body['track'] = track.toJson();
+      final account = await widget.repository.sourceAccountLogin(
+        widget.source,
+        body,
       );
       if (mounted) Navigator.pop(context, account);
-      return;
     } catch (failure) {
       if (!mounted) return;
       final message = '$failure';
+      final retryable = message.contains('安全验证') || message.contains('验证码');
+      if (retryable && attempt < _autoSolveAttempts) {
+        await _autoSolve(payload, attempt + 1);
+        return;
+      }
       setState(() {
         _busy = false;
         _error = message;
-        if (!message.contains('安全验证')) _verifying = false;
+        if (!retryable) _verifying = false;
       });
-      if (_verifying) await _reload();
+      if (retryable) await _reloadCaptcha();
     }
   }
 
-  Future<void> _register() async {
+  Future<void> _reloadCaptcha({bool clearError = false}) async {
+    final generation = ++_captchaGeneration;
+    setState(() {
+      _reloading = true;
+      _captcha = null;
+      if (clearError) _error = null;
+    });
+    try {
+      final captcha = await widget.repository.sourceAccountCaptcha(
+        widget.source,
+      );
+      if (mounted && _verifying && generation == _captchaGeneration) {
+        setState(() {
+          _captcha = captcha;
+          _reloading = false;
+        });
+      }
+    } catch (failure) {
+      if (mounted && _verifying && generation == _captchaGeneration) {
+        setState(() {
+          _reloading = false;
+          _error = '$failure';
+        });
+      }
+    }
+  }
+
+  Future<void> _submitSlider(SliderCaptchaTrack track) async {
+    final captcha = _captcha;
+    if (captcha == null || _busy) return;
+    final payload = _collectPayload();
+    if (payload == null) {
+      setState(() => _verifying = false);
+      return;
+    }
+    payload['captchaId'] = captcha.id;
+    payload['track'] = track.toJson();
+    await _submit(payload, fromCaptcha: true);
+  }
+
+  Future<void> _submit(
+    Map<String, Object?> payload, {
+    bool fromCaptcha = false,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final account = await widget.repository.sourceAccountLogin(
+        widget.source,
+        payload,
+      );
+      if (mounted) Navigator.pop(context, account);
+    } catch (failure) {
+      if (!mounted) return;
+      final message = '$failure';
+      final captchaFailure =
+          message.contains('安全验证') || message.contains('验证码');
+      setState(() {
+        _busy = false;
+        _error = message;
+        if (fromCaptcha && !captchaFailure) _verifying = false;
+      });
+      if (_verifying) await _reloadCaptcha();
+    }
+  }
+
+  Future<void> _register(String url) async {
     final opened = await launchUrl(
-      Uri.parse(_soraniSite),
+      Uri.parse(url),
       mode: LaunchMode.externalApplication,
     ).catchError((_) => false);
     if (opened) return;
-    await Clipboard.setData(const ClipboardData(text: _soraniSite));
+    await Clipboard.setData(ClipboardData(text: url));
     if (mounted) {
       ScaffoldMessenger.of(
         context,
@@ -186,49 +369,100 @@ class _SoraniLoginDialogState extends State<_SoraniLoginDialog> {
     }
   }
 
-  Widget _form() => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
-    children: [
-      FormTextField(
-        controller: _identifier,
-        autofocus: true,
-        maxLength: 128,
-        onSubmitted: (_) => _passwordFocus.requestFocus(),
-        decoration: InputDecoration(labelText: tr('用户名或邮箱')),
-      ),
-      FormTextField(
-        controller: _password,
-        focusNode: _passwordFocus,
-        obscure: true,
-        maxLength: 128,
-        onSubmitted: (_) => _next(),
-        decoration: InputDecoration(labelText: tr('密码'), errorText: _error),
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FocusRing(
-          radius: 20,
-          child: TextButton(
-            onPressed: _register,
-            child: Text(tr('没有账号？在浏览器中注册')),
+  Widget _loadingBody() {
+    if (_loadError case final error?) {
+      return Text(
+        error,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      );
+    }
+    return const SizedBox(
+      height: 120,
+      child: Center(child: CircularProgressIndicator()),
+    );
+  }
+
+  Widget _form(SourceAccount config) {
+    final colors = Theme.of(context).colorScheme;
+    final registerUrl = validAccountRegisterUrl(config.registerUrl)
+        ? config.registerUrl
+        : '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        if (config.hint.isNotEmpty)
+          Text(
+            config.hint,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
           ),
-        ),
-      ),
-    ],
-  );
+        for (var i = 0; i < _fields.length; i++)
+          FormTextField(
+            controller: _controllers[i],
+            focusNode: _focusNodes[i],
+            autofocus: i == 0,
+            enabled: !_busy,
+            obscure: _fields[i].obscure,
+            url: _fields[i].url,
+            multiline: _fields[i].multiline,
+            maxLength: _fields[i].effectiveMaxLength,
+            onSubmitted: _fields[i].multiline
+                ? null
+                : (_) {
+                    if (i + 1 < _focusNodes.length) {
+                      _focusNodes[i + 1].requestFocus();
+                    } else {
+                      _next();
+                    }
+                  },
+            decoration: InputDecoration(
+              labelText: _fields[i].label,
+              hintText: _fields[i].hint.isEmpty ? null : _fields[i].hint,
+            ),
+          ),
+        if (_error case final error?)
+          Text(error, style: TextStyle(color: colors.error)),
+        if (registerUrl.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: _busy ? null : () => _register(registerUrl),
+                child: Text(tr('没有账号？在浏览器中注册')),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _verification() {
     final captcha = _captcha;
     final error = _error;
     final television = AppScope.of(context).television;
+    if (_busy) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Text(tr('正在完成安全验证')),
+          const SizedBox(
+            height: 180,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
         Text(television ? tr('按左右方向键移动拼图块，对齐后按确定键') : tr('拖动下方滑块，让拼图块与缺口重合')),
-        if (captcha == null && error == null)
+        if (_reloading || (captcha == null && error == null))
           const SizedBox(
             height: 180,
             child: Center(child: CircularProgressIndicator()),
@@ -237,8 +471,8 @@ class _SoraniLoginDialogState extends State<_SoraniLoginDialog> {
           _SliderCaptcha(
             key: ValueKey(captcha.id),
             captcha: captcha,
-            enabled: !_busy,
-            onTrack: _submit,
+            enabled: !_busy && !_reloading,
+            onTrack: _submitSlider,
           ),
         if (error != null)
           Text(
@@ -250,44 +484,65 @@ class _SoraniLoginDialogState extends State<_SoraniLoginDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(_verifying ? tr('安全验证') : tr('登录青空')),
-    content: SizedBox(
-      width: 352,
-      child: SingleChildScrollView(
-        child: _verifying ? _verification() : _form(),
-      ),
-    ),
-    actions: [
-      FocusRing(
-        radius: 20,
-        child: TextButton(
-          onPressed: _busy
-              ? null
+  Widget build(BuildContext context) {
+    final config = _config;
+    return AlertDialog(
+      title: Text(_verifying ? tr('安全验证') : tr('登录{0}', [widget.sourceName])),
+      content: SizedBox(
+        width: 352,
+        child: SingleChildScrollView(
+          child: config == null
+              ? _loadingBody()
               : _verifying
-              ? () => setState(() {
-                  _verifying = false;
-                  _error = null;
-                })
-              : () => Navigator.pop(context),
-          child: Text(_verifying ? tr('返回') : tr('取消')),
+              ? _verification()
+              : _form(config),
         ),
       ),
-      if (_verifying)
+      actions: [
         FocusRing(
           radius: 20,
           child: TextButton(
-            onPressed: _busy ? null : _reload,
-            child: Text(tr('换一张')),
+            onPressed: _busy
+                ? null
+                : _verifying
+                ? () {
+                    ++_captchaGeneration;
+                    setState(() {
+                      _verifying = false;
+                      _reloading = false;
+                      _error = null;
+                    });
+                  }
+                : () => Navigator.pop(context),
+            child: Text(_verifying ? tr('返回') : tr('取消')),
           ),
-        )
-      else
-        FocusRing(
-          radius: 20,
-          child: FilledButton(onPressed: _next, child: Text(tr('下一步'))),
         ),
-    ],
-  );
+        if (config == null && _loadError != null)
+          FocusRing(
+            radius: 20,
+            child: FilledButton(onPressed: _loadConfig, child: Text(tr('重试'))),
+          )
+        else if (_verifying)
+          FocusRing(
+            radius: 20,
+            child: TextButton(
+              onPressed: _busy || _reloading
+                  ? null
+                  : () => _reloadCaptcha(clearError: true),
+              child: Text(tr('换一张')),
+            ),
+          )
+        else if (config != null)
+          FocusRing(
+            radius: 20,
+            child: FilledButton(
+              onPressed: _busy ? null : _next,
+              child: Text(config.usesSliderCaptcha ? tr('下一步') : tr('登录')),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _SliderCaptcha extends StatefulWidget {
@@ -297,9 +552,9 @@ class _SliderCaptcha extends StatefulWidget {
     required this.enabled,
     required this.onTrack,
   });
-  final SoraniCaptcha captcha;
+  final SliderCaptcha captcha;
   final bool enabled;
-  final ValueChanged<SoraniCaptchaTrack> onTrack;
+  final ValueChanged<SliderCaptchaTrack> onTrack;
 
   @override
   State<_SliderCaptcha> createState() => _SliderCaptchaState();
@@ -308,7 +563,7 @@ class _SliderCaptcha extends StatefulWidget {
 class _SliderCaptchaState extends State<_SliderCaptcha> {
   static const _maxPoints = 4000;
   static const _keyStep = 4.0;
-  final _points = <SoraniCaptchaPoint>[];
+  final _points = <SliderCaptchaPoint>[];
   final _focus = FocusNode();
   Offset? _origin;
   DateTime? _started;
@@ -381,7 +636,7 @@ class _SliderCaptchaState extends State<_SliderCaptcha> {
     _offset = x;
     if (_points.length < _maxPoints || type == 'up') {
       _points.add(
-        SoraniCaptchaPoint(
+        SliderCaptchaPoint(
           x.round(),
           delta.dy.round(),
           type,
@@ -434,7 +689,7 @@ class _SliderCaptchaState extends State<_SliderCaptcha> {
     }
     setState(() {});
     widget.onTrack(
-      SoraniCaptchaTrack(
+      SliderCaptchaTrack(
         backgroundWidth: background.width.round(),
         backgroundHeight: background.height.round(),
         templateWidth: template.width.round(),

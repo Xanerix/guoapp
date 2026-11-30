@@ -13,6 +13,7 @@ class FormTextField extends StatelessWidget {
     this.focusNode,
     this.obscure = false,
     this.url = false,
+    this.multiline = false,
     this.enabled = true,
     this.autofocus = false,
     this.maxLength,
@@ -23,6 +24,7 @@ class FormTextField extends StatelessWidget {
   final FocusNode? focusNode;
   final bool obscure;
   final bool url;
+  final bool multiline;
   final bool enabled;
   final bool autofocus;
   final int? maxLength;
@@ -39,9 +41,15 @@ class FormTextField extends StatelessWidget {
           enabled: enabled,
           autofocus: autofocus,
           obscureText: obscure,
-          keyboardType: url ? TextInputType.url : null,
-          enableSuggestions: !obscure && !url,
-          autocorrect: !obscure && !url,
+          minLines: !obscure && multiline ? 2 : 1,
+          maxLines: !obscure && multiline ? 4 : 1,
+          keyboardType: !obscure && multiline
+              ? TextInputType.multiline
+              : url
+              ? TextInputType.url
+              : null,
+          enableSuggestions: !obscure && !url && !multiline,
+          autocorrect: !obscure && !url && !multiline,
           inputFormatters: [
             if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
           ],
@@ -85,6 +93,7 @@ class _TelevisionTextFieldState extends State<_TelevisionTextField> {
       search: false,
       password: _field.obscure,
       url: _field.url,
+      multiline: !_field.obscure && _field.multiline,
       maxLength: _field.maxLength,
       onChanged: (text) {
         if (mounted) _field.controller.text = text;
@@ -130,7 +139,7 @@ class _TelevisionTextFieldState extends State<_TelevisionTextField> {
                   ),
               ],
             ),
-            maxLines: 1,
+            maxLines: !_field.obscure && _field.multiline ? 4 : 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodyLarge,
           ),

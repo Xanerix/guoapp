@@ -141,6 +141,7 @@ type nativeEngine struct {
 	cacheDirectory      string
 	defaultDownloads    string
 	mu                  sync.Mutex
+	installIDMu         sync.Mutex
 	catalogs            map[string][]LibraryDrama
 	catalogStates       map[string]nativeCatalogState
 	categoryOptions     map[string][]Category
@@ -431,6 +432,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]string{"directory": root}, nil
 	case "storage":
 		return engine.storage()
+	case "installId":
+		id, err := engine.installID()
+		return map[string]string{"id": id}, err
 	case "cache":
 		return map[string]int64{"bytes": engine.cacheBytes()}, nil
 	case "clearCache":

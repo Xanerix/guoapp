@@ -11,12 +11,13 @@ import '../../core_bridge.dart';
 import '../../lan_module_server.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
-import '../settings/sorani_account_view.dart';
+import '../settings/source_account_view.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
@@ -73,6 +74,7 @@ class _ModulesPageState extends State<ModulesPage>
   ModuleStore? _index;
   String? _indexError;
   bool _busy = false;
+  var _revision = 0;
   final _groupsScope = FocusScopeNode(
     debugLabel: 'modules-groups',
     traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
@@ -121,6 +123,7 @@ class _ModulesPageState extends State<ModulesPage>
         setState(() {
           _modules = modules;
           _error = null;
+          _revision++;
         });
       }
     } catch (failure) {
@@ -430,11 +433,13 @@ class _ModulesPageState extends State<ModulesPage>
       }
     }
     Widget card(SourceModule module) => _InstalledCard(
+      key: ValueKey(module.id),
       module: module,
       update: _updateFor(module, latest[module.id]),
       enabled: _store.sourceEnabled(module.id),
       onToggle: _toggleFor(module),
       admin: _store.profile.admin,
+      revision: _revision,
       onDetails: AppScope.of(context).television
           ? () => _menu(module, _updateFor(module, latest[module.id]))
           : () => _details(module),
@@ -901,11 +906,13 @@ ButtonStyle _cardButton(ColorScheme colors, {bool primary = false}) =>
 
 class _InstalledCard extends StatelessWidget {
   const _InstalledCard({
+    super.key,
     required this.module,
     required this.update,
     required this.enabled,
     required this.onToggle,
     required this.admin,
+    required this.revision,
     required this.onDetails,
     required this.onUpdate,
     required this.onUninstall,
@@ -915,6 +922,7 @@ class _InstalledCard extends StatelessWidget {
   final bool enabled;
   final ValueChanged<bool>? onToggle;
   final bool admin;
+  final int revision;
   final VoidCallback onDetails;
   final VoidCallback? onUpdate;
   final VoidCallback? onUninstall;
@@ -948,8 +956,15 @@ class _InstalledCard extends StatelessWidget {
             ),
       onTap: onDetails,
       leading: [
-        if (!television && module.id == 'sorani' && soraniAccountAvailable())
-          SoraniAccountButton(admin: admin, style: _cardButton(colors)),
+        if (!television && sourceAccountAvailable(module.id))
+          SourceAccountButton(
+            key: ValueKey(module.id),
+            source: module.id,
+            sourceName: module.name,
+            admin: admin,
+            revision: revision,
+            style: _cardButton(colors),
+          ),
       ],
       actions: television
           ? const []
@@ -1357,8 +1372,12 @@ class _ModuleMenu extends StatelessWidget {
         ],
       ),
       actions: [
-        if (module.id == 'sorani' && soraniAccountAvailable())
-          SoraniAccountButton(admin: admin),
+        if (sourceAccountAvailable(module.id))
+          SourceAccountButton(
+            source: module.id,
+            sourceName: module.name,
+            admin: admin,
+          ),
         if (update != null)
           FocusRing(
             radius: 20,
