@@ -478,7 +478,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       child: Theme(
         data: dark,
         child: DesktopPlayerShortcuts(
-          store: widget.store,
           controller: _inputs,
           repeatSeek: false,
           child: PopScope(

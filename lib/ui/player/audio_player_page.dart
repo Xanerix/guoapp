@@ -357,7 +357,6 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       child: Scaffold(
         backgroundColor: Colors.black,
         body: DesktopPlayerShortcuts(
-          store: widget.store,
           controller: _inputs,
           child: PlayerPointerRegion(
             controller: _inputs,

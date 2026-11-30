@@ -80,7 +80,6 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     session: () => _session,
     scope: PlayerInputScope.mini,
   );
-  final _focus = FocusNode(debugLabel: 'miniWindow');
   bool _hover = false;
   double? _seekValue;
 
@@ -89,31 +88,40 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
-    });
+    HardwareKeyboard.instance.addHandler(_key);
   }
 
   @override
   void dispose() {
-    _focus.dispose();
+    HardwareKeyboard.instance.removeHandler(_key);
     super.dispose();
   }
 
-  KeyEventResult _key(FocusNode _, KeyEvent event) {
+  bool _key(KeyEvent event) {
+    if (!mounted ||
+        PlayerKeyClaim.isClaimed(event) ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        focusedTextField() != null) {
+      return false;
+    }
     final down = event is KeyDownEvent;
-    final repeat = down || event is KeyRepeatEvent;
-    if (!repeat) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        !keyboard.isAltPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isShiftPressed) {
       if (down) widget.onRestore();
-      return KeyEventResult.handled;
+      PlayerKeyClaim.claim(event);
+      return true;
     }
     final action = _inputs.bindings.resolveKey(event, PlayerInputScope.mini);
-    if (action == null) {
-      return KeyEventResult.ignored;
+    if (action == null) return false;
+    if (down || action.repeats && event is KeyRepeatEvent) {
+      _inputs.invoke(action);
     }
-    if (down || action.repeats) _inputs.invoke(action);
-    return KeyEventResult.handled;
+    PlayerKeyClaim.claim(event);
+    return true;
   }
 
   @override
@@ -122,22 +130,16 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) widget.onRestore();
     },
-    child: KeyboardControls(
-      child: Focus(
-        focusNode: _focus,
-        onKeyEvent: _key,
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) => StreamBuilder<bool>(
-              stream: _session.player.stream.playing,
-              initialData: _session.player.state.playing,
-              builder: (context, snapshot) =>
-                  _body(context, playing: snapshot.data ?? false),
-            ),
-          ),
+    child: MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) => StreamBuilder<bool>(
+          stream: _session.player.stream.playing,
+          initialData: _session.player.state.playing,
+          builder: (context, snapshot) =>
+              _body(context, playing: snapshot.data ?? false),
         ),
       ),
     ),

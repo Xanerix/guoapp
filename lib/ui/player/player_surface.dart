@@ -659,6 +659,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                   } else {
                     setState(_endSeek);
                   }
+                  widget.onSurface();
                   _scheduleHide();
                 },
               ),

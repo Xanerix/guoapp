@@ -441,7 +441,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
       child: Builder(builder: (context) => _video(context, full)),
     );
     return DesktopPlayerShortcuts(
-      store: widget.store,
       controller: _inputs,
       repeatSeek: false,
       child: PopScope(

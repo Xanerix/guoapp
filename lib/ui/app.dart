@@ -142,6 +142,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   };
 
   KeyEventResult _blockKeyboardFocus(KeyEvent event) {
+    if (PlayerKeyClaim.isClaimed(event)) return KeyEventResult.handled;
     if (_television) return KeyEventResult.ignored;
     final key = event.logicalKey;
     return key == LogicalKeyboardKey.tab ||
@@ -176,6 +177,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     final key = event.logicalKey;
     final keyboard = HardwareKeyboard.instance;
     if (_television ||
+        PlayerKeyClaim.isClaimed(event) ||
         event is KeyUpEvent ||
         (key != LogicalKeyboardKey.pageUp &&
             key != LogicalKeyboardKey.pageDown) ||

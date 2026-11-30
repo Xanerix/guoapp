@@ -7,6 +7,7 @@ import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../desktop_player_bindings.dart';
 import '../../models.dart';
+import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
@@ -69,11 +70,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_key);
   }
 
   @override
   void dispose() {
-    if (_seekKey != null) _playback.endBoost();
+    HardwareKeyboard.instance.removeHandler(_key);
+    _cancelSeekBoost();
     WidgetsBinding.instance.removeObserver(this);
     _hintTimer?.cancel();
     _hint.dispose();
@@ -88,6 +91,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _playback.setForeground(playerVisible(state));
+    if (state != AppLifecycleState.resumed) _cancelSeekBoost();
+  }
+
+  void _cancelSeekBoost() {
+    if (_seekKey == null) return;
+    _seekKey = null;
+    _seekEpisode = null;
+    _playback.endBoost();
   }
 
   bool get _canDownload =>
@@ -189,7 +200,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _say(tr('第 {0} 集', [_episodes[target].number]));
   }
 
-  KeyEventResult _key(FocusNode _, KeyEvent event) {
+  bool _key(KeyEvent event) {
+    if (!mounted) return false;
     final key = event.logicalKey;
     final down = event is KeyDownEvent;
     final repeat = down || event is KeyRepeatEvent;
@@ -198,34 +210,33 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final sameEpisode = _seekEpisode == _playback.index;
       _seekEpisode = null;
       if (!_playback.endBoost() && sameEpisode) _seek(5);
-      return KeyEventResult.handled;
+      PlayerKeyClaim.claim(event);
+      return true;
+    }
+    if (PlayerKeyClaim.isClaimed(event) ||
+        PictureInPicture.instance.shown ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        focusedTextField() != null) {
+      return false;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (ModalRoute.of(context)?.isCurrent == false) {
-      return KeyEventResult.ignored;
-    }
     if (key == LogicalKeyboardKey.escape &&
         !keyboard.isAltPressed &&
         !keyboard.isControlPressed &&
         !keyboard.isMetaPressed &&
         !keyboard.isShiftPressed) {
       if (down) _back();
-      return KeyEventResult.handled;
+      PlayerKeyClaim.claim(event);
+      return true;
     }
     final action = _inputs.bindings.resolveKey(event, PlayerInputScope.video);
-    if (action == PlayerInputAction.fullscreen &&
-        !_focus.hasPrimaryFocus &&
-        focusedTextField() == null) {
-      if (down) unawaited(_toggleFullscreen());
-      return KeyEventResult.handled;
-    }
-    if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
     if (_playback.locked) {
-      if (action == PlayerInputAction.fullscreen && down) {
-        unawaited(_toggleFullscreen());
-        return KeyEventResult.handled;
+      if (action == PlayerInputAction.fullscreen) {
+        if (down) unawaited(_toggleFullscreen());
+        PlayerKeyClaim.claim(event);
+        return true;
       }
-      return KeyEventResult.ignored;
+      return false;
     }
     switch (action) {
       case PlayerInputAction.fullscreen:
@@ -251,9 +262,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       case PlayerInputAction.previousEpisode:
         if (down) _episode(-1);
       default:
-        return KeyEventResult.ignored;
+        return false;
     }
-    return KeyEventResult.handled;
+    PlayerKeyClaim.claim(event);
+    return true;
   }
 
   @override
@@ -296,50 +308,41 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: KeyboardControls(
-        child: Focus(
-          focusNode: _focus,
-          autofocus: true,
-          onKeyEvent: _key,
-          onFocusChange: (focused) {
-            if (!focused && _seekKey != null) {
-              _seekKey = null;
-              _playback.endBoost();
-            }
-          },
-          child: Scaffold(
-            backgroundColor: _filled ? Colors.black : theme.colorScheme.surface,
-            body: _filled
-                ? SafeArea(child: surface)
-                : SafeArea(
-                    child: ListenableBuilder(
-                      listenable: _playback,
-                      builder: (context, _) => Column(
-                        children: [
-                          _header(),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(child: surface),
-                                  if (panel) ...[
-                                    const SizedBox(width: 16),
-                                    SizedBox(
-                                      width: _panelWidth,
-                                      child: _panel(),
-                                    ),
-                                  ],
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: _filled ? Colors.black : theme.colorScheme.surface,
+          body: _filled
+              ? SafeArea(child: surface)
+              : SafeArea(
+                  child: ListenableBuilder(
+                    listenable: _playback,
+                    builder: (context, _) => Column(
+                      children: [
+                        _header(),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: surface),
+                                if (panel) ...[
+                                  const SizedBox(width: 16),
+                                  SizedBox(
+                                    width: _panelWidth,
+                                    child: _panel(),
+                                  ),
                                 ],
-                              ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-          ),
+                ),
         ),
       ),
     );
@@ -436,6 +439,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     onSelectionChanged: () => setState(() {}),
     onPick: (index) {
       if (index != _playback.index) unawaited(_playback.play(index));
+      _focus.requestFocus();
     },
   );
 }

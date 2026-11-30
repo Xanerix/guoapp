@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
 import '../../desktop_player_bindings.dart';
-import '../../local_store.dart';
+import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
@@ -17,6 +17,14 @@ class PlayerPointerClaim {
   static void claim(PointerDownEvent event) => _handled = event;
 
   static bool isClaimed(PointerDownEvent event) => identical(_handled, event);
+}
+
+class PlayerKeyClaim {
+  static final _handled = Expando<bool>();
+
+  static void claim(KeyEvent event) => _handled[event] = true;
+
+  static bool isClaimed(KeyEvent event) => _handled[event] == true;
 }
 
 class PlayerInputController {
@@ -123,55 +131,63 @@ class PlayerInputController {
   }
 }
 
-class DesktopPlayerShortcuts extends StatelessWidget {
+class DesktopPlayerShortcuts extends StatefulWidget {
   const DesktopPlayerShortcuts({
     super.key,
-    required this.store,
     required this.controller,
     this.repeatSeek = true,
     required this.child,
   });
-  final LocalStore store;
   final PlayerInputController controller;
   final bool repeatSeek;
   final Widget child;
 
-  KeyEventResult _onKey(BuildContext context, KeyEvent event) {
-    if (!desktopPlatform ||
-        ModalRoute.of(context)?.isCurrent == false ||
-        focusedTextField() != null) {
-      return KeyEventResult.ignored;
-    }
-    final action = controller.bindings.resolveKey(event, controller.scope);
-    if (action == null) return KeyEventResult.ignored;
-    final down = event is KeyDownEvent;
-    final repeat =
-        action.repeats ||
-        repeatSeek &&
-            (action == PlayerInputAction.seekForward ||
-                action == PlayerInputAction.seekBackward);
-    if (down || repeat && event is KeyRepeatEvent) {
-      controller.invoke(action);
-    }
-    return KeyEventResult.handled;
+  @override
+  State<DesktopPlayerShortcuts> createState() => _DesktopPlayerShortcutsState();
+}
+
+class _DesktopPlayerShortcutsState extends State<DesktopPlayerShortcuts> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
-    builder: (context, _) => KeyboardControls(
-      handles: (event) =>
-          desktopPlatform &&
-          ModalRoute.of(context)?.isCurrent != false &&
-          focusedTextField() == null &&
-          controller.bindings.resolveKey(event, controller.scope) != null,
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) => _onKey(context, event),
-        child: child,
-      ),
-    ),
-  );
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (!mounted ||
+        !desktopPlatform ||
+        PlayerKeyClaim.isClaimed(event) ||
+        PictureInPicture.instance.shown ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        focusedTextField() != null) {
+      return false;
+    }
+    final action = widget.controller.bindings.resolveKey(
+      event,
+      widget.controller.scope,
+    );
+    if (action == null) return false;
+    final down = event is KeyDownEvent;
+    final repeat =
+        action.repeats ||
+        widget.repeatSeek &&
+            (action == PlayerInputAction.seekForward ||
+                action == PlayerInputAction.seekBackward);
+    if (down || repeat && event is KeyRepeatEvent) {
+      widget.controller.invoke(action);
+    }
+    PlayerKeyClaim.claim(event);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class PlayerPointerRegion extends StatelessWidget {

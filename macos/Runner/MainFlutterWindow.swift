@@ -13,6 +13,15 @@ private func useSkiaRendering() {
 }
 #endif
 
+private func disableFirstMouseClickThrough(for view: NSView) {
+  let selector = #selector(NSView.acceptsFirstMouse(for:))
+  guard let cls: AnyClass = NSClassFromString("FlutterView") ?? object_getClass(view),
+        let method = class_getInstanceMethod(cls, selector) else { return }
+  let disabled: @convention(block) (AnyObject, NSEvent?) -> ObjCBool = { _, _ in false }
+  _ = class_replaceMethod(
+    cls, selector, imp_implementationWithBlock(disabled), method_getTypeEncoding(method))
+}
+
 private let bossKeyCodes: [String: Int] = [
   "A": kVK_ANSI_A, "B": kVK_ANSI_B, "C": kVK_ANSI_C, "D": kVK_ANSI_D, "E": kVK_ANSI_E,
   "F": kVK_ANSI_F, "G": kVK_ANSI_G, "H": kVK_ANSI_H, "I": kVK_ANSI_I, "J": kVK_ANSI_J,
@@ -74,6 +83,7 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
+    disableFirstMouseClickThrough(for: flutterViewController.view)
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
