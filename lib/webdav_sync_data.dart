@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'app_build.dart';
+import 'app_language.dart';
 import 'follow_state.dart';
 import 'models.dart';
 
@@ -52,7 +53,7 @@ class WebDavConfig {
         parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty) {
-      throw const FormatException('请填写以 http:// 或 https:// 开头的 WebDAV 地址');
+      throw FormatException(tr('请填写以 http:// 或 https:// 开头的 WebDAV 地址'));
     }
     var cleanPath = parsed.path;
     if (cleanPath.isEmpty) {
@@ -79,11 +80,11 @@ class WebDavConfig {
           clean == '..' ||
           clean.length > 128 ||
           clean.codeUnits.any((c) => c < 0x20 || c == 0x7f)) {
-        throw const FormatException('远程目录格式无效');
+        throw FormatException(tr('远程目录格式无效'));
       }
       segments.add(clean);
     }
-    if (segments.length > 16) throw const FormatException('远程目录层级过深');
+    if (segments.length > 16) throw FormatException(tr('远程目录层级过深'));
     return segments;
   }
 
@@ -114,7 +115,7 @@ class WebDavConfig {
   }
 
   String get displayLocation {
-    if (!configured) return '未配置';
+    if (!configured) return tr('未配置');
     try {
       final uri = targetDirectoryUri();
       final text = uri.toString();
@@ -130,7 +131,7 @@ class WebDavConfig {
     baseUri();
     directorySegments();
     if (username.length > 256 || password.length > 512) {
-      throw const FormatException('账号或密码过长');
+      throw FormatException(tr('账号或密码过长'));
     }
   }
 
@@ -238,7 +239,7 @@ class SyncMeta {
 
   factory SyncMeta.fromJson(Object? raw) {
     if (raw == null) return const SyncMeta();
-    if (raw is! Map) throw const FormatException('同步元数据无效');
+    if (raw is! Map) throw FormatException(tr('同步元数据无效'));
     return SyncMeta(
       favoriteUpdatedAt: _parseIntMap(raw['favoriteUpdatedAt'], 25000),
       favoriteDeletedAt: _parseIntMap(raw['favoriteDeletedAt'], 10000),
@@ -256,16 +257,16 @@ Map<String, int> _sortedIntMap(Map<String, int> source) {
 Map<String, int> _parseIntMap(Object? raw, int limit) {
   if (raw == null) return const {};
   if (raw is! Map || raw.length > limit) {
-    throw const FormatException('同步时间戳记录无效');
+    throw FormatException(tr('同步时间戳记录无效'));
   }
   final result = <String, int>{};
   for (final entry in raw.entries) {
     if (entry.key is! String || (entry.key as String).isEmpty) {
-      throw const FormatException('同步时间戳键无效');
+      throw FormatException(tr('同步时间戳键无效'));
     }
     final value = entry.value;
     if (value is! int || value < 0) {
-      throw const FormatException('同步时间戳值无效');
+      throw FormatException(tr('同步时间戳值无效'));
     }
     result[entry.key as String] = value;
   }
@@ -275,7 +276,7 @@ Map<String, int> _parseIntMap(Object? raw, int limit) {
 int _parseTimestamp(Object? raw) {
   if (raw == null) return 0;
   if (raw is int && raw >= 0) return raw;
-  throw const FormatException('同步清除时间无效');
+  throw FormatException(tr('同步清除时间无效'));
 }
 
 class SyncSnapshot {
@@ -317,29 +318,29 @@ class SyncSnapshot {
       'meta': meta.toJson(),
     });
     if (utf8.encode(content).length > webDavMaxSyncBytes) {
-      throw StateError('同步数据超过 8 MiB 上限，请先整理记录');
+      throw StateError(tr('同步数据超过 8 MiB 上限，请先整理记录'));
     }
     return content;
   }
 
   static SyncSnapshot decode(String content) {
     if (utf8.encode(content).length > webDavMaxSyncBytes) {
-      throw const FormatException('云端同步文件过大');
+      throw FormatException(tr('云端同步文件过大'));
     }
     final decoded = jsonDecode(content);
-    if (decoded is! Map) throw const FormatException('云端同步文件格式无效');
+    if (decoded is! Map) throw FormatException(tr('云端同步文件格式无效'));
     final data = Map<String, dynamic>.from(decoded);
     if (data['schema'] != _syncSchema || data['app'] != _syncApp) {
-      throw const FormatException('不支持的云端同步文件格式');
+      throw FormatException(tr('不支持的云端同步文件格式'));
     }
     final rawHistory = data['history'];
     final rawFavorites = data['favorites'];
     if (rawHistory is! List || rawFavorites is! List) {
-      throw const FormatException('云端同步记录无效');
+      throw FormatException(tr('云端同步记录无效'));
     }
     if (rawHistory.length > webDavMaxHistory ||
         rawFavorites.length > webDavMaxFavorites) {
-      throw const FormatException('云端同步记录数量超出上限');
+      throw FormatException(tr('云端同步记录数量超出上限'));
     }
     final history = <WatchEntry>[
       for (final row in rawHistory)
@@ -354,7 +355,7 @@ class SyncSnapshot {
     final followStates = <String, FollowState>{};
     if (rawStates != null) {
       if (rawStates is! Map || rawStates.length > webDavMaxFavorites) {
-        throw const FormatException('云端追剧状态无效');
+        throw FormatException(tr('云端追剧状态无效'));
       }
       for (final entry in rawStates.entries) {
         if (entry.key is! String || !favoriteIds.contains(entry.key)) continue;

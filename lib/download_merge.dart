@@ -218,8 +218,9 @@ class DownloadMerge extends ChangeNotifier {
         ..sort((a, b) => b.length.compareTo(a.length));
       final others = [for (final group in ordered.skip(1)) ...group]..sort();
       throw AppFailure(
-        '第 ${episodeRanges(others)} 集的画面格式和其余集不同，无法无损合并。'
-        '请分开选择格式相同的集，或删除后重新下载这些集。',
+        tr('第 {0} 集的画面格式和其余集不同，无法无损合并。请分开选择格式相同的集，或删除后重新下载这些集。', [
+          episodeRanges(others),
+        ]),
       );
     }
     if (withAudio.isNotEmpty && withoutAudio.isNotEmpty) {
@@ -227,8 +228,9 @@ class DownloadMerge extends ChangeNotifier {
           ? withoutAudio
           : withAudio;
       throw AppFailure(
-        '第 ${episodeRanges(others)} 集的音轨有无状态和其余集不同，无法无损合并。'
-        '请分开选择格式相同的集，或删除后重新下载这些集。',
+        tr('第 {0} 集的音轨有无状态和其余集不同，无法无损合并。请分开选择格式相同的集，或删除后重新下载这些集。', [
+          episodeRanges(others),
+        ]),
       );
     }
     if (audioGroups.length > 1) {
@@ -252,7 +254,7 @@ class DownloadMerge extends ChangeNotifier {
     try {
       final files = List<String>.of(_files);
       if (_audioNormalize.isNotEmpty) {
-        status = '统一音频';
+        status = tr('统一音频');
         progress = 0;
         _notify();
         final totalDuration = _audioNormalize.fold<double>(
@@ -296,7 +298,7 @@ class DownloadMerge extends ChangeNotifier {
         }
       }
       _check();
-      status = '合并视频';
+      status = tr('合并视频');
       progress = 0;
       _notify();
       final list = File(path.join(temporary.path, 'concat.txt'));

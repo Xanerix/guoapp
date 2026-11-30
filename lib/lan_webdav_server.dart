@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'app_build.dart';
+import 'app_language.dart';
 import 'lan_module_server.dart';
 import 'webdav_sync_data.dart';
 
@@ -69,7 +70,7 @@ class LanWebDavServer {
           .where((s) => s.isNotEmpty)
           .toList();
       if (segments.isEmpty || segments.first != token) {
-        await _respond(request, HttpStatus.notFound, '页面不存在');
+        await _respond(request, HttpStatus.notFound, tr('页面不存在'));
         return;
       }
       final route = segments.length == 1 ? '' : segments.sublist(1).join('/');
@@ -86,33 +87,33 @@ class LanWebDavServer {
         await _handleConfig(request);
         return;
       }
-      await _respond(request, HttpStatus.methodNotAllowed, '不支持的请求');
+      await _respond(request, HttpStatus.methodNotAllowed, tr('不支持的请求'));
     } catch (_) {
       try {
-        await _respond(request, HttpStatus.internalServerError, '处理失败，请重试');
+        await _respond(request, HttpStatus.internalServerError, tr('处理失败，请重试'));
       } catch (_) {}
     }
   }
 
   Future<void> _handleConfig(HttpRequest request) async {
     if (_received.isCompleted) {
-      await _respond(request, HttpStatus.conflict, '已收到配置，请在目标设备确认');
+      await _respond(request, HttpStatus.conflict, tr('已收到配置，请在目标设备确认'));
       return;
     }
     final bytes = await _readLimited(request, _maxBodyBytes);
     if (bytes == null) {
-      await _respond(request, HttpStatus.requestEntityTooLarge, '提交内容过大');
+      await _respond(request, HttpStatus.requestEntityTooLarge, tr('提交内容过大'));
       return;
     }
     final Object? decoded;
     try {
       decoded = jsonDecode(utf8.decode(bytes));
     } catch (_) {
-      await _respond(request, HttpStatus.badRequest, '提交格式无效');
+      await _respond(request, HttpStatus.badRequest, tr('提交格式无效'));
       return;
     }
     if (decoded is! Map) {
-      await _respond(request, HttpStatus.badRequest, '提交格式无效');
+      await _respond(request, HttpStatus.badRequest, tr('提交格式无效'));
       return;
     }
     final url = decoded['url'] is String ? (decoded['url'] as String).trim() : '';
@@ -145,7 +146,7 @@ class LanWebDavServer {
     if (!_received.isCompleted) {
       _received.complete(config);
     }
-    await _respond(request, HttpStatus.ok, '已发送到设备，请在设备屏幕上确认保存');
+    await _respond(request, HttpStatus.ok, tr('已发送到设备，请在设备屏幕上确认保存'));
   }
 
   Future<List<int>?> _readLimited(HttpRequest request, int limit) async {
@@ -184,11 +185,11 @@ String _pageHtml(String token, WebDavConfig initial) {
       ? appSlug
       : initial.directory;
   return '''<!doctype html>
-<html lang="zh-CN">
+<html lang="${englishActive ? 'en' : 'zh-CN'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>局域网配置 WebDAV</title>
+<title>${tr('局域网配置 WebDAV')}</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:24px 16px;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f7;color:#1d1d1f}
@@ -206,22 +207,22 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <main>
-<h1>局域网配置 WebDAV</h1>
-<p class="hint">填写 WebDAV 服务器信息后发送到目标设备，数据仅在当前局域网内传输。</p>
+<h1>${tr('局域网配置 WebDAV')}</h1>
+<p class="hint">${tr('填写 WebDAV 服务器信息后发送到目标设备，数据仅在当前局域网内传输。')}</p>
 <form id="form" class="card">
-<label>服务器地址
+<label>${tr('服务器地址')}
 <input id="url" type="url" required placeholder="https://dav.jianguoyun.com/dav/" value="${_escapeAttr(initial.url)}" autocomplete="off">
 </label>
-<label>远程目录
+<label>${tr('远程目录')}
 <input id="directory" type="text" placeholder="$appSlug" value="${_escapeAttr(dir)}" autocomplete="off">
 </label>
-<label>用户名
-<input id="username" type="text" placeholder="选填，如邮箱或账号" value="${_escapeAttr(initial.username)}" autocomplete="username">
+<label>${tr('用户名')}
+<input id="username" type="text" placeholder="${_escapeAttr(tr('选填，如邮箱或账号'))}" value="${_escapeAttr(initial.username)}" autocomplete="username">
 </label>
-<label>密码 / 应用密码
-<input id="password" type="password" placeholder="${hasPassword ? '留空则保持设备原有密码' : '选填，如坚果云应用密码'}" autocomplete="current-password">
+<label>${tr('密码 / 应用密码')}
+<input id="password" type="password" placeholder="${_escapeAttr(hasPassword ? tr('留空则保持设备原有密码') : tr('选填，如坚果云应用密码'))}" autocomplete="current-password">
 </label>
-<button id="submit" type="submit">发送到设备</button>
+<button id="submit" type="submit">${tr('发送到设备')}</button>
 </form>
 <div id="msg" role="status"></div>
 </main>
@@ -241,9 +242,9 @@ form.onsubmit = async (e) => {
   const directory = document.getElementById('directory').value.trim();
   const username = document.getElementById('username').value.trim();
   const password = document.getElementById('password').value;
-  if (!url) return setMsg('请先填写服务器地址', true);
+  if (!url) return setMsg(${jsonEncode(tr('请先填写服务器地址'))}, true);
   btn.disabled = true;
-  setMsg('正在发送…', false);
+  setMsg(${jsonEncode(tr('正在发送…'))}, false);
   try {
     const res = await fetch(base + 'config', {
       method: 'POST',
@@ -254,7 +255,7 @@ form.onsubmit = async (e) => {
     setMsg(text, !res.ok);
     if (!res.ok) btn.disabled = false;
   } catch (err) {
-    setMsg('发送失败，请确认与目标设备在同一局域网', true);
+    setMsg(${jsonEncode(tr('发送失败，请确认与目标设备在同一局域网'))}, true);
     btn.disabled = false;
   }
 };

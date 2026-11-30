@@ -112,13 +112,18 @@ class ExplorePageState extends State<ExplorePage> {
     (_) => DetailPage(store: widget.store, drama: drama, autoplay: autoplay),
   );
 
+  String _tabLabel(CatalogCategory tab) =>
+      tab.id == CatalogCategory.all.id || tab.id == recommendTab.id
+      ? tr(tab.name)
+      : tab.name;
+
   Future<void> _pickCategory(BuildContext anchor) async {
     final explore = _explore!;
     final value = await showChoicePanel<String>(
       context: anchor,
       title: tr('全部分类'),
       options: [
-        for (final tab in explore.tabs) ChoiceOption(tab.id, tr(tab.name)),
+        for (final tab in explore.tabs) ChoiceOption(tab.id, _tabLabel(tab)),
       ],
       selected: explore.tab.id,
       grid: ChoiceGrid.categories,
@@ -192,7 +197,8 @@ class ExplorePageState extends State<ExplorePage> {
         child: CategoryTabs<String>(
           key: _tabsKey,
           options: [
-            for (final tab in explore.tabs) ChoiceOption(tab.id, tr(tab.name)),
+            for (final tab in explore.tabs)
+              ChoiceOption(tab.id, _tabLabel(tab)),
           ],
           selected: explore.tab.id,
           pager: _paged ? _pagerFor(explore) : null,

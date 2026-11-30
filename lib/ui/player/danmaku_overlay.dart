@@ -11,6 +11,7 @@ import '../../danmaku_emoji.dart';
 import '../../danmaku_models.dart';
 import '../../danmaku_style.dart';
 import '../../playback_preferences.dart';
+import '../theme/app_theme.dart';
 
 const danmakuMaxRows = 64;
 
@@ -89,6 +90,7 @@ TextStyle danmakuTextStyle({
       fontSize: fontSize,
       height: 1.2,
       fontWeight: weight,
+      fontFamilyFallback: AppTheme.cjkFontFallback,
       foreground: Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = style.stroke
@@ -100,6 +102,7 @@ TextStyle danmakuTextStyle({
     fontSize: fontSize,
     height: 1.2,
     fontWeight: weight,
+    fontFamilyFallback: AppTheme.cjkFontFallback,
     color: style.color.withValues(alpha: alpha),
     shadows: style.hasShadow
         ? [

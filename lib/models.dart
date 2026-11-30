@@ -301,7 +301,7 @@ class Episode {
   final bool audio;
 
   static final _numbered = RegExp(
-    r'^(第|ep|e)?\s*\d+\s*[集章话話回期节節]?$',
+    r'^(第|ep\.?|e)?\s*\d+\s*[集章话話回期节節]?$',
     caseSensitive: false,
   );
 

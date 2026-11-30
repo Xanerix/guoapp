@@ -14,7 +14,22 @@ void downloadServiceEntry() {
   FlutterForegroundTask.setTaskHandler(DownloadTaskHandler());
 }
 
+const _languageDataKey = 'language';
+
 class BackgroundDownloads {
+  static Future<void> syncLanguage(String setting) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await FlutterForegroundTask.saveData(
+        key: _languageDataKey,
+        value: setting,
+      );
+      if (await FlutterForegroundTask.isRunningService) {
+        FlutterForegroundTask.sendDataToTask({_languageDataKey: setting});
+      }
+    } catch (_) {}
+  }
+
   static Future<void> prepare() async {
     if (!Platform.isAndroid) return;
     FlutterForegroundTask.init(
@@ -43,6 +58,7 @@ class BackgroundDownloads {
   static Future<void> ensureStarted() async {
     if (!Platform.isAndroid) return;
     await prepare();
+    await syncLanguage(languageSetting);
     if (await FlutterForegroundTask.isRunningService) return;
     await FlutterForegroundTask.requestNotificationPermission();
     final result = await FlutterForegroundTask.startService(
@@ -67,8 +83,19 @@ class DownloadTaskHandler extends TaskHandler {
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    final language = await FlutterForegroundTask.getData<String>(
+      key: _languageDataKey,
+    );
+    applyLanguage(language ?? 'zh');
     await repository.initialize();
     await _update();
+  }
+
+  @override
+  void onReceiveData(Object data) {
+    if (data case {_languageDataKey: final String language}) {
+      if (applyLanguage(language)) unawaited(_update());
+    }
   }
 
   @override

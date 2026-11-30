@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr/qr.dart';
 
+import '../../app_language.dart';
 import '../../lan_webdav_server.dart';
 import '../../webdav_sync_data.dart';
 import '../app_scope.dart';
@@ -50,7 +51,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
         }),
       );
     } catch (failure) {
-      if (mounted) setState(() => _error = '无法启动局域网接收服务：$failure');
+      if (mounted) setState(() => _error = tr('无法启动局域网接收服务：{0}', [failure]));
     }
   }
 
@@ -85,7 +86,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
       );
     } else if (currentUrl == null) {
       body = Text(
-        '未检测到局域网地址，请确认设备已连接 Wi-Fi 或有线网络后重试。',
+        tr('未检测到局域网地址，请确认设备已连接 Wi-Fi 或有线网络后重试。'),
         style: TextStyle(color: colors.onSurfaceVariant),
       );
     } else {
@@ -102,7 +103,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
         children: [
-          const Text('用同一局域网下的手机或电脑扫码，或在浏览器打开下方地址，即可填写并发送 WebDAV 配置。'),
+          Text(tr('用同一局域网下的手机或电脑扫码，或在浏览器打开下方地址，即可填写并发送 WebDAV 配置。')),
           SelectableText(
             currentUrl,
             style: theme.textTheme.bodyMedium?.copyWith(
@@ -111,7 +112,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
             ),
           ),
           Text(
-            '提交后会在此界面弹出确认，配置仅在当前局域网内传输；关闭窗口将停止接收。',
+            tr('提交后会在此界面弹出确认，配置仅在当前局域网内传输；关闭窗口将停止接收。'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -137,7 +138,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
     }
 
     return AlertDialog(
-      title: const Text('局域网扫码配置'),
+      title: Text(tr('局域网扫码配置')),
       content: body,
       actions: [
         if (urls.length > 1)
@@ -145,7 +146,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
             radius: 20,
             child: TextButton(
               onPressed: _nextAddress,
-              child: Text('切换地址 (${_addressIndex + 1}/${urls.length})'),
+              child: Text(tr('切换地址 ({0}/{1})', [_addressIndex + 1, urls.length])),
             ),
           ),
         FocusRing(
@@ -153,7 +154,7 @@ class _LanWebDavDialogState extends State<_LanWebDavDialog> {
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ),
       ],

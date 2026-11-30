@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'app_language.dart';
 import 'webdav_sync_data.dart';
 
 class WebDavException implements Exception {
@@ -98,7 +99,7 @@ class WebDavClient {
       _expectStatus(response.status, const {200});
       final bytes = response.body;
       if (bytes == null) {
-        throw const WebDavException('云端同步文件过大');
+        throw WebDavException(tr('云端同步文件过大'));
       }
       try {
         return WebDavDownload(
@@ -106,7 +107,7 @@ class WebDavClient {
           etag: response.etag,
         );
       } on FormatException {
-        throw const WebDavException('云端同步文件编码无效');
+        throw WebDavException(tr('云端同步文件编码无效'));
       }
     });
   }
@@ -115,7 +116,7 @@ class WebDavClient {
     config.validate();
     final bytes = utf8.encode(content);
     if (bytes.length > webDavMaxSyncBytes) {
-      throw const WebDavException('同步数据超过 8 MiB 上限，请先整理记录');
+      throw WebDavException(tr('同步数据超过 8 MiB 上限，请先整理记录'));
     }
     return _withClient((client) async {
       final uri = config.fileUri(fileName);
@@ -160,13 +161,13 @@ class WebDavClient {
     } on WebDavException {
       rethrow;
     } on TimeoutException {
-      throw const WebDavException('连接 WebDAV 超时，请检查网络与服务器地址');
+      throw WebDavException(tr('连接 WebDAV 超时，请检查网络与服务器地址'));
     } on HandshakeException {
-      throw const WebDavException('WebDAV TLS/HTTPS 证书校验失败');
+      throw WebDavException(tr('WebDAV TLS/HTTPS 证书校验失败'));
     } on SocketException catch (error) {
-      throw WebDavException('无法连接 WebDAV 服务器：${error.message}');
+      throw WebDavException(tr('无法连接 WebDAV 服务器：{0}', [error.message]));
     } on HttpException catch (error) {
-      throw WebDavException('WebDAV 网络请求失败：${error.message}');
+      throw WebDavException(tr('WebDAV 网络请求失败：{0}', [error.message]));
     } on FormatException catch (error) {
       throw WebDavException(error.message);
     } finally {
@@ -287,32 +288,35 @@ class WebDavClient {
     if (allowed.contains(status)) return;
     switch (status) {
       case HttpStatus.unauthorized:
-        throw const WebDavException(
-          'WebDAV 账号或密码错误',
+        throw WebDavException(
+          tr('WebDAV 账号或密码错误'),
           statusCode: HttpStatus.unauthorized,
         );
       case HttpStatus.forbidden:
-        throw const WebDavException(
-          'WebDAV 没有访问或写入权限',
+        throw WebDavException(
+          tr('WebDAV 没有访问或写入权限'),
           statusCode: HttpStatus.forbidden,
         );
       case HttpStatus.notFound:
-        throw const WebDavException(
-          'WebDAV 路径不存在，请检查服务器地址',
+        throw WebDavException(
+          tr('WebDAV 路径不存在，请检查服务器地址'),
           statusCode: HttpStatus.notFound,
         );
       case HttpStatus.tooManyRequests:
-        throw const WebDavException(
-          'WebDAV 请求过于频繁，请稍后再试',
+        throw WebDavException(
+          tr('WebDAV 请求过于频繁，请稍后再试'),
           statusCode: HttpStatus.tooManyRequests,
         );
       case HttpStatus.insufficientStorage:
-        throw const WebDavException(
-          'WebDAV 云端存储空间不足',
+        throw WebDavException(
+          tr('WebDAV 云端存储空间不足'),
           statusCode: HttpStatus.insufficientStorage,
         );
       default:
-        throw WebDavException('WebDAV 请求失败（HTTP $status）', statusCode: status);
+        throw WebDavException(
+          tr('WebDAV 请求失败（HTTP {0}）', [status]),
+          statusCode: status,
+        );
     }
   }
 }

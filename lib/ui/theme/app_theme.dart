@@ -1,9 +1,28 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'motion.dart';
 
 abstract final class AppTheme {
+  static List<String> get cjkFontFallback {
+    if (Platform.isWindows) {
+      return const ['Microsoft YaHei'];
+    }
+    if (Platform.isIOS || Platform.isMacOS) {
+      return const ['PingFang SC', 'Hiragino Sans GB'];
+    }
+    if (Platform.isLinux) {
+      return const [
+        'Noto Sans CJK SC',
+        'Source Han Sans SC',
+        'WenQuanYi Micro Hei',
+      ];
+    }
+    return const ['Noto Sans CJK SC', 'Noto Sans SC'];
+  }
+
   static ThemeMode mode(String preference) => switch (preference) {
     'light' => ThemeMode.light,
     'dark' => ThemeMode.dark,
@@ -57,6 +76,7 @@ abstract final class AppTheme {
     final theme = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      fontFamilyFallback: cjkFontFallback,
       scaffoldBackgroundColor: scheme.surface,
       pageTransitionsTheme: pageTransitions(television: television),
       appBarTheme: AppBarTheme(

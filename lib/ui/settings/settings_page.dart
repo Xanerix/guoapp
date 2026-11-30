@@ -165,13 +165,13 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsGroup.storage => tr('下载目录、清理缓存、删除全部数据'),
       SettingsGroup.backup =>
         scope.webDavSync?.configured == true
-            ? 'WebDAV 已配置 · 导出与恢复备份'
-            : 'WebDAV 云同步、导出与恢复备份',
+            ? tr('WebDAV 已配置 · 导出与恢复备份')
+            : tr('WebDAV 云同步、导出与恢复备份'),
       SettingsGroup.proxy => tr('连接方式、代理地址'),
       SettingsGroup.users => tr('当前：{0}', [store.profile.name]),
       SettingsGroup.about =>
         scope.version.isEmpty ? tr('版本未知') : tr('版本 {0}', [scope.version]),
-      SettingsGroup.diagnostics => '播放调试日记',
+      SettingsGroup.diagnostics => tr('播放调试日记'),
     };
   }
 

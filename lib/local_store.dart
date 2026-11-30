@@ -1032,7 +1032,7 @@ class LocalStore extends ChangeNotifier {
 
   Future<SyncSnapshot> exportSyncSnapshot() async {
     await _writes.catchError((Object _) {});
-    if (locked) throw StateError('当前用户已锁定，无法同步');
+    if (locked) throw StateError(tr('当前用户已锁定，无法同步'));
     final history = _history.values.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return SyncSnapshot(

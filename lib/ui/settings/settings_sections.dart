@@ -588,7 +588,7 @@ class SettingsSection extends StatelessWidget {
   List<Widget> _backup() => [
     WebDavCard(store: store),
     _BackupCard(store: store),
-    const _Note('WebDAV 仅同步当前用户的追剧、追剧更新状态和观看记录，密码仅保存在本机，不会进入备份文件。'),
+    _Note(tr('WebDAV 仅同步当前用户的追剧、追剧更新状态和观看记录，密码仅保存在本机，不会进入备份文件。')),
   ];
 
   List<Widget> _proxy(BuildContext context) {

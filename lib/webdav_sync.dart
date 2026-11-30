@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_language.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
 import 'webdav_client.dart';
@@ -23,10 +24,10 @@ class WebDavSyncResult {
   final bool skipped;
 
   String get message {
-    if (downloaded && uploaded) return '同步完成，已双向合并云端与本机记录';
-    if (downloaded) return '同步完成，已拉取云端更新';
-    if (uploaded) return '同步完成，已上传本机更新';
-    return '同步完成，本机与云端已是最新';
+    if (downloaded && uploaded) return tr('同步完成，已双向合并云端与本机记录');
+    if (downloaded) return tr('同步完成，已拉取云端更新');
+    if (uploaded) return tr('同步完成，已上传本机更新');
+    return tr('同步完成，本机与云端已是最新');
   }
 }
 
@@ -149,7 +150,7 @@ class WebDavSyncController extends ChangeNotifier {
 
   Future<void> saveConfig(WebDavConfig next) async {
     if (store.locked || !store.profile.admin) {
-      throw StateError('仅管理员可以修改 WebDAV 设置');
+      throw StateError(tr('仅管理员可以修改 WebDAV 设置'));
     }
     next.validate();
     final cleaned = next.copyWith(
@@ -168,7 +169,7 @@ class WebDavSyncController extends ChangeNotifier {
 
   Future<void> setAutoSync(bool enabled) async {
     if (store.locked || !store.profile.admin) {
-      throw StateError('仅管理员可以修改 WebDAV 设置');
+      throw StateError(tr('仅管理员可以修改 WebDAV 设置'));
     }
     final next = _config.copyWith(autoSync: enabled);
     await store.preferences.setString(_configKey, jsonEncode(next.toJson()));
@@ -181,7 +182,7 @@ class WebDavSyncController extends ChangeNotifier {
 
   Future<void> clearConfig() async {
     if (store.locked || !store.profile.admin) {
-      throw StateError('仅管理员可以修改 WebDAV 设置');
+      throw StateError(tr('仅管理员可以修改 WebDAV 设置'));
     }
     _timer?.cancel();
     _timer = null;
@@ -221,11 +222,11 @@ class WebDavSyncController extends ChangeNotifier {
     final fileName = _fileName(profileId);
     final downloaded = await _clientFactory(config).download(fileName);
     if (downloaded.notFound || downloaded.content == null) {
-      throw const WebDavException('云端暂无当前用户的同步记录');
+      throw WebDavException(tr('云端暂无当前用户的同步记录'));
     }
     final remote = SyncSnapshot.decode(downloaded.content!);
     final applied = await store.applySyncSnapshot(remote, epoch: epoch);
-    if (!applied) throw StateError('当前用户已变更，请重试');
+    if (!applied) throw StateError(tr('当前用户已变更，请重试'));
     _etag = downloaded.etag;
     _etagProfile = profileId;
     _dirty = false;
@@ -241,14 +242,14 @@ class WebDavSyncController extends ChangeNotifier {
   }
 
   void _requireReady() {
-    if (store.locked) throw StateError('当前用户已锁定，无法同步');
-    if (!_config.configured) throw StateError('请先配置 WebDAV 服务器');
+    if (store.locked) throw StateError(tr('当前用户已锁定，无法同步'));
+    if (!_config.configured) throw StateError(tr('请先配置 WebDAV 服务器'));
   }
 
   Future<T> _runExclusive<T>(Future<T> Function() action) async {
     while (_active != null) {
       await _active;
-      if (_disposed) throw StateError('同步服务已关闭');
+      if (_disposed) throw StateError(tr('同步服务已关闭'));
     }
     final completer = Completer<void>();
     _active = completer.future;

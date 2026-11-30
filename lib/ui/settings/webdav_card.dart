@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_build.dart';
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../webdav_sync.dart';
 import '../../webdav_sync_data.dart';
@@ -37,7 +38,7 @@ class WebDavCard extends StatelessWidget {
     try {
       if (result.cleared) {
         await controller.clearConfig();
-        messenger.showSnackBar(const SnackBar(content: Text('已清除 WebDAV 配置')));
+        messenger.showSnackBar(SnackBar(content: Text(tr('已清除 WebDAV 配置'))));
         return;
       }
       final config = result.config!;
@@ -51,12 +52,12 @@ class WebDavCard extends StatelessWidget {
         } catch (failure) {
           if (context.mounted) {
             messenger.showSnackBar(
-              SnackBar(content: Text('配置已保存，但首次同步失败：$failure')),
+              SnackBar(content: Text(tr('配置已保存，但首次同步失败：{0}', [failure]))),
             );
           }
         }
       } else if (context.mounted) {
-        messenger.showSnackBar(const SnackBar(content: Text('WebDAV 配置已保存')));
+        messenger.showSnackBar(SnackBar(content: Text(tr('WebDAV 配置已保存'))));
       }
     } catch (failure) {
       if (context.mounted) {
@@ -102,11 +103,11 @@ class WebDavCard extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(push ? '用本机覆盖云端？' : '用云端覆盖本机？'),
+        title: Text(push ? tr('用本机覆盖云端？') : tr('用云端覆盖本机？')),
         content: Text(
           push
-              ? '将使用当前用户本机的追剧、更新状态和观看记录直接替换云端文件，其他设备未合并的改动会被覆盖。'
-              : '将使用云端文件直接替换当前用户本机的追剧、更新状态和观看记录，本机未同步的改动会丢失。',
+              ? tr('将使用当前用户本机的追剧、更新状态和观看记录直接替换云端文件，其他设备未合并的改动会被覆盖。')
+              : tr('将使用云端文件直接替换当前用户本机的追剧、更新状态和观看记录，本机未同步的改动会丢失。'),
         ),
         actions: [
           FocusRing(
@@ -114,14 +115,14 @@ class WebDavCard extends StatelessWidget {
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
           ),
           FocusRing(
             radius: 20,
             child: FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(push ? '覆盖云端' : '覆盖本机'),
+              child: Text(push ? tr('覆盖云端') : tr('覆盖本机')),
             ),
           ),
         ],
@@ -133,12 +134,12 @@ class WebDavCard extends StatelessWidget {
       if (push) {
         await controller.pushOverwrite();
         if (context.mounted) {
-          messenger.showSnackBar(const SnackBar(content: Text('已用本机记录覆盖云端')));
+          messenger.showSnackBar(SnackBar(content: Text(tr('已用本机记录覆盖云端'))));
         }
       } else {
         await controller.pullOverwrite();
         if (context.mounted) {
-          messenger.showSnackBar(const SnackBar(content: Text('已用云端记录覆盖本机')));
+          messenger.showSnackBar(SnackBar(content: Text(tr('已用云端记录覆盖本机'))));
         }
       }
     } catch (failure) {
@@ -149,27 +150,29 @@ class WebDavCard extends StatelessWidget {
   }
 
   String _syncSubtitle(WebDavSyncController controller) {
-    if (controller.syncing) return '正在双向合并同步…';
+    if (controller.syncing) return tr('正在双向合并同步…');
     if (controller.lastError case final error?) {
-      return '上次失败：$error';
+      return tr('上次失败：{0}', [error]);
     }
     if (controller.lastSyncAt case final time?) {
-      return '上次同步：${_formatTime(time)}';
+      return tr('上次同步：{0}', [_formatTime(time)]);
     }
-    return '点击立即与云端双向合并追剧与观看记录';
+    return tr('点击立即与云端双向合并追剧与观看记录');
   }
 
   String _formatTime(DateTime time) {
     final now = DateTime.now();
     final diff = now.difference(time);
-    if (diff.inSeconds < 60 && !diff.isNegative) return '刚刚';
-    if (diff.inMinutes < 60 && !diff.isNegative) return '${diff.inMinutes} 分钟前';
+    if (diff.inSeconds < 60 && !diff.isNegative) return tr('刚刚');
+    if (diff.inMinutes < 60 && !diff.isNegative) {
+      return tr('{0} 分钟前', [diff.inMinutes]);
+    }
     String two(int value) => value.toString().padLeft(2, '0');
     final hm = '${two(time.hour)}:${two(time.minute)}';
     if (time.year == now.year &&
         time.month == now.month &&
         time.day == now.day) {
-      return '今天 $hm';
+      return tr('今天 {0}', [hm]);
     }
     return '${time.year}-${two(time.month)}-${two(time.day)} $hm';
   }
@@ -187,26 +190,30 @@ class WebDavCard extends StatelessWidget {
         return SettingsCard(
           children: [
             SettingsTile(
-              title: 'WebDAV 云同步',
+              title: tr('WebDAV 云同步'),
               subtitle: !admin
                   ? adminOnly
                   : configured
                   ? controller.config.displayLocation
-                  : '同步追剧、更新状态与观看记录，多端自动双向合并',
-              value: configured ? '已配置' : '未配置',
+                  : tr('同步追剧、更新状态与观看记录，多端自动双向合并'),
+              value: configured ? tr('已配置') : tr('未配置'),
               enabled: admin && !busy,
               onTap: () => _openEditor(context, controller),
             ),
             SettingsTile(
-              title: '局域网扫码配置',
-              subtitle: admin ? '同一局域网下用手机或电脑扫码填写服务器与密码，适合电视端' : adminOnly,
+              title: tr('局域网扫码配置'),
+              subtitle: admin
+                  ? tr('同一局域网下用手机或电脑扫码填写服务器与密码，适合电视端')
+                  : adminOnly,
               enabled: admin && !busy,
               onTap: () => _openLanConfig(context, controller),
             ),
             if (configured) ...[
               SwitchTile(
-                title: '自动同步',
-                subtitle: admin ? '启动、切回前台以及追剧和播放进度变化时自动双向合并' : adminOnly,
+                title: tr('自动同步'),
+                subtitle: admin
+                    ? tr('启动、切回前台以及追剧和播放进度变化时自动双向合并')
+                    : adminOnly,
                 value: controller.config.autoSync,
                 onChanged: admin
                     ? (value) =>
@@ -214,7 +221,7 @@ class WebDavCard extends StatelessWidget {
                     : null,
               ),
               SettingsTile(
-                title: '立即同步',
+                title: tr('立即同步'),
                 subtitle: _syncSubtitle(controller),
                 trailing: busy
                     ? const SizedBox.square(
@@ -226,16 +233,16 @@ class WebDavCard extends StatelessWidget {
                 onTap: () => _syncNow(context, controller),
               ),
               SettingsTile(
-                title: '覆盖同步',
-                subtitle: '用本机直接覆盖云端，或用云端直接覆盖本机',
+                title: tr('覆盖同步'),
+                subtitle: tr('用本机直接覆盖云端，或用云端直接覆盖本机'),
                 enabled: !busy,
                 onTap: () async {
                   final choice = await showOptionDialog<String>(
                     context,
-                    title: '选择覆盖方向',
-                    options: const {
-                      'push': '用本机覆盖云端',
-                      'pull': '用云端覆盖本机',
+                    title: tr('选择覆盖方向'),
+                    options: {
+                      'push': tr('用本机覆盖云端'),
+                      'pull': tr('用云端覆盖本机'),
                     },
                     selected: null,
                   );
@@ -322,14 +329,14 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
     }
     setState(() {
       _testing = true;
-      _status = '正在测试连接…';
+      _status = tr('正在测试连接…');
       _statusError = false;
     });
     try {
       await widget.controller.testConnection(config);
       if (!mounted) return;
       setState(() {
-        _status = '连接成功，远程目录可用';
+        _status = tr('连接成功，远程目录可用');
         _statusError = false;
       });
     } catch (failure) {
@@ -361,7 +368,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: Text(widget.fromLan ? '确认局域网收到的配置' : 'WebDAV 服务器配置'),
+      title: Text(widget.fromLan ? tr('确认局域网收到的配置') : tr('WebDAV 服务器配置')),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -375,34 +382,34 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
                 url: true,
                 enabled: !_testing,
                 autofocus: !widget.fromLan,
-                decoration: const InputDecoration(
-                  labelText: '服务器地址',
+                decoration: InputDecoration(
+                  labelText: tr('服务器地址'),
                   hintText: 'https://dav.jianguoyun.com/dav/',
                 ),
               ),
               FormTextField(
                 controller: _directory,
                 enabled: !_testing,
-                decoration: const InputDecoration(
-                  labelText: '远程目录',
+                decoration: InputDecoration(
+                  labelText: tr('远程目录'),
                   hintText: appSlug,
                 ),
               ),
               FormTextField(
                 controller: _username,
                 enabled: !_testing,
-                decoration: const InputDecoration(
-                  labelText: '用户名',
-                  hintText: '选填',
+                decoration: InputDecoration(
+                  labelText: tr('用户名'),
+                  hintText: tr('选填'),
                 ),
               ),
               FormTextField(
                 controller: _password,
                 obscure: true,
                 enabled: !_testing,
-                decoration: const InputDecoration(
-                  labelText: '密码 / 应用密码',
-                  hintText: '选填，仅保存在本机',
+                decoration: InputDecoration(
+                  labelText: tr('密码 / 应用密码'),
+                  hintText: tr('选填，仅保存在本机'),
                 ),
               ),
               if (_status case final message?)
@@ -429,21 +436,21 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
                       const _ConfigResult(cleared: true),
                     ),
               style: TextButton.styleFrom(foregroundColor: colors.error),
-              child: const Text('清除'),
+              child: Text(tr('清除')),
             ),
           ),
         FocusRing(
           radius: 20,
           child: TextButton(
             onPressed: _testing ? null : _test,
-            child: Text(_testing ? '测试中…' : '测试连接'),
+            child: Text(_testing ? tr('测试中…') : tr('测试连接')),
           ),
         ),
         FocusRing(
           radius: 20,
           child: TextButton(
             onPressed: _testing ? null : () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ),
         FocusRing(
@@ -451,7 +458,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
           child: FilledButton(
             autofocus: widget.fromLan,
             onPressed: _testing ? null : _save,
-            child: const Text('保存'),
+            child: Text(tr('保存')),
           ),
         ),
       ],
