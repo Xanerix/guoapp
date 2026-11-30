@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../app_build.dart';
 import '../app_device.dart';
+import '../app_language.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../theme_color.dart';
@@ -105,6 +106,18 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         state == AppLifecycleState.detached) {
       _webDavSync?.onPaused();
     }
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) => setState(() {});
+
+  void _rebuildAll() {
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    if (mounted) (context as Element).visitChildren(rebuild);
   }
 
   Future<void> _loadSystemColor() async {
@@ -295,6 +308,9 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   }
 
   Widget _application(LocalStore? store) {
+    if (applyLanguage(store?.language ?? 'zh')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _rebuildAll());
+    }
     _resetRoutes(store);
     final formFactor = switch (store?.displayMode) {
       'television' => FormFactor.television,
@@ -342,8 +358,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       title: appName,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FocusOutlineScrollBehavior(),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN')],
+      locale: appLocale,
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: _themes.$1,
       darkTheme: _themes.$2,
@@ -436,12 +452,12 @@ class _BootScreen extends StatelessWidget {
           children: [
             if (error == null) const CircularProgressIndicator(),
             Text(
-              error ?? '正在打开$appName',
+              error ?? tr('正在打开{0}', [appName]),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium,
             ),
             if (error != null && onRetry != null)
-              FilledButton(onPressed: onRetry, child: const Text('重新打开')),
+              FilledButton(onPressed: onRetry, child: Text(tr('重新打开'))),
           ],
         ),
       ),

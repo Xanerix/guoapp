@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -64,7 +65,7 @@ class _UserEditorState extends State<UserEditor> {
 
   void _save() => _run(() async {
     if (!_clearPin && _pin.text != _confirm.text) {
-      throw StateError('两次输入的密码不一致');
+      throw StateError(tr('两次输入的密码不一致'));
     }
     await widget.store.saveProfile(
       id: _profile?.id,
@@ -84,15 +85,15 @@ class _UserEditorState extends State<UserEditor> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('删除 ${profile.name}？'),
-        content: const Text('会同时删除该用户的追剧和观看记录，下载文件保留。'),
+        title: Text(tr('删除 {0}？', [profile.name])),
+        content: Text(tr('会同时删除该用户的追剧和观看记录，下载文件保留。')),
         actions: [
           FocusRing(
             radius: 20,
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
           ),
           FocusRing(
@@ -103,7 +104,7 @@ class _UserEditorState extends State<UserEditor> {
                 foregroundColor: Theme.of(context).colorScheme.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
+              child: Text(tr('删除')),
             ),
           ),
         ],
@@ -116,9 +117,9 @@ class _UserEditorState extends State<UserEditor> {
 
   (String, String) get _pinText {
     final profile = _profile;
-    if (profile == null) return ('设置密码（可选）', '不设密码时切换到该用户无需验证');
-    if (profile.protected) return ('新密码', '留空保留原密码');
-    return ('设置密码', _admin ? '设置后才能添加其他用户' : '不设密码时切换到该用户无需验证');
+    if (profile == null) return (tr('设置密码（可选）'), tr('不设密码时切换到该用户无需验证'));
+    if (profile.protected) return (tr('新密码'), tr('留空保留原密码'));
+    return (tr('设置密码'), _admin ? tr('设置后才能添加其他用户') : tr('不设密码时切换到该用户无需验证'));
   }
 
   @override
@@ -131,12 +132,12 @@ class _UserEditorState extends State<UserEditor> {
       _Field(
         label: pinLabel,
         controller: _pin,
-        hint: '至少 6 位',
+        hint: tr('至少 6 位'),
         obscure: true,
         enabled: !_clearPin,
       ),
       _Field(
-        label: '再次输入密码',
+        label: tr('再次输入密码'),
         controller: _confirm,
         obscure: true,
         enabled: !_clearPin,
@@ -154,9 +155,9 @@ class _UserEditorState extends State<UserEditor> {
                 spacing: 20,
                 children: [
                   _Field(
-                    label: '用户名',
+                    label: tr('用户名'),
                     controller: _name,
-                    hint: '1 至 40 个字符',
+                    hint: tr('1 至 40 个字符'),
                     maxLength: 40,
                   ),
                   Column(
@@ -195,8 +196,8 @@ class _UserEditorState extends State<UserEditor> {
           GroupCard(
             children: [
               SwitchTile(
-                title: '取消此用户密码',
-                subtitle: '保存后切换到该用户不再需要验证',
+                title: tr('取消此用户密码'),
+                subtitle: tr('保存后切换到该用户不再需要验证'),
                 value: _clearPin,
                 onChanged: (value) => setState(() => _clearPin = value),
               ),
@@ -213,7 +214,7 @@ class _UserEditorState extends State<UserEditor> {
                   children: [
                     Expanded(
                       child: Text(
-                        '允许访问的站源',
+                        tr('允许访问的站源'),
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -221,7 +222,11 @@ class _UserEditorState extends State<UserEditor> {
                       ),
                     ),
                     Text(
-                      '已选 ${SourceSite.values.where((site) => _sources.contains(site.id)).length} 个',
+                      tr('已选 {0} 个', [
+                        SourceSite.values
+                            .where((site) => _sources.contains(site.id))
+                            .length,
+                      ]),
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 13,
                         color: colors.onSurfaceVariant,
@@ -271,8 +276,8 @@ class _UserEditorState extends State<UserEditor> {
           GroupCard(
             children: [
               SwitchTile(
-                title: '允许下载',
-                subtitle: '可下载和管理本机视频；关闭后仅在线观看，下载入口置灰',
+                title: tr('允许下载'),
+                subtitle: tr('可下载和管理本机视频；关闭后仅在线观看，下载入口置灰'),
                 value: _download,
                 onChanged: (value) => setState(() => _download = value),
               ),
@@ -284,7 +289,7 @@ class _UserEditorState extends State<UserEditor> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              '管理员可以访问全部站源和功能。存在其他用户时不能取消管理员密码。',
+              tr('管理员可以访问全部站源和功能。存在其他用户时不能取消管理员密码。'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
                 height: 1.6,
@@ -312,7 +317,7 @@ class _UserEditorState extends State<UserEditor> {
                 child: TextButton(
                   style: TextButton.styleFrom(foregroundColor: colors.error),
                   onPressed: _busy ? null : _delete,
-                  child: const Text('删除用户'),
+                  child: Text(tr('删除用户')),
                 ),
               ),
             const Spacer(),
@@ -323,7 +328,7 @@ class _UserEditorState extends State<UserEditor> {
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                 ),
                 onPressed: _busy ? null : _save,
-                child: Text(_busy ? '正在保存…' : '保存'),
+                child: Text(_busy ? tr('正在保存…') : tr('保存')),
               ),
             ),
           ],

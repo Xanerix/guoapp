@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../app_scope.dart';
 import 'focus_ring.dart';
 
@@ -172,7 +173,7 @@ class _ChoicePanel<T> extends StatelessWidget {
                     ),
               ),
               Text(
-                '${options.length} 个',
+                tr('{0} 个', [options.length]),
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
@@ -181,7 +182,7 @@ class _ChoicePanel<T> extends StatelessWidget {
         ),
         if (form == FormFactor.phone)
           IconButton(
-            tooltip: '关闭',
+            tooltip: tr('关闭'),
             onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.close_rounded),
           ),

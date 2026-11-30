@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../app_device.dart';
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
@@ -239,7 +240,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
             body: Center(
               child: OutlinedButton(
                 onPressed: () => unawaited(_enterMini()),
-                child: const Text('返回播放器'),
+                child: Text(tr('返回播放器')),
               ),
             ),
           )

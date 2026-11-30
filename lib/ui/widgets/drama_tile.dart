@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
@@ -174,10 +175,14 @@ class DramaTile extends StatelessWidget {
       showScore: showScore,
       exploreBlur: exploreBlur,
     ),
-    label:
-        '${rank == null ? '' : '第$rank名，'}'
-        '${drama.title}${watched ? '，已看过' : ''}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
-        '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
+    label: [
+      if (rank != null) tr('第{0}名', [rank]),
+      drama.title,
+      if (watched) tr('已看过'),
+      tr('{0}集', [drama.episodes]),
+      if (drama.vip) 'VIP',
+      if (showScore && drama.score.isNotEmpty) tr('评分{0}', [drama.score]),
+    ].join(tr('，')),
     onTap: onTap,
     onMore: onMore,
     focusNode: focusNode,
@@ -362,8 +367,7 @@ class ProgressPoster extends StatelessWidget {
             ],
           ],
         ),
-        label:
-            '${drama.title}，${tag == null ? '' : '$tag，'}${badge == null ? '' : '$badge，'}$caption',
+        label: [drama.title, ?tag, ?badge, caption].join(tr('，')),
         checked: selected,
         onTap: onTap,
         onMore: onMore,

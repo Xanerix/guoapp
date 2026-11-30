@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../app_language.dart';
 import '../../media_controls.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
@@ -169,14 +170,14 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     _close();
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(true);
-    widget.onSay('已锁定，点屏幕显示锁图标');
+    widget.onSay(tr('已锁定，点屏幕显示锁图标'));
   }
 
   void _unlock() {
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(false);
     _show();
-    widget.onSay('已解锁');
+    widget.onSay(tr('已解锁'));
   }
 
   void _scheduleHide() {
@@ -336,7 +337,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('播放偏好未能保存，请重试')));
+      ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
     }
   }
 
@@ -494,7 +495,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               alignments: [Alignment.centerLeft, Alignment.centerRight],
               padding: const EdgeInsets.only(left: 20, right: 20),
               onUnlock: _unlock,
-              onBlocked: () => widget.onSay('已锁定，点击锁图标解锁'),
+              onBlocked: () => widget.onSay(tr('已锁定，点击锁图标解锁')),
             ),
           ],
         ),
@@ -556,7 +557,10 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                 color: Colors.white,
               ),
               Text(
-                '${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒',
+                tr('{0} {1} 秒', [
+                  forward ? tr('快进') : tr('快退'),
+                  _streak.abs() * 10,
+                ]),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 14,
@@ -766,19 +770,19 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
       children: [
         _icon(
           Icons.skip_previous_rounded,
-          '上一集',
+          tr('上一集'),
           _session.hasPrevious ? () => unawaited(_session.previous()) : null,
         ),
         _icon(
           playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          playing ? '暂停' : '播放',
+          playing ? tr('暂停') : tr('播放'),
           ready ? _session.togglePlayback : null,
           size: 48,
           iconSize: 30,
         ),
         _icon(
           Icons.skip_next_rounded,
-          '下一集',
+          tr('下一集'),
           _session.hasNext ? () => unawaited(_session.next()) : null,
         ),
         const SizedBox(width: 8),
@@ -789,7 +793,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _session.danmakuEnabled
                 ? Icons.subtitles_rounded
                 : Icons.subtitles_off_rounded,
-            _session.danmakuEnabled ? '关闭弹幕' : '打开弹幕',
+            _session.danmakuEnabled ? tr('关闭弹幕') : tr('打开弹幕'),
             () => _change(_session.toggleDanmaku),
             color: _session.danmakuEnabled ? colors.primary : null,
           ),
@@ -800,7 +804,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _Popup.quality,
             _text(
               _session.qualityLabel,
-              '清晰度',
+              tr('清晰度'),
               ready && !_session.local ? () => _open(_Popup.quality) : null,
             ),
           ),
@@ -809,7 +813,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _Popup.speed,
             _text(
               speed,
-              '倍速',
+              tr('倍速'),
               ready ? () => _open(_Popup.speed) : null,
               bold: true,
             ),
@@ -819,7 +823,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _Popup.fit,
             _icon(
               Icons.aspect_ratio_rounded,
-              '画面比例 · ${_session.videoFit.label}',
+              tr('画面比例 · {0}', [_session.videoFit.label]),
               () => _open(_Popup.fit),
               color: _session.videoFit == VideoFit.auto ? null : colors.primary,
             ),
@@ -839,12 +843,12 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _session.backgroundPlayback
                 ? Icons.headphones_rounded
                 : Icons.headphones_outlined,
-            _session.backgroundPlayback ? '关闭后台播放' : '开启后台播放',
+            _session.backgroundPlayback ? tr('关闭后台播放') : tr('开启后台播放'),
             () => unawaited(
               _change(() async {
                 final next = !_session.backgroundPlayback;
                 await _session.setBackgroundPlayback(next);
-                widget.onSay(next ? '已开启后台播放' : '已关闭后台播放');
+                widget.onSay(next ? tr('已开启后台播放') : tr('已关闭后台播放'));
               }),
             ),
             color: _session.backgroundPlayback ? colors.primary : null,
@@ -856,25 +860,25 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               state.volume == 0
                   ? Icons.volume_off_rounded
                   : Icons.volume_up_rounded,
-              state.volume == 0 ? '取消静音' : '静音',
+              state.volume == 0 ? tr('取消静音') : tr('静音'),
               () => _session.toggleMute(),
             ),
           ),
         if (showMiniWindow)
           _icon(
             Icons.picture_in_picture_alt_rounded,
-            '画中画',
+            tr('画中画'),
             widget.onMiniWindow,
           ),
         if (showCast)
-          _icon(Icons.cast_rounded, '投屏', () {
+          _icon(Icons.cast_rounded, tr('投屏'), () {
             _close();
             unawaited(startCast(context, _session));
           }),
         if (showWide)
           _icon(
             Icons.width_wide_rounded,
-            widget.wide ? '退出宽屏' : '宽屏',
+            widget.wide ? tr('退出宽屏') : tr('宽屏'),
             widget.onWide,
             color: widget.wide ? colors.primary : null,
           ),
@@ -882,7 +886,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
           widget.fullscreen
               ? Icons.fullscreen_exit_rounded
               : Icons.fullscreen_rounded,
-          widget.fullscreen ? '退出全屏' : '全屏',
+          widget.fullscreen ? tr('退出全屏') : tr('全屏'),
           widget.onFullscreen,
         ),
       ],
@@ -965,7 +969,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
       _Popup.quality => _options<int>(
         values: [..._session.qualities, 0],
         selected: _session.quality,
-        label: (value) => value == 0 ? '自动' : '${value}P',
+        label: (value) => value == 0 ? tr('自动') : '${value}P',
         onSelected: (value) => _change(() => _session.setQuality(value)),
       ),
       _Popup.fit => _options<VideoFit>(
@@ -1065,7 +1069,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                     value: volume,
                     max: 100,
                     semanticFormatterCallback: (value) =>
-                        '音量 ${value.round()}%',
+                        tr('音量 {0}%', [value.round()]),
                     onChanged: _session.setVolume,
                   ),
                 ),
@@ -1081,7 +1085,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     valueListenable: widget.hint,
     builder: (context, hint, _) {
       final boosting = _session.boosting;
-      final text = boosting ? '倍速播放中' : hint;
+      final text = boosting ? tr('倍速播放中') : hint;
       return FadePresence(
         child: text.isEmpty
             ? null
@@ -1143,7 +1147,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               ),
               TextButton(
                 onPressed: _session.saveProgress,
-                child: const Text('重试保存'),
+                child: Text(tr('重试保存')),
               ),
             ],
           ),
@@ -1268,8 +1272,8 @@ class PlaybackFailure extends StatelessWidget {
                 color: colors.primary,
               ),
               const SizedBox(height: 16),
-              const Text(
-                '暂时无法播放',
+              Text(
+                tr('暂时无法播放'),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 18,
@@ -1303,23 +1307,25 @@ class PlaybackFailure extends StatelessWidget {
                           await session.retry();
                         }
                       },
-                      child: const Text('去登录'),
+                      child: Text(tr('去登录')),
                     )
                   else
                     FilledButton(
                       focusNode: retryFocus,
                       onPressed: session.retry,
-                      child: Text(session.localFailure ? '重试本地播放' : '重试'),
+                      child: Text(
+                        session.localFailure ? tr('重试本地播放') : tr('重试'),
+                      ),
                     ),
                   if (!session.loginRequired && session.currentPosition > 0)
                     TextButton(
                       onPressed: session.retryFromStart,
-                      child: const Text('从头播放'),
+                      child: Text(tr('从头播放')),
                     ),
                   if (session.localFailure)
                     TextButton(
                       onPressed: session.switchOnline,
-                      child: const Text('改为在线播放'),
+                      child: Text(tr('改为在线播放')),
                     ),
                 ],
               ),

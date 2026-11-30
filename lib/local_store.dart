@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
 import 'catalog_sort.dart';
 import 'diary_service.dart';
 import 'download_preferences.dart';
@@ -20,7 +21,12 @@ const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
-const coverBlurLaunchModes = {'off': '关闭', 'adult': '仅限制级', 'all': '全部'};
+const _languages = {'system', 'zh', 'en'};
+Map<String, String> get coverBlurLaunchModes => {
+  'off': tr('关闭'),
+  'adult': tr('仅限制级'),
+  'all': tr('全部'),
+};
 const _movedFlags = {
   'followSystemColor': 'followSystemColor',
   'checkUpdates': 'checkUpdates',
@@ -45,8 +51,9 @@ const _backupFlags = {
   'blurCoversOnLaunch',
   'blurAllCovers',
 };
-const _blocked = '本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。';
-const _unreadable = '读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。';
+String get _blocked => tr('本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。');
+String get _unreadable =>
+    tr('读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。');
 
 String _userFile(String id, String name) => 'users/$id/$name.json';
 
@@ -114,7 +121,7 @@ class LocalStore extends ChangeNotifier {
     SourceSite.arrange(sourceOrder);
     try {
       final users = await files.read(_usersFile);
-      if (users is! Map) throw const FormatException('用户配置无效');
+      if (users is! Map) throw FormatException(tr('用户配置无效'));
       _profiles = _readProfiles(users['profiles']);
       _current = users['active'] is String
           ? users['active'] as String
@@ -154,10 +161,10 @@ class LocalStore extends ChangeNotifier {
     if (rawProfiles == null &&
         (text('activeProfile') != null ||
             snapshot.values.keys.any((key) => key.startsWith('profile.')))) {
-      throw const FormatException('已有用户配置缺失');
+      throw FormatException(tr('已有用户配置缺失'));
     }
     final profiles = rawProfiles == null
-        ? [const LocalProfile(id: 'default', name: '管理员', admin: true)]
+        ? [LocalProfile(id: 'default', name: tr('管理员'), admin: true)]
         : _readProfiles(jsonDecode(rawProfiles));
     final contents = <String, Object?>{
       _settingsFile: {
@@ -286,7 +293,7 @@ class LocalStore extends ChangeNotifier {
         profiles.where((profile) => profile.admin).length != 1 ||
         (profiles.length > 1 &&
             !profiles.firstWhere((profile) => profile.admin).protected)) {
-      throw const FormatException('用户配置无效');
+      throw FormatException(tr('用户配置无效'));
     }
     return profiles;
   }
@@ -295,7 +302,7 @@ class LocalStore extends ChangeNotifier {
     _configurationError = message;
     _locked = true;
     _profiles = [
-      const LocalProfile(id: 'default', name: '配置待恢复', download: false),
+      LocalProfile(id: 'default', name: tr('配置待恢复'), download: false),
     ];
     _current = 'default';
     _forceLogin = null;
@@ -352,7 +359,7 @@ class LocalStore extends ChangeNotifier {
     try {
       await files.write(name, value);
     } catch (_) {
-      throw StateError('未能保存，原有记录已保留；请检查存储空间和权限后重试');
+      throw StateError(tr('未能保存，原有记录已保留；请检查存储空间和权限后重试'));
     }
   }
 
@@ -407,12 +414,12 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> setSourceEnabled(String source, bool enabled) {
     if (!SourceSite.isAvailable(source)) {
-      return Future.error(StateError('站源无效'));
+      return Future.error(StateError(tr('站源无效')));
     }
     final epoch = _epoch;
     return _queue(() async {
       _requireAdmin();
-      if (epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
       final switches = {..._map(_settings['sourceSwitches']), source: enabled};
       await _saveSettings({..._settings, 'sourceSwitches': switches});
     });
@@ -423,12 +430,12 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
-      return Future.error(StateError('站源无效'));
+      return Future.error(StateError(tr('站源无效')));
     }
     final epoch = _epoch;
     return _queue(() async {
       _requireAdmin();
-      if (epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
       final merged = {...order, ...sourceOrder}.take(100).toList();
       await _saveSettings({..._settings, 'sourceOrder': merged});
     });
@@ -492,6 +499,11 @@ class LocalStore extends ChangeNotifier {
   String get themeMode {
     final value = _settings['themeMode'];
     return _themeModes.contains(value) ? value as String : 'system';
+  }
+
+  String get language {
+    final value = _settings['language'];
+    return _languages.contains(value) ? value as String : 'zh';
   }
 
   bool get followSystemColor => _flag('followSystemColor', true);
@@ -586,7 +598,7 @@ class LocalStore extends ChangeNotifier {
   Future<void> _userSetting(String key, Object value) {
     final epoch = _epoch;
     return _queue(() async {
-      if (locked || epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
       final settings = {..._userSettings, key: value};
       await _write(_userFile(_current, 'settings'), settings);
       _userSettings = settings;
@@ -629,7 +641,9 @@ class LocalStore extends ChangeNotifier {
   });
 
   Future<void> setSource(String value) {
-    if (!allowsSource(value)) return Future.error(StateError('当前用户没有此站源权限'));
+    if (!allowsSource(value)) {
+      return Future.error(StateError(tr('当前用户没有此站源权限')));
+    }
     return _userSetting('source', value);
   }
 
@@ -639,6 +653,8 @@ class LocalStore extends ChangeNotifier {
   Future<void> setThemeMode(String value) => _themeModes.contains(value)
       ? _setting('themeMode', value)
       : Future.value();
+  Future<void> setLanguage(String value) =>
+      _languages.contains(value) ? _setting('language', value) : Future.value();
   Future<void> setFollowSystemColor(bool value) =>
       _setting('followSystemColor', value);
   Future<void> setThemeColor(ThemeColor value) =>
@@ -744,7 +760,7 @@ class LocalStore extends ChangeNotifier {
         favUpdated.remove(drama.id);
         favDeleted[drama.id] = nowMs;
       } else {
-        if (entries.length >= 20000) throw StateError('追剧数量已达上限，请先整理追剧');
+        if (entries.length >= 20000) throw StateError(tr('追剧数量已达上限，请先整理追剧'));
         entries[drama.id] = drama;
         states[drama.id] = FollowState.initial(drama);
         favUpdated[drama.id] = nowMs;
@@ -1078,12 +1094,12 @@ class LocalStore extends ChangeNotifier {
   }
 
   void _requireAdmin() {
-    if (locked || !profile.admin) throw StateError('仅管理员可以修改此设置');
+    if (locked || !profile.admin) throw StateError(tr('仅管理员可以修改此设置'));
   }
 
   Future<void> _checkPin(LocalProfile target, String pin) async {
     if (DateTime.now().isBefore(_retryAfter)) {
-      throw StateError('密码输入过于频繁，请稍后再试');
+      throw StateError(tr('密码输入过于频繁，请稍后再试'));
     }
     if (!await checkProfilePin(target, pin)) {
       _failures++;
@@ -1092,7 +1108,7 @@ class LocalStore extends ChangeNotifier {
           Duration(seconds: (_failures * 2).clamp(0, 30)),
         );
       }
-      throw StateError('密码不正确');
+      throw StateError(tr('密码不正确'));
     }
     _failures = 0;
   }
@@ -1142,29 +1158,29 @@ class LocalStore extends ChangeNotifier {
     final targetId = old?.id ?? randomProfileToken();
     final cleanName = name.trim();
     if (cleanName.isEmpty || cleanName.length > 40) {
-      throw StateError('用户名需要 1 至 40 个字符');
+      throw StateError(tr('用户名需要 1 至 40 个字符'));
     }
     if (sources.any((source) => !validSourceId(source))) {
-      throw StateError('站源无效');
+      throw StateError(tr('站源无效'));
     }
     if (targetId != 'default' &&
         !_profiles.firstWhere((profile) => profile.admin).protected) {
-      throw StateError('请先为管理员设置密码，再创建或修改其他用户');
+      throw StateError(tr('请先为管理员设置密码，再创建或修改其他用户'));
     }
     if (old == null && _profiles.length >= 20) {
-      throw StateError('最多支持 20 个本地用户');
+      throw StateError(tr('最多支持 20 个本地用户'));
     }
     var salt = old?.salt ?? '', hash = old?.pinHash ?? '';
     if (pin != null) {
       if (pin.isEmpty) {
         if (targetId == 'default' && _profiles.length > 1) {
-          throw StateError('存在其他用户时不能取消管理员密码');
+          throw StateError(tr('存在其他用户时不能取消管理员密码'));
         }
         salt = '';
         hash = '';
       } else {
         if (pin.length < 6 || pin.length > 128) {
-          throw StateError('密码需要 6 至 128 个字符');
+          throw StateError(tr('密码需要 6 至 128 个字符'));
         }
         salt = randomProfileToken();
         hash = await _pinHasher(pin, salt);
@@ -1198,7 +1214,7 @@ class LocalStore extends ChangeNotifier {
   });
   Future<void> deleteProfile(String id) => _queue(() async {
     _requireAdmin();
-    if (id == 'default') throw StateError('不能删除管理员');
+    if (id == 'default') throw StateError(tr('不能删除管理员'));
     final profiles = _profiles.where((profile) => profile.id != id).toList();
     await _saveUsers(profiles, _current, _forceLogin);
     _profiles = profiles;
@@ -1236,6 +1252,7 @@ class LocalStore extends ChangeNotifier {
       'profiles': _profiles.map((profile) => profile.toJson()).toList(),
       'displayMode': displayMode,
       'themeMode': themeMode,
+      'language': language,
       'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
       'pureBlack': pureBlack,
@@ -1256,7 +1273,7 @@ class LocalStore extends ChangeNotifier {
       'libraries': libraries,
     });
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
-      throw StateError('备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件');
+      throw StateError(tr('备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件'));
     }
     validateBackup(content);
     return content;
@@ -1264,34 +1281,38 @@ class LocalStore extends ChangeNotifier {
 
   Map<String, dynamic> validateBackup(String content) {
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
-      throw const FormatException('备份文件过大');
+      throw FormatException(tr('备份文件过大'));
     }
     final data = jsonDecode(content) as Map<String, dynamic>;
     if (data['schema'] != 1 || data['app'] != 'zhenguojian') {
-      throw const FormatException('不支持的备份格式');
+      throw FormatException(tr('不支持的备份格式'));
     }
     final profiles = _readProfiles(data['profiles']);
     if (data.containsKey('themeMode') &&
         !_themeModes.contains(data['themeMode'])) {
-      throw const FormatException('备份主题设置无效');
+      throw FormatException(tr('备份主题设置无效'));
+    }
+    if (data.containsKey('language') &&
+        !_languages.contains(data['language'])) {
+      throw FormatException(tr('备份语言设置无效'));
     }
     if (data.containsKey('followSystemColor') &&
             data['followSystemColor'] is! bool ||
         data.containsKey('themeColor') &&
             ThemeColor.byName(data['themeColor']) == null) {
-      throw const FormatException('备份主题色设置无效');
+      throw FormatException(tr('备份主题色设置无效'));
     }
     if (data.containsKey('blurCoversLaunch') &&
         !coverBlurLaunchModes.containsKey(data['blurCoversLaunch'])) {
-      throw const FormatException('备份封面模糊设置无效');
+      throw FormatException(tr('备份封面模糊设置无效'));
     }
     if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
-      throw const FormatException('备份登录设置无效');
+      throw FormatException(tr('备份登录设置无效'));
     }
     if (_backupFlags.any(
       (key) => data.containsKey(key) && data[key] is! bool,
     )) {
-      throw const FormatException('备份设置无效');
+      throw FormatException(tr('备份设置无效'));
     }
     if (data['sourceSwitches'] case final Object switches) {
       if (switches is! Map ||
@@ -1302,21 +1323,21 @@ class LocalStore extends ChangeNotifier {
                 !validSourceId(entry.key as String) ||
                 entry.value is! bool,
           )) {
-        throw const FormatException('备份站源设置无效');
+        throw FormatException(tr('备份站源设置无效'));
       }
     }
     if (data['sourceOrder'] case final Object order) {
       if (order is! List ||
           order.length > 100 ||
           order.any((id) => id is! String || !validSourceId(id))) {
-        throw const FormatException('备份站源顺序无效');
+        throw FormatException(tr('备份站源顺序无效'));
       }
     }
     if (data['modules'] case final Object modules) {
       if (modules is! List ||
           modules.length > 100 ||
           modules.any((id) => id is! String || !validSourceId(id))) {
-        throw const FormatException('备份模块列表无效');
+        throw FormatException(tr('备份模块列表无效'));
       }
     }
     final libraries = data['libraries'] as Map;
@@ -1325,7 +1346,7 @@ class LocalStore extends ChangeNotifier {
       final history = library['history'] as List,
           favorites = library['favorites'] as List;
       if (history.length > 300 || favorites.length > 20000) {
-        throw const FormatException('备份记录过多');
+        throw FormatException(tr('备份记录过多'));
       }
       for (final row in history) {
         WatchEntry.fromJson(Map<String, dynamic>.from(row as Map));
@@ -1337,13 +1358,13 @@ class LocalStore extends ChangeNotifier {
       final favoriteIds = favorites.map((row) => (row as Map)['id']).toSet();
       if (states.length > 20000 ||
           states.keys.any((id) => id is! String || !favoriteIds.contains(id))) {
-        throw const FormatException('备份追剧状态无效');
+        throw FormatException(tr('备份追剧状态无效'));
       }
       for (final row in states.values) {
         FollowState.fromJson(Map<String, dynamic>.from(row as Map));
       }
       if (library['source'] is! String) {
-        throw const FormatException('备份设置无效');
+        throw FormatException(tr('备份设置无效'));
       }
       PlaybackPreferences.fromJson(
         Map<String, dynamic>.from(library['playback'] as Map? ?? {}),
@@ -1356,7 +1377,7 @@ class LocalStore extends ChangeNotifier {
           searches.any(
             (value) => value is! String || value.runes.length > 80,
           )) {
-        throw const FormatException('备份搜索记录无效');
+        throw FormatException(tr('备份搜索记录无效'));
       }
     }
     return data;
@@ -1372,6 +1393,7 @@ class LocalStore extends ChangeNotifier {
             ? data['displayMode']
             : 'auto',
         if (data['themeMode'] case final String mode) 'themeMode': mode,
+        if (data['language'] case final String language) 'language': language,
         if (data['followSystemColor'] case final bool follow)
           'followSystemColor': follow,
         if (ThemeColor.byName(data['themeColor']) case final color?)
@@ -1410,7 +1432,7 @@ class LocalStore extends ChangeNotifier {
     try {
       await files.replaceAll(contents);
     } catch (_) {
-      throw StateError('未能保存，原有记录已保留；请检查存储空间和权限后重试');
+      throw StateError(tr('未能保存，原有记录已保留；请检查存储空间和权限后重试'));
     }
     await _removeLegacy();
     await _initialize();
@@ -1457,7 +1479,7 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> recoverBackup(String content, {required String pin}) =>
       _queue(() async {
-        if (_configurationError == null) throw StateError('请从设置中恢复备份');
+        if (_configurationError == null) throw StateError(tr('请从设置中恢复备份'));
         final data = validateBackup(content);
         final originalAdmin = await _originalAdmin();
         final backupAdmin = _readProfiles(
@@ -1466,13 +1488,15 @@ class LocalStore extends ChangeNotifier {
         final verifier = originalAdmin?.protected == true
             ? originalAdmin!
             : backupAdmin;
-        if (!verifier.protected) throw StateError('无法验证管理员身份，请使用包含管理员密码的备份恢复');
+        if (!verifier.protected) {
+          throw StateError(tr('无法验证管理员身份，请使用包含管理员密码的备份恢复'));
+        }
         await _checkPin(verifier, pin);
         await _installBackup(data);
       });
 
   Future<String> exportRecoveryData() async {
-    if (_configurationError == null) throw StateError('请从设置中导出备份');
+    if (_configurationError == null) throw StateError(tr('请从设置中导出备份'));
     return jsonEncode({
       'app': 'zhenguojian',
       'recovery': true,

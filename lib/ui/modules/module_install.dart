@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../core_bridge.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -21,10 +22,10 @@ Future<String?> applyModuleInstall(
   if (site.devices && !await repository.sourceDevices(id)) {
     try {
       if (!await repository.sourceDevices(id, register: true)) {
-        throw AppFailure('设备注册未完成');
+        throw AppFailure(tr('设备注册未完成'));
       }
     } catch (failure) {
-      return '${module.name} 已安装，但$failure；下次打开应用时会再次注册';
+      return tr('{0} 已安装，但{1}；下次打开应用时会再次注册', [module.name, failure]);
     }
   }
   return null;
@@ -35,7 +36,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
   LocalStore store,
   List<ModuleIndexEntry> entries, {
   bool enable = true,
-  String verb = '安装',
+  String? verb,
   bool Function()? canContinue,
 }) async {
   final failures = <String>[];
@@ -60,13 +61,13 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
     }
   }
   final message = succeeded == 0 && failures.isNotEmpty
-      ? '站源$verb失败：${failures.join('；')}'
+      ? tr('站源{0}失败：{1}', [verb ?? tr('安装'), failures.join(tr('；'))])
       : [
-          '已$verb $succeeded 个站源',
+          tr('已{0} {1} 个站源', [verb ?? tr('安装'), succeeded]),
           if (failures.isNotEmpty)
-            '${failures.length} 个失败：${failures.join('；')}',
+            tr('{0} 个失败：{1}', [failures.length, failures.join(tr('；'))]),
           ...notices,
-        ].join('，');
+        ].join(tr('，'));
   return (succeeded: succeeded, failed: failures.length, message: message);
 }
 
@@ -104,7 +105,7 @@ Future<void> offerRestoredModules(
     ];
   } catch (failure) {
     messenger.showSnackBar(
-      SnackBar(content: Text('无法读取模块仓库，备份里的模块未安装：$failure')),
+      SnackBar(content: Text(tr('无法读取模块仓库，备份里的模块未安装：{0}', [failure]))),
     );
     return;
   }
@@ -119,10 +120,10 @@ Future<void> offerRestoredModules(
     context: context,
     builder: (_) => BatchInstallDialog(
       entries: entries,
-      title: '安装备份里的模块？',
+      title: tr('安装备份里的模块？'),
       message: [
-        '备份里有 ${entries.length} 个模块本机还没有安装，安装后按备份里的站源开关启用。',
-        if (unknown.isNotEmpty) '另有 ${unknown.length} 个模块不在仓库里，需要手动安装。',
+        tr('备份里有 {0} 个模块本机还没有安装，安装后按备份里的站源开关启用。', [entries.length]),
+        if (unknown.isNotEmpty) tr('另有 {0} 个模块不在仓库里，需要手动安装。', [unknown.length]),
       ].join(''),
     ),
   );
@@ -133,7 +134,9 @@ Future<void> offerRestoredModules(
       store.profileEpoch != epoch) {
     return;
   }
-  messenger.showSnackBar(SnackBar(content: Text('正在安装 ${entries.length} 个模块')));
+  messenger.showSnackBar(
+    SnackBar(content: Text(tr('正在安装 {0} 个模块', [entries.length]))),
+  );
   final result = await installIndexedModules(
     repository,
     store,
@@ -171,19 +174,22 @@ class BatchInstallDialog extends StatelessWidget {
           spacing: 8,
           children: [
             Text(message),
-            const Text('各站源可访问的域名和功能，安装后可在「已安装」里查看。'),
+            Text(tr('各站源可访问的域名和功能，安装后可在「已安装」里查看。')),
             for (final entry in entries)
               Row(
                 spacing: 8,
                 children: [
                   Expanded(child: Text('${entry.name} · ${entry.version}')),
                   if (entry.adult)
-                    Text('限制级', style: TextStyle(color: colors.error)),
+                    Text(tr('限制级'), style: TextStyle(color: colors.error)),
                 ],
               ),
             if (adult > 0)
-              Text('包含 $adult 个限制级站源。', style: TextStyle(color: colors.error)),
-            const Text('安装失败的会跳过，完成后提示结果。'),
+              Text(
+                tr('包含 {0} 个限制级站源。', [adult]),
+                style: TextStyle(color: colors.error),
+              ),
+            Text(tr('安装失败的会跳过，完成后提示结果。')),
           ],
         ),
       ),
@@ -193,14 +199,14 @@ class BatchInstallDialog extends StatelessWidget {
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ),
         FocusRing(
           radius: 20,
           child: FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('全部安装'),
+            child: Text(tr('全部安装')),
           ),
         ),
       ],

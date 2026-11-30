@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr/qr.dart';
 
+import '../../app_language.dart';
 import '../../lan_module_server.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
@@ -47,7 +48,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
         }),
       );
     } catch (failure) {
-      if (mounted) setState(() => _error = '无法启动局域网接收服务：$failure');
+      if (mounted) setState(() => _error = tr('无法启动局域网接收服务：{0}', [failure]));
     }
   }
 
@@ -82,7 +83,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
       );
     } else if (currentUrl == null) {
       body = Text(
-        '未检测到局域网地址，请确认设备已连接 Wi-Fi 或有线网络后重试。',
+        tr('未检测到局域网地址，请确认设备已连接 Wi-Fi 或有线网络后重试。'),
         style: TextStyle(color: colors.onSurfaceVariant),
       );
     } else {
@@ -99,7 +100,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
         children: [
-          const Text('用同一局域网下的手机或电脑扫码，或在浏览器打开下方地址，即可发送模块下载地址或上传本地 .zip 安装包。'),
+          Text(tr('用同一局域网下的手机或电脑扫码，或在浏览器打开下方地址，即可发送模块下载地址或上传本地 .zip 安装包。')),
           SelectableText(
             currentUrl,
             style: theme.textTheme.bodyMedium?.copyWith(
@@ -108,7 +109,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
             ),
           ),
           Text(
-            '传输完成后会在此界面弹出确认，关闭窗口将停止接收。',
+            tr('传输完成后会在此界面弹出确认，关闭窗口将停止接收。'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -121,7 +122,10 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 spacing: 24,
-                children: [qr, Expanded(child: guide)],
+                children: [
+                  qr,
+                  Expanded(child: guide),
+                ],
               ),
             )
           : SingleChildScrollView(
@@ -134,7 +138,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
     }
 
     return AlertDialog(
-      title: const Text('局域网传输安装'),
+      title: Text(tr('局域网传输安装')),
       content: body,
       actions: [
         if (urls.length > 1)
@@ -142,7 +146,9 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
             radius: 20,
             child: TextButton(
               onPressed: _nextAddress,
-              child: Text('切换地址 (${_addressIndex + 1}/${urls.length})'),
+              child: Text(
+                tr('切换地址 ({0}/{1})', [_addressIndex + 1, urls.length]),
+              ),
             ),
           ),
         FocusRing(
@@ -150,7 +156,7 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ),
       ],

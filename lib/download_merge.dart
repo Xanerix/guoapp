@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'media_pipeline.dart';
 import 'models.dart';
@@ -17,21 +18,21 @@ String episodeRanges(List<int> numbers) {
     }
     parts.add(start == numbers[i] ? '$start' : '$start-${numbers[i]}');
   }
-  return parts.join('、');
+  return parts.join(tr('、'));
 }
 
 String safeFileName(String title) {
   final name = title
       .replaceAll(RegExp(r'[\x00-\x1f\x7f<>:"/\\|?*]'), '_')
       .trim();
-  return name.isEmpty ? '未命名' : name;
+  return name.isEmpty ? tr('未命名') : name;
 }
 
 String mergeFileName(String title, List<int> numbers) {
   final ranges = episodeRanges(numbers);
   final episodes = ranges.length <= 40
-      ? '第$ranges集'
-      : '第${numbers.first}-${numbers.last}集等${numbers.length}集';
+      ? tr('第{0}集', [ranges])
+      : tr('第{0}-{1}集等{2}集', [numbers.first, numbers.last, numbers.length]);
   return '${safeFileName(title)} $episodes.mp4';
 }
 
@@ -104,7 +105,7 @@ bool _isAacLc(Map<String, dynamic> audio) =>
 
 String _concatLine(String file) {
   if (file.contains('\n') || file.contains('\r')) {
-    throw AppFailure('文件路径不能包含换行');
+    throw AppFailure(tr('文件路径不能包含换行'));
   }
   return "file '${file.replaceAll("'", "'\\''")}'";
 }
@@ -115,7 +116,7 @@ class DownloadMerge extends ChangeNotifier {
 
   final AppRepository repository;
   final MediaExecutor executor;
-  String status = '读取分集';
+  String status = tr('读取分集');
   double? progress;
   String fileName = '';
   final _files = <String>[];
@@ -182,7 +183,7 @@ class DownloadMerge extends ChangeNotifier {
     final jobs = List<DownloadJob>.of(selected)
       ..sort((a, b) => a.episode.number.compareTo(b.episode.number));
     final numbers = [for (final job in jobs) job.episode.number];
-    if (jobs.length < 2) throw AppFailure('至少选择 2 集');
+    if (jobs.length < 2) throw AppFailure(tr('至少选择 2 集'));
     fileName = mergeFileName(jobs.first.drama.title, numbers);
     final videoGroups = <String, List<int>>{};
     final audioGroups = <String, List<int>>{};
@@ -193,7 +194,7 @@ class DownloadMerge extends ChangeNotifier {
       _check();
       final plan = await repository.localPlayback(job.drama, job.episode);
       if (plan == null || !plan.local) {
-        throw AppFailure('第 ${job.episode.number} 集没有完整的本地文件');
+        throw AppFailure(tr('第 {0} 集没有完整的本地文件', [job.episode.number]));
       }
       final probe = await executor.probe(plan.url);
       final audio = _audioStream(probe);
@@ -337,7 +338,7 @@ class DownloadMerge extends ChangeNotifier {
   }
 
   void _check() {
-    if (_cancelled) throw AppFailure('已取消合并');
+    if (_cancelled) throw AppFailure(tr('已取消合并'));
   }
 
   void _notify() {

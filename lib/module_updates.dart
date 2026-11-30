@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
 import 'source_modules.dart';
 
 class ModuleUpdate {
@@ -63,7 +64,7 @@ class ModuleUpdatePreferences {
       for (final update in updates) update.module.id: update.latest.version,
     };
     if (!await preferences.setString(storageKey, jsonEncode(next))) {
-      throw StateError('站源更新提醒偏好未能保存');
+      throw StateError(tr('站源更新提醒偏好未能保存'));
     }
   }
 }

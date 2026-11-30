@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
@@ -92,7 +93,7 @@ class _PasswordDialogState extends State<_PasswordDialog>
           enabled: !_busy,
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            labelText: '密码',
+            labelText: tr('密码'),
             helperText: widget.helper,
             errorText: _error,
           ),
@@ -104,7 +105,7 @@ class _PasswordDialogState extends State<_PasswordDialog>
         radius: 20,
         child: TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
+          child: Text(tr('取消')),
         ),
       ),
       FocusRing(
@@ -113,7 +114,7 @@ class _PasswordDialogState extends State<_PasswordDialog>
           onPressed: _busy ? null : _submit,
           child: FadeSwitcher(
             duration: Motion.short,
-            child: Text(_busy ? '正在验证…' : '登录', key: ValueKey(_busy)),
+            child: Text(_busy ? tr('正在验证…') : tr('登录'), key: ValueKey(_busy)),
           ),
         ),
       ),

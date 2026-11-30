@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_language.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../models.dart';
@@ -102,7 +103,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
         if (mounted) Navigator.pop(context, true);
         return;
       }
-      error = '设备注册未完成，请重试';
+      error = tr('设备注册未完成，请重试');
     } catch (failure) {
       error = '$failure';
     }
@@ -120,7 +121,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
     return PopScope(
       canPop: false,
       child: AlertDialog(
-        title: Text(error == null ? '正在注册设备...' : '设备注册失败'),
+        title: Text(error == null ? tr('正在注册设备...') : tr('设备注册失败')),
         content: error == null
             ? Row(
                 spacing: 16,
@@ -131,12 +132,14 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   ),
                   Flexible(
                     child: Text(
-                      '正在注册${widget.sources.map((site) => site.name).join('、')}的设备，完成后自动进入',
+                      tr('正在注册{0}的设备，完成后自动进入', [
+                        widget.sources.map((site) => site.name).join(tr('、')),
+                      ]),
                     ),
                   ),
                 ],
               )
-            : Text('$error\n\n可以直接重试，或在网络设置中修改代理后重试。'),
+            : Text(tr('{0}\n\n可以直接重试，或在网络设置中修改代理后重试。', [error])),
         actions: error == null
             ? null
             : [
@@ -144,7 +147,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   radius: 20,
                   child: TextButton(
                     onPressed: _openProxy,
-                    child: const Text('网络设置'),
+                    child: Text(tr('网络设置')),
                   ),
                 ),
                 FocusRing(
@@ -152,7 +155,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   child: FilledButton(
                     autofocus: true,
                     onPressed: _register,
-                    child: const Text('重试'),
+                    child: Text(tr('重试')),
                   ),
                 ),
               ],

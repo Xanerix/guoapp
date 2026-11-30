@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../desktop_player_bindings.dart';
 import '../../local_store.dart';
 import '../../playback_session.dart';
@@ -60,26 +61,28 @@ class PlayerInputController {
         final direction = action == PlayerInputAction.nextEpisode ? 1 : -1;
         final index = playback.index + direction;
         if (index < 0 || index >= playback.detail.episodes.length) {
-          onHint?.call(index < 0 ? '已经是第一集' : '已经是最后一集');
+          onHint?.call(index < 0 ? tr('已经是第一集') : tr('已经是最后一集'));
           return;
         }
         unawaited(playback.play(index));
-        onHint?.call('第 ${playback.detail.episodes[index].number} 集');
+        onHint?.call(tr('第 {0} 集', [playback.detail.episodes[index].number]));
       case PlayerInputAction.seekForward || PlayerInputAction.seekBackward:
         final seconds = action == PlayerInputAction.seekForward
             ? seekStep
             : -seekStep;
         if (playback.seekBy(seconds) != null) {
-          onHint?.call('${seconds > 0 ? '快进' : '快退'} ${seconds.abs()} 秒');
+          onHint?.call(
+            tr('{0} {1} 秒', [seconds > 0 ? tr('快进') : tr('快退'), seconds.abs()]),
+          );
         }
       case PlayerInputAction.volumeUp || PlayerInputAction.volumeDown:
         final volume = playback.changeVolume(
           action == PlayerInputAction.volumeUp ? 5 : -5,
         );
-        onHint?.call(volume == 0 ? '已静音' : '音量 ${volume.round()}%');
+        onHint?.call(volume == 0 ? tr('已静音') : tr('音量 {0}%', [volume.round()]));
       case PlayerInputAction.mute:
         final volume = playback.toggleMute();
-        onHint?.call(volume == 0 ? '已静音' : '音量 ${volume.round()}%');
+        onHint?.call(volume == 0 ? tr('已静音') : tr('音量 {0}%', [volume.round()]));
       case PlayerInputAction.fullscreen:
         onFullscreen?.call();
     }

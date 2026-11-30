@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'app_language.dart';
+
 const hongguoSourceId = 'hongguo';
 
 bool validSourceId(String id) => RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id);
@@ -175,9 +177,9 @@ class Drama {
   final String releaseStatus;
   final String badge;
   String get releaseLabel => switch (releaseStatus) {
-    'finished' || 'completed' => '已完结',
-    'ongoing' => '连载中',
-    _ => '状态未知',
+    'finished' || 'completed' => tr('已完结'),
+    'ongoing' => tr('连载中'),
+    _ => tr('状态未知'),
   };
 
   factory Drama.fromJson(Map<String, dynamic> json) => Drama(
@@ -283,7 +285,7 @@ bool _sameImage(String a, String b) {
 class Episode {
   Episode(this.raw, int fallback)
     : id = raw['id'] as String? ?? '',
-      title = raw['title'] as String? ?? '第$fallback集',
+      title = raw['title'] as String? ?? tr('第{0}集', [fallback]),
       number = intValue(raw['currentEpisode']) > 0
           ? intValue(raw['currentEpisode'])
           : fallback,
@@ -308,7 +310,7 @@ class Episode {
     return text.isNotEmpty && !_numbered.hasMatch(text);
   }
 
-  String get label => named ? title.trim() : '第 $number 集';
+  String get label => named ? title.trim() : tr('第 {0} 集', [number]);
 }
 
 bool episodesNamed(List<Episode> episodes) =>
@@ -349,7 +351,7 @@ class DramaSeason {
   final int number;
   final Drama drama;
 
-  String get label => '第$number季';
+  String get label => tr('第{0}季', [number]);
 
   bool get upcoming {
     final date = DateTime.tryParse(drama.onlineDate);
@@ -363,7 +365,7 @@ class DramaSeason {
     if (date == null) return null;
     String two(int value) => value.toString().padLeft(2, '0');
     final day = '${two(date.month)}-${two(date.day)}';
-    return upcoming ? '$day 待上线' : '$day 上线';
+    return upcoming ? tr('{0} 待上线', [day]) : tr('{0} 上线', [day]);
   }
 
   factory DramaSeason.fromJson(Map<String, dynamic> json) => DramaSeason(
@@ -524,14 +526,14 @@ class DownloadJob {
   bool get resumable => state == 'paused' || state == 'failed';
   bool get converting => state == 'converting';
   String get stateLabel => switch (state) {
-    'queued' => '等待下载',
-    'downloading' => '正在下载',
-    'converting' => '正在处理',
-    'paused' => '已暂停',
-    'failed' => '下载失败',
-    'completed' => '已下载',
-    'removing' => '正在取消',
-    _ => '等待更新',
+    'queued' => tr('等待下载'),
+    'downloading' => tr('正在下载'),
+    'converting' => tr('正在处理'),
+    'paused' => tr('已暂停'),
+    'failed' => tr('下载失败'),
+    'completed' => tr('已下载'),
+    'removing' => tr('正在取消'),
+    _ => tr('等待更新'),
   };
   factory DownloadJob.fromJson(Map<String, dynamic> value) => DownloadJob(
     id: value['id'] as String? ?? '',

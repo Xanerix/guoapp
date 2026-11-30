@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../theme/motion.dart';
@@ -82,9 +83,13 @@ class _SeasonStripState extends State<SeasonStrip> {
   String _status(DramaSeason season, bool selected) {
     if (selected) return widget.currentStatus;
     final watched = widget.store.watched(season.drama.id);
-    if (watched != null && !watched.finished) return '看至第${watched.episode}集';
-    if (season.upcoming) return '待上线';
-    return season.drama.episodes > 0 ? '共 ${season.drama.episodes} 集' : '';
+    if (watched != null && !watched.finished) {
+      return tr('看至第{0}集', [watched.episode]);
+    }
+    if (season.upcoming) return tr('待上线');
+    return season.drama.episodes > 0
+        ? tr('共 {0} 集', [season.drama.episodes])
+        : '';
   }
 
   void _openMenu() {
@@ -131,7 +136,7 @@ class _SeasonStripState extends State<SeasonStrip> {
               Icon(Icons.layers_rounded, size: 16, color: colors.primary),
               const SizedBox(width: 6),
               Text(
-                '系列多季',
+                tr('系列多季'),
                 style: TextStyle(
                   fontSize: widget.sectionSize,
                   fontWeight: FontWeight.w700,
@@ -145,7 +150,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  '共 ${widget.seasons.length} 季',
+                  tr('共 {0} 季', [widget.seasons.length]),
                   style: TextStyle(
                     fontSize: widget.tagSize,
                     color: colors.primary,
@@ -169,7 +174,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                 ),
               ] else
                 Text(
-                  '左右滑动切换',
+                  tr('左右滑动切换'),
                   style: TextStyle(
                     fontSize: widget.tagSize,
                     color: colors.onSurfaceVariant,
@@ -274,7 +279,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          '当前',
+                          tr('当前'),
                           style: TextStyle(
                             fontSize: widget.tagSize * .85,
                             color: colors.onPrimaryContainer,

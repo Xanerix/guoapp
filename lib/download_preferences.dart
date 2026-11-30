@@ -1,3 +1,5 @@
+import 'app_language.dart';
+
 class DownloadPreferences {
   const DownloadPreferences({
     this.quality = 0,
@@ -8,7 +10,7 @@ class DownloadPreferences {
   final int quality;
   final bool includeVip;
   final bool downloadDanmaku;
-  String get qualityLabel => quality == 0 ? '自动 · 优先高清' : '${quality}P';
+  String get qualityLabel => quality == 0 ? tr('自动 · 优先高清') : '${quality}P';
 
   DownloadPreferences copyWith({
     int? quality,
@@ -28,7 +30,7 @@ class DownloadPreferences {
         !qualities.contains(quality) ||
         includeVip is! bool ||
         downloadDanmaku is! bool) {
-      throw const FormatException('下载偏好无效');
+      throw FormatException(tr('下载偏好无效'));
     }
     return DownloadPreferences(
       quality: quality,

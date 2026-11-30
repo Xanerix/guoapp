@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../download_collections.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -31,7 +32,11 @@ Future<bool> downloadEpisodes(
       episodes,
     );
     messenger.showSnackBar(
-      SnackBar(content: Text(added == 0 ? '所选剧集已在下载列表中' : '已加入下载 $added 集')),
+      SnackBar(
+        content: Text(
+          added == 0 ? tr('所选剧集已在下载列表中') : tr('已加入下载 {0} 集', [added]),
+        ),
+      ),
     );
     return true;
   } catch (error) {
@@ -58,7 +63,7 @@ Future<bool> confirmRemoval(
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('保留'),
+            child: Text(tr('保留')),
           ),
         ),
         FocusRing(
@@ -94,7 +99,10 @@ Future<bool> removeDownloads(
       content: Text(
         result.failures.isEmpty
             ? done
-            : '${result.failures.length} 集未能删除：${result.failures.values.first}',
+            : tr('{0} 集未能删除：{1}', [
+                result.failures.length,
+                result.failures.values.first,
+              ]),
       ),
     ),
   );

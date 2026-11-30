@@ -1,3 +1,4 @@
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'models.dart';
 
@@ -21,7 +22,7 @@ class PlaybackLoader {
     if (localOnly) {
       final plan = await repository.localPlayback(drama, episode);
       if (plan == null || !plan.local) {
-        throw AppFailure('本地视频不可用，请重新下载或选择在线播放。', code: 'local_media');
+        throw AppFailure(tr('本地视频不可用，请重新下载或选择在线播放。'), code: 'local_media');
       }
       return plan;
     }

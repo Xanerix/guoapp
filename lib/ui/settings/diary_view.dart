@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../diary_service.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/status_view.dart';
@@ -56,7 +57,7 @@ class _DiaryViewState extends State<DiaryView> {
     if (mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('日记已复制')));
+      ).showSnackBar(SnackBar(content: Text(tr('日记已复制'))));
     }
   }
 
@@ -76,7 +77,7 @@ class _DiaryViewState extends State<DiaryView> {
                 child: TextButton.icon(
                   onPressed: _copy,
                   icon: const Icon(Icons.copy_rounded),
-                  label: const Text('复制全部'),
+                  label: Text(tr('复制全部')),
                 ),
               ),
               FocusRing(
@@ -84,7 +85,7 @@ class _DiaryViewState extends State<DiaryView> {
                 child: TextButton.icon(
                   onPressed: DiaryService.clear,
                   icon: const Icon(Icons.delete_outline_rounded),
-                  label: const Text('清空'),
+                  label: Text(tr('清空')),
                 ),
               ),
             ],
@@ -96,8 +97,8 @@ class _DiaryViewState extends State<DiaryView> {
             builder: (context, _, _) {
               final entries = DiaryService.entries.reversed.toList();
               if (entries.isEmpty) {
-                return const StatusView(
-                  title: '暂无日记记录',
+                return StatusView(
+                  title: tr('暂无日记记录'),
                   icon: Icons.receipt_long_outlined,
                 );
               }

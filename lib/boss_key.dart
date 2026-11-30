@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_device.dart';
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'media_controls.dart';
@@ -127,7 +128,7 @@ Future<void> setBossKey(BossKey? value) async {
       value != null && (bossKeyEnabled.value || bossKey.value == null);
   if (shouldRegister && !await _register(value)) {
     await resumeBossKey();
-    throw AppFailure('${value.label} 已被其他程序占用');
+    throw AppFailure(tr('{0} 已被其他程序占用', [value.label]));
   }
   if (!shouldRegister) await _register(null);
   final preferences = await SharedPreferences.getInstance();
@@ -149,7 +150,7 @@ Future<void> setBossKeyEnabled(bool enabled) async {
   if (enabled) {
     if (value == null) return;
     if (!await _register(value)) {
-      throw AppFailure('${value.label} 已被其他程序占用');
+      throw AppFailure(tr('{0} 已被其他程序占用', [value.label]));
     }
   } else {
     await _register(null);

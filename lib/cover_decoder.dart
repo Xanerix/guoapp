@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as path;
 
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'media_pipeline.dart';
 
@@ -25,7 +26,7 @@ class CoverDecoder {
   }) async {
     final stat = await File(original).stat();
     if (stat.type != FileSystemEntityType.file || stat.size <= 0) {
-      throw AppFailure('海报缓存已失效，请重试');
+      throw AppFailure(tr('海报缓存已失效，请重试'));
     }
     final directory = Directory(
       path.join(path.dirname(original), 'compatible-v1'),
@@ -38,7 +39,7 @@ class CoverDecoder {
       return target.path;
     }
     if (_pending.containsKey(key)) return _pending[key]!;
-    if (_pending.length >= 96) throw AppFailure('海报正在处理，请稍后重试');
+    if (_pending.length >= 96) throw AppFailure(tr('海报正在处理，请稍后重试'));
     final result = _schedule(() => _convert(original, target, prepare));
     _pending[key] = result;
     try {
@@ -117,7 +118,7 @@ class CoverDecoder {
       return prepared['path'] as String? ?? original;
     }
     final input = prepared['input'] as String? ?? '';
-    if (input.isEmpty) throw AppFailure('海报格式转换失败，请重试');
+    if (input.isEmpty) throw AppFailure(tr('海报格式转换失败，请重试'));
     final intermediate = File('${target.path}.part');
     final executor = _createExecutor();
     Future<void>? work;
@@ -158,7 +159,7 @@ class CoverDecoder {
         intermediate.path,
       ]);
       await work.timeout(const Duration(seconds: 12));
-      if (!await _isJPEG(intermediate)) throw AppFailure('海报转换未生成有效图片');
+      if (!await _isJPEG(intermediate)) throw AppFailure(tr('海报转换未生成有效图片'));
       if (await target.exists()) await target.delete();
       await intermediate.rename(target.path);
       _schedulePrune(target.parent.path, target.path);
@@ -168,7 +169,7 @@ class CoverDecoder {
       try {
         await work?.timeout(const Duration(seconds: 5));
       } catch (_) {}
-      throw AppFailure('海报转换超时，请重试');
+      throw AppFailure(tr('海报转换超时，请重试'));
     } finally {
       for (final file in [if (input != original) File(input), intermediate]) {
         try {

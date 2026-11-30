@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../app_scope.dart';
 
 class PlayerHomeButton extends StatelessWidget {
@@ -19,7 +20,7 @@ class PlayerHomeButton extends StatelessWidget {
     ).popUntil((route) => route.isFirst),
     icon: const Icon(Icons.home_rounded),
     color: Colors.white,
-    tooltip: '返回主页',
+    tooltip: tr('返回主页'),
     style: IconButton.styleFrom(
       fixedSize: Size.square(size),
       padding: EdgeInsets.zero,

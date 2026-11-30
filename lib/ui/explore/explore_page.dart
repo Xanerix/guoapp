@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../drama_feed.dart';
 import '../../explore_feed.dart';
 import '../../local_store.dart';
@@ -115,8 +116,10 @@ class ExplorePageState extends State<ExplorePage> {
     final explore = _explore!;
     final value = await showChoicePanel<String>(
       context: anchor,
-      title: '全部分类',
-      options: [for (final tab in explore.tabs) ChoiceOption(tab.id, tab.name)],
+      title: tr('全部分类'),
+      options: [
+        for (final tab in explore.tabs) ChoiceOption(tab.id, tr(tab.name)),
+      ],
       selected: explore.tab.id,
       grid: ChoiceGrid.categories,
     );
@@ -156,19 +159,19 @@ class ExplorePageState extends State<ExplorePage> {
             bottom: false,
             child: Column(
               children: [
-                if (!television) const PageHeader(title: '发现'),
+                if (!television) PageHeader(title: tr('发现')),
                 Expanded(
                   child: SourceSite.values.isEmpty
                       ? StatusView(
-                          title: '还没有安装站源',
+                          title: tr('还没有安装站源'),
                           message: widget.store.profile.admin
-                              ? '站源以模块的形式提供，请在 我的 › 模块 安装。'
-                              : '请联系管理员安装站源模块。',
+                              ? tr('站源以模块的形式提供，请在 我的 › 模块 安装。')
+                              : tr('请联系管理员安装站源模块。'),
                           icon: Icons.extension_off_rounded,
                         )
-                      : const StatusView(
-                          title: '暂无可用站源',
-                          message: '请在 我的 › 模块 中开启站源，或联系管理员开放权限。',
+                      : StatusView(
+                          title: tr('暂无可用站源'),
+                          message: tr('请在 我的 › 模块 中开启站源，或联系管理员开放权限。'),
                           icon: Icons.public_off_rounded,
                         ),
                 ),
@@ -189,7 +192,7 @@ class ExplorePageState extends State<ExplorePage> {
         child: CategoryTabs<String>(
           key: _tabsKey,
           options: [
-            for (final tab in explore.tabs) ChoiceOption(tab.id, tab.name),
+            for (final tab in explore.tabs) ChoiceOption(tab.id, tr(tab.name)),
           ],
           selected: explore.tab.id,
           pager: _paged ? _pagerFor(explore) : null,
@@ -226,8 +229,8 @@ class ExplorePageState extends State<ExplorePage> {
                                 ? Icons.visibility_off_rounded
                                 : Icons.visibility_rounded,
                             tooltip: blur.mode != CoverBlur.off
-                                ? '显示封面'
-                                : '模糊封面',
+                                ? tr('显示封面')
+                                : tr('模糊封面'),
                             onPressed: blur.onToggle,
                           ),
                     ],
@@ -235,7 +238,7 @@ class ExplorePageState extends State<ExplorePage> {
                       if (desktop)
                         BarButton(
                           icon: Icons.refresh_rounded,
-                          tooltip: '刷新',
+                          tooltip: tr('刷新'),
                           onPressed: explore.refresh,
                         ),
                     ],
@@ -417,19 +420,19 @@ class ExplorePageState extends State<ExplorePage> {
     if (feed.error.isNotEmpty) {
       return StatusView(
         key: const ValueKey('error'),
-        title: '暂时无法加载',
+        title: tr('暂时无法加载'),
         message: feed.error,
         icon: Icons.cloud_off_rounded,
-        action: '重试',
+        action: tr('重试'),
         onAction: () => feed.reload(force: true),
       );
     }
     return StatusView(
       key: const ValueKey('empty'),
-      title: '这里还没有剧',
-      message: '换一个分类看看',
+      title: tr('这里还没有剧'),
+      message: tr('换一个分类看看'),
       icon: Icons.inbox_outlined,
-      action: '刷新',
+      action: tr('刷新'),
       onAction: () => feed.reload(force: true),
     );
   }
@@ -554,12 +557,12 @@ class ExplorePageState extends State<ExplorePage> {
       return ExploreHero(
         key: ValueKey(('resume', drama.id)),
         drama: drama,
-        kicker: '继续观看',
+        kicker: tr('继续观看'),
         meta: total > 0
-            ? '看到第 ${entry.episode} 集 · 共 $total 集'
-            : '看到第 ${entry.episode} 集',
+            ? tr('看到第 {0} 集 · 共 {1} 集', [entry.episode, total])
+            : tr('看到第 {0} 集', [entry.episode]),
         progress: total > 0 ? entry.episode / total : null,
-        action: '继续第 $next 集',
+        action: tr('继续第 {0} 集', [next]),
         onPlay: () => _open(drama, autoplay: true),
         onDetail: () => _open(drama),
       );
@@ -568,12 +571,12 @@ class ExplorePageState extends State<ExplorePage> {
       return ExploreHero(
         key: ValueKey(('featured', drama.id)),
         drama: drama,
-        kicker: '今日推荐',
+        kicker: tr('今日推荐'),
         meta: [
           if (drama.category.isNotEmpty) drama.category,
-          if (drama.episodes > 0) '共 ${drama.episodes} 集',
+          if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
         ].join(' · '),
-        action: '立即观看',
+        action: tr('立即观看'),
         onPlay: () => _open(drama, autoplay: true),
         onDetail: () => _open(drama),
       );

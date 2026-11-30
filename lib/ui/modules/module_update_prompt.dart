@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../module_updates.dart';
 import '../app_scope.dart';
@@ -52,15 +53,15 @@ Future<void> checkModuleUpdatesAtStartup(
   final choice = await showDialog<_ModuleUpdateChoice>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: const Text('站源有新版本'),
+      title: Text(tr('站源有新版本')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
-            Text('${updates.length} 个已安装站源可以更新。'),
-            const Text('站源更新可能修复播放、搜索等问题，建议及时更新。'),
+            Text(tr('{0} 个已安装站源可以更新。', [updates.length])),
+            Text(tr('站源更新可能修复播放、搜索等问题，建议及时更新。')),
             for (final update in updates)
               Text(
                 update.module.version.isEmpty
@@ -74,9 +75,9 @@ Future<void> checkModuleUpdatesAtStartup(
         for (final (choice, label) in [
           (
             _ModuleUpdateChoice.ignore,
-            updates.length == 1 ? '此版本不再提醒' : '这些版本不再提醒',
+            updates.length == 1 ? tr('此版本不再提醒') : tr('这些版本不再提醒'),
           ),
-          (_ModuleUpdateChoice.later, '稍后'),
+          (_ModuleUpdateChoice.later, tr('稍后')),
         ])
           FocusRing(
             radius: 20,
@@ -90,7 +91,7 @@ Future<void> checkModuleUpdatesAtStartup(
           child: FilledButton(
             autofocus: true,
             onPressed: () => Navigator.pop(dialog, _ModuleUpdateChoice.update),
-            child: Text(updates.length == 1 ? '更新' : '全部更新'),
+            child: Text(updates.length == 1 ? tr('更新') : tr('全部更新')),
           ),
         ),
       ],
@@ -103,27 +104,29 @@ Future<void> checkModuleUpdatesAtStartup(
       await preferences.ignore(updates);
     } else if (choice == _ModuleUpdateChoice.update) {
       messenger.showSnackBar(
-        SnackBar(content: Text('正在更新 ${updates.length} 个站源')),
+        SnackBar(content: Text(tr('正在更新 {0} 个站源', [updates.length]))),
       );
       final result = await installIndexedModules(
         repository,
         store,
         [for (final update in updates) update.latest],
         enable: false,
-        verb: '更新',
+        verb: tr('更新'),
         canContinue: () =>
             store.profile.admin && !store.locked && store.profileEpoch == epoch,
       );
       if (allowed() && store.profileEpoch == epoch) {
         final text = result.succeeded == 0 && result.failed > 0
             ? result.message
-            : '更新完成：${result.message}';
+            : tr('更新完成：{0}', [result.message]);
         messenger.showSnackBar(SnackBar(content: Text(text)));
       }
     }
   } catch (failure) {
     if (allowed() && store.profileEpoch == epoch) {
-      messenger.showSnackBar(SnackBar(content: Text('站源更新失败：$failure')));
+      messenger.showSnackBar(
+        SnackBar(content: Text(tr('站源更新失败：{0}', [failure]))),
+      );
     }
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../follow_list.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -98,15 +99,15 @@ class _FollowPageState extends State<FollowPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('取消追剧 ${ids.length} 部？'),
-        content: const Text('观看记录会保留。'),
+        title: Text(tr('取消追剧 {0} 部？', [ids.length])),
+        content: Text(tr('观看记录会保留。')),
         actions: [
           FocusRing(
             radius: 20,
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
           ),
           FocusRing(
@@ -117,7 +118,7 @@ class _FollowPageState extends State<FollowPage> {
                 foregroundColor: colors.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('取消追剧'),
+              child: Text(tr('取消追剧')),
             ),
           ),
         ],
@@ -169,7 +170,7 @@ class _FollowPageState extends State<FollowPage> {
   Set<String> _ids(_View view) => {for (final drama in view.shown) drama.id};
 
   Widget _search({FocusNode? focusNode}) => SearchField(
-    hint: '搜索追剧',
+    hint: tr('搜索追剧'),
     controller: _query,
     focusNode: focusNode,
     onSubmitted: (_) {},
@@ -202,7 +203,7 @@ class _FollowPageState extends State<FollowPage> {
   );
 
   Widget _editButtonFor(_View view, {bool icon = true}) => _textButton(
-    '编辑',
+    tr('编辑'),
     view.shown.isEmpty ? null : _startEditing,
     icon: icon ? Icons.check_box_outlined : null,
     focusNode: _editButton,
@@ -212,7 +213,7 @@ class _FollowPageState extends State<FollowPage> {
     final all = _ids(view);
     final everything = view.selection!.length == all.length;
     return _textButton(
-      everything ? '取消全选' : '全选',
+      everything ? tr('取消全选') : tr('全选'),
       () => setState(() => _selection = everything ? {} : all),
     );
   }
@@ -229,7 +230,7 @@ class _FollowPageState extends State<FollowPage> {
         ),
         onPressed: selection.isEmpty ? null : () => _unfollow(selection),
         icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
-        label: const Text('取消追剧'),
+        label: Text(tr('取消追剧')),
       ),
     );
   }
@@ -237,7 +238,7 @@ class _FollowPageState extends State<FollowPage> {
   List<Widget> _editActions(_View view) => [
     _selectAll(view),
     _unfollowButton(view),
-    _textButton('完成', _finishEditing),
+    _textButton(tr('完成'), _finishEditing),
   ];
 
   Widget _title(String text, double size) => Semantics(
@@ -264,7 +265,7 @@ class _FollowPageState extends State<FollowPage> {
   Widget? _sources(_View view, {required double inset, bool scroll = false}) {
     if (view.sources.length < 2) return null;
     final chips = [
-      _sourceChip('', '全部', view),
+      _sourceChip('', tr('全部'), view),
       for (final site in view.sources) _sourceChip(site.id, site.name, view),
     ];
     if (scroll) {
@@ -294,15 +295,15 @@ class _FollowPageState extends State<FollowPage> {
               child: selection == null
                   ? PageHeader(
                       key: const ValueKey(false),
-                      title: '追剧',
+                      title: tr('追剧'),
                       actions: [_editButtonFor(view, icon: false)],
                     )
                   : PageHeader(
                       key: const ValueKey(true),
-                      title: '已选择 ${selection.length} 部',
+                      title: tr('已选择 {0} 部', [selection.length]),
                       actions: [
                         _selectAll(view),
-                        _textButton('完成', _finishEditing),
+                        _textButton(tr('完成'), _finishEditing),
                       ],
                     ),
             ),
@@ -344,7 +345,7 @@ class _FollowPageState extends State<FollowPage> {
                           child: Row(
                             spacing: 8,
                             children: [
-                              Expanded(child: _title('追剧', 28)),
+                              Expanded(child: _title(tr('追剧'), 28)),
                               SizedBox(
                                 width: (constraints.maxWidth - 400).clamp(
                                   160.0,
@@ -361,13 +362,13 @@ class _FollowPageState extends State<FollowPage> {
                           spacing: 8,
                           children: [
                             IconButton(
-                              tooltip: '退出编辑',
+                              tooltip: tr('退出编辑'),
                               onPressed: _finishEditing,
                               icon: const Icon(Icons.close_rounded),
                             ),
                             Expanded(
                               child: _title(
-                                '已选择 ${view.selection!.length} 部',
+                                tr('已选择 {0} 部', [view.selection!.length]),
                                 28,
                               ),
                             ),
@@ -437,7 +438,7 @@ class _FollowPageState extends State<FollowPage> {
                           : [
                               Expanded(
                                 child: _title(
-                                  '已选择 ${view.selection!.length} 部',
+                                  tr('已选择 {0} 部', [view.selection!.length]),
                                   24,
                                 ),
                               ),
@@ -489,8 +490,8 @@ class _FollowPageState extends State<FollowPage> {
           if (!updated.contains(drama)) drama,
       ];
       final sections = <(String?, List<Drama>)>[
-        if (updated.isNotEmpty) ('有更新', updated),
-        if (rest.isNotEmpty) (updated.isEmpty ? null : '其他追剧', rest),
+        if (updated.isNotEmpty) (tr('有更新'), updated),
+        if (rest.isNotEmpty) (updated.isEmpty ? null : tr('其他追剧'), rest),
       ];
       final first = view.shown.isEmpty
           ? null
@@ -508,11 +509,11 @@ class _FollowPageState extends State<FollowPage> {
                 scale: true,
                 child: StatusView(
                   key: ValueKey(view.follows.isEmpty),
-                  title: view.follows.isEmpty ? '还没有追剧' : '没有匹配的追剧',
+                  title: view.follows.isEmpty ? tr('还没有追剧') : tr('没有匹配的追剧'),
                   message: view.follows.isEmpty
                       ? missingSourceHint(
                           widget.store.missingSourceRecords().follows,
-                          '部追剧',
+                          tr('部追剧'),
                         )
                       : null,
                   icon: view.follows.isEmpty
@@ -616,14 +617,14 @@ class _FollowPageState extends State<FollowPage> {
     final total = drama.episodes;
     final String caption;
     if (watch == null) {
-      caption = total > 0 ? '未观看 · 共 $total 集' : '未观看';
+      caption = total > 0 ? tr('未观看 · 共 {0} 集', [total]) : tr('未观看');
     } else if (total > 0 && watch.episode >= total && watch.finished) {
-      caption = '已看完';
+      caption = tr('已看完');
     } else {
-      final long = '看到第 ${watch.episode} 集 / 共 $total 集';
+      final long = tr('看到第 {0} 集 / 共 {1} 集', [watch.episode, total]);
       caption = total > 0 && _fits(context, long, width)
           ? long
-          : '看到第 ${watch.episode} 集';
+          : tr('看到第 {0} 集', [watch.episode]);
     }
     return ProgressPoster(
       drama: drama,

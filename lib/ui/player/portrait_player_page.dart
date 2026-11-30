@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../app_language.dart';
 import '../../desktop_player_bindings.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -32,7 +33,7 @@ import 'swipe_controls.dart';
 const _maskHeight = 68.0;
 
 String _status(Drama drama) =>
-    drama.releaseLabel == '状态未知' ? '' : '${drama.releaseLabel} · ';
+    drama.releaseLabel == tr('状态未知') ? '' : '${drama.releaseLabel} · ';
 
 class PortraitPlayerPage extends StatefulWidget {
   const PortraitPlayerPage({
@@ -180,14 +181,14 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     if (_holding) _pressEnd();
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(true);
-    _say('已锁定，点屏幕显示锁图标');
+    _say(tr('已锁定，点屏幕显示锁图标'));
   }
 
   void _unlock() {
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(false);
     _wake();
-    _say('已解锁');
+    _say(tr('已解锁'));
   }
 
   void _syncSystemBars() {
@@ -256,11 +257,11 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     } else if (notification is ScrollUpdateNotification && _scrolling) {
       if (!_edgeHinted && metrics.pixels < metrics.minScrollExtent - 40) {
         _edgeHinted = true;
-        _say('已经是第一集');
+        _say(tr('已经是第一集'));
       } else if (!_edgeHinted &&
           metrics.pixels > metrics.maxScrollExtent + 40) {
         _edgeHinted = true;
-        _say('已经是最后一集');
+        _say(tr('已经是最后一集'));
       }
     } else if (notification is ScrollEndNotification) {
       final page = (metrics.pixels / metrics.viewportDimension).round();
@@ -359,7 +360,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       });
     });
     unawaited(HapticFeedback.selectionClick());
-    _say(target == VideoFit.crop ? '画面比例：裁切，双指捏合恢复' : '画面比例：自动');
+    _say(target == VideoFit.crop ? tr('画面比例：裁切，双指捏合恢复') : tr('画面比例：自动'));
   }
 
   void _pressStart(LongPressStartDetails details, double width) {
@@ -458,7 +459,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   Future<void> _playSeason(DramaSeason season) async {
     if (_session.switchingSeason) return;
     if (!await _session.playSeason(season) && mounted) {
-      _say('${season.label}切换失败，请稍后重试');
+      _say(tr('{0}切换失败，请稍后重试', [season.label]));
     }
   }
 
@@ -466,7 +467,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('播放偏好未能保存，请重试')));
+    ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
   }
 
   @override
@@ -483,7 +484,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           child: PopScope(
             canPop: !_session.locked,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) _say('已锁定，点屏幕显示锁图标');
+              if (!didPop) _say(tr('已锁定，点屏幕显示锁图标'));
             },
             child: Scaffold(
               backgroundColor: Colors.black,
@@ -520,7 +521,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                       right: _bars.right + 12,
                     ),
                     onUnlock: _unlock,
-                    onBlocked: () => _say('已锁定，点击锁图标解锁'),
+                    onBlocked: () => _say(tr('已锁定，点击锁图标解锁')),
                   ),
                   IgnorePointer(
                     child: AnimatedOpacity(
@@ -578,7 +579,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                       spacing: 16,
                       children: [
                         Text(
-                          '第 ${session.detail.episodes[index].number} 集',
+                          tr('第 {0} 集', [
+                            session.detail.episodes[index].number,
+                          ]),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 22,
@@ -767,7 +770,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                 },
                 icon: const Icon(Icons.fullscreen_rounded),
                 color: Colors.white,
-                tooltip: '全屏',
+                tooltip: tr('全屏'),
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white.withValues(alpha: .14),
                   shape: RoundedRectangleBorder(
@@ -812,7 +815,15 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                         color: Colors.white,
                       ),
                       Text(
-                        '${_lockArmed ? '' : '下滑'}松手${locked ? '取消' : '锁定'} ${session.store.playbackPreferences.boostLabel}',
+                        tr(
+                          switch ((_lockArmed, locked)) {
+                            (true, true) => '松手取消 {0}',
+                            (true, false) => '松手锁定 {0}',
+                            (false, true) => '下滑松手取消 {0}',
+                            (false, false) => '下滑松手锁定 {0}',
+                          },
+                          [session.store.playbackPreferences.boostLabel],
+                        ),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 15,
@@ -875,7 +886,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                     ),
                     TextButton(
                       onPressed: session.saveProgress,
-                      child: const Text('重试保存'),
+                      child: Text(tr('重试保存')),
                     ),
                   ],
                 ),
@@ -896,7 +907,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           onPressed: () => unawaited(Navigator.maybePop(context)),
           icon: const Icon(Icons.arrow_back_rounded),
           color: Colors.white,
-          tooltip: '返回',
+          tooltip: tr('返回'),
           style: IconButton.styleFrom(fixedSize: const Size.square(48)),
         ),
         if (PlayerHomeButton.available(context)) const PlayerHomeButton(),
@@ -1060,8 +1071,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                 size: 18,
                 color: Colors.white,
               ),
-              const Text(
-                '选集',
+              Text(
+                tr('选集'),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 14,
@@ -1070,7 +1081,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
               ),
               Expanded(
                 child: Text(
-                  '· $status共 $count 集',
+                  tr('· {0}共 {1} 集', [status, count]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1104,7 +1115,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       children: [
         const Icon(Icons.fast_forward_rounded, size: 16, color: Colors.white),
         Text(
-          '${_session.store.playbackPreferences.boostLabel}播放中',
+          tr('{0}播放中', [_session.store.playbackPreferences.boostLabel]),
           style: const TextStyle(
             color: Colors.white,
             fontSize: 14,
@@ -1197,13 +1208,13 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                 ? [
                     Expanded(
                       child: Text(
-                        '已选 ${_selected.length} 集',
+                        tr('已选 {0} 集', [_selected.length]),
                         style: sheetTitle,
                       ),
                     ),
                     TextButton(
                       onPressed: () => _select(false),
-                      child: const Text('取消'),
+                      child: Text(tr('取消')),
                     ),
                     TextButton(
                       onPressed: () => setState(() {
@@ -1213,7 +1224,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                                 List.generate(episodes.length, (i) => i),
                               );
                       }),
-                      child: Text(all ? '取消全选' : '全选'),
+                      child: Text(all ? tr('取消全选') : tr('全选')),
                     ),
                     FilledButton(
                       onPressed: _selected.isEmpty
@@ -1223,21 +1234,21 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                               Navigator.pop(context);
                               widget.onDownload(indexes);
                             },
-                      child: const Text('下载'),
+                      child: Text(tr('下载')),
                     ),
                   ]
                 : [
-                    const Expanded(child: Text('选集', style: sheetTitle)),
+                    Expanded(child: Text(tr('选集'), style: sheetTitle)),
                     if (widget.canDownload)
                       IconButton(
                         onPressed: () => _select(true),
                         icon: const Icon(Icons.download_rounded),
-                        tooltip: '下载选集',
+                        tooltip: tr('下载选集'),
                       ),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close_rounded),
-                      tooltip: '关闭',
+                      tooltip: tr('关闭'),
                     ),
                   ],
           ),
@@ -1294,7 +1305,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                 children: [
                   Icon(Icons.layers_rounded, size: 18, color: colors.primary),
                   Text(
-                    current?.label ?? '系列多季',
+                    current?.label ?? tr('系列多季'),
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -1302,7 +1313,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                   ),
                   Expanded(
                     child: Text(
-                      '共 ${seasons.length} 季',
+                      tr('共 {0} 季', [seasons.length]),
                       style: TextStyle(
                         fontSize: 13,
                         color: colors.onSurfaceVariant,
@@ -1339,11 +1350,11 @@ class SeasonSheet extends StatelessWidget {
       children: [
         SheetHeader(
           children: [
-            const Expanded(child: Text('选择季', style: sheetTitle)),
+            Expanded(child: Text(tr('选择季'), style: sheetTitle)),
             IconButton(
               onPressed: () => Navigator.pop(context),
               icon: const Icon(Icons.close_rounded),
-              tooltip: '关闭',
+              tooltip: tr('关闭'),
             ),
           ],
         ),

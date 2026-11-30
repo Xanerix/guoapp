@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../app_language.dart';
 import '../../picture_in_picture.dart';
 import '../../desktop_player_bindings.dart';
 import '../../playback_session.dart';
@@ -165,10 +166,10 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           ),
           if (session.loading || session.ready && session.stalled) _spinner,
           if (session.error != null)
-            const IgnorePointer(
+            IgnorePointer(
               child: Center(
                 child: Text(
-                  '暂时无法播放',
+                  tr('暂时无法播放'),
                   style: TextStyle(color: Colors.white, fontSize: 14),
                 ),
               ),
@@ -198,8 +199,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           right: 4,
           child: Row(
             children: [
-              _icon(Icons.open_in_full_rounded, '还原', widget.onRestore),
-              _icon(Icons.close_rounded, '关闭', widget.onClose),
+              _icon(Icons.open_in_full_rounded, tr('还原'), widget.onRestore),
+              _icon(Icons.close_rounded, tr('关闭'), widget.onClose),
             ],
           ),
         ),
@@ -209,21 +210,21 @@ class _MiniWindowViewState extends State<MiniWindowView> {
             children: [
               _icon(
                 Icons.skip_previous_rounded,
-                '上一集',
+                tr('上一集'),
                 session.hasPrevious
                     ? () => unawaited(session.previous())
                     : null,
               ),
               _icon(
                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                playing ? '暂停' : '播放',
+                playing ? tr('暂停') : tr('播放'),
                 session.ready ? session.togglePlayback : null,
                 size: 48,
                 iconSize: 32,
               ),
               _icon(
                 Icons.skip_next_rounded,
-                '下一集',
+                tr('下一集'),
                 session.hasNext ? () => unawaited(session.next()) : null,
               ),
             ],

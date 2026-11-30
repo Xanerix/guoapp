@@ -1,3 +1,4 @@
+import 'app_language.dart';
 import 'catalog_sort.dart';
 import 'models.dart';
 
@@ -6,8 +7,9 @@ enum WatchPeriod {
   yesterday('昨天'),
   earlier('更早');
 
-  const WatchPeriod(this.label);
-  final String label;
+  const WatchPeriod(this._label);
+  final String _label;
+  String get label => tr(_label);
 
   static WatchPeriod of(DateTime watched, DateTime now) {
     final local = watched.toLocal();

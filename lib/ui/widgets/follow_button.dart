@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../theme/motion.dart';
@@ -34,10 +35,12 @@ Future<void> quickFollow(
       SnackBar(
         persist: false,
         content: Text(
-          followed ? '已取消追剧「${drama.title}」' : '已追剧「${drama.title}」',
+          followed
+              ? tr('已取消追剧「{0}」', [drama.title])
+              : tr('已追剧「{0}」', [drama.title]),
         ),
         action: SnackBarAction(
-          label: '撤销',
+          label: tr('撤销'),
           onPressed: () => store
               .toggleFavorite(drama)
               .catchError(
@@ -102,16 +105,19 @@ class FollowPill extends StatelessWidget {
           label: Stack(
             alignment: Alignment.center,
             children: [
-              const Visibility(
+              Visibility(
                 visible: false,
                 maintainSize: true,
                 maintainAnimation: true,
                 maintainState: true,
-                child: Text('已追剧'),
+                child: Text(tr('已追剧')),
               ),
               FadeSwitcher(
                 duration: Motion.short,
-                child: Text(followed ? '已追剧' : '追剧', key: ValueKey(followed)),
+                child: Text(
+                  followed ? tr('已追剧') : tr('追剧'),
+                  key: ValueKey(followed),
+                ),
               ),
             ],
           ),
@@ -144,7 +150,7 @@ class FollowIcon extends StatelessWidget {
     builder: (context, _) {
       final followed = store.isFavorite(drama.id);
       return Semantics(
-        label: followed ? '已追剧，轻点取消' : '追剧',
+        label: followed ? tr('已追剧，轻点取消') : tr('追剧'),
         button: true,
         excludeSemantics: true,
         child: IconButton(

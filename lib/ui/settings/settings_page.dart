@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
@@ -147,28 +148,29 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsGroup.appearance => [
         themeModes[store.themeMode],
         scope.systemColorAvailable && store.followSystemColor
-            ? '系统取色'
+            ? tr('系统取色')
             : store.themeColor.label,
         displayModes[platformDisplayMode(store.displayMode)],
       ].join(' · '),
-      SettingsGroup.playback => '倍速、清晰度、解码与手势',
-      SettingsGroup.danmaku => '字号、颜色、显示区域与屏蔽词',
+      SettingsGroup.playback => tr('倍速、清晰度、解码与手势'),
+      SettingsGroup.danmaku => tr('字号、颜色、显示区域与屏蔽词'),
       SettingsGroup.bindings =>
         Platform.isWindows || Platform.isMacOS
-            ? '老板键、播放器键位与鼠标控制'
-            : '播放器键位与鼠标控制',
-      SettingsGroup.slacking => Platform.isWindows ? '老板键开关、小窗贴边隐藏' : '老板键开关',
+            ? tr('老板键、播放器键位与鼠标控制')
+            : tr('播放器键位与鼠标控制'),
+      SettingsGroup.slacking =>
+        Platform.isWindows ? tr('老板键开关、小窗贴边隐藏') : tr('老板键开关'),
       SettingsGroup.download =>
-        Platform.isAndroid ? '默认画质、同时下载数量、自动导出' : '默认画质、VIP 集、同时下载数量',
-      SettingsGroup.storage => '下载目录、清理缓存、删除全部数据',
+        Platform.isAndroid ? tr('默认画质、同时下载数量、自动导出') : tr('默认画质、VIP 集、同时下载数量'),
+      SettingsGroup.storage => tr('下载目录、清理缓存、删除全部数据'),
       SettingsGroup.backup =>
         scope.webDavSync?.configured == true
             ? 'WebDAV 已配置 · 导出与恢复备份'
             : 'WebDAV 云同步、导出与恢复备份',
-      SettingsGroup.proxy => '连接方式、代理地址',
-      SettingsGroup.users => '当前：${store.profile.name}',
+      SettingsGroup.proxy => tr('连接方式、代理地址'),
+      SettingsGroup.users => tr('当前：{0}', [store.profile.name]),
       SettingsGroup.about =>
-        scope.version.isEmpty ? '版本未知' : '版本 ${scope.version}',
+        scope.version.isEmpty ? tr('版本未知') : tr('版本 {0}', [scope.version]),
       SettingsGroup.diagnostics => '播放调试日记',
     };
   }
@@ -257,7 +259,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final scope = AppScope.of(context);
     final television = scope.television;
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: AppBar(title: Text(tr('设置'))),
       body: ListenableBuilder(
         listenable: Listenable.merge([widget.store, ?scope.webDavSync]),
         builder: (context, _) => ListView(
@@ -356,13 +358,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!television)
                   BarButton(
                     icon: Icons.arrow_back_rounded,
-                    tooltip: '返回',
+                    tooltip: tr('返回'),
                     onPressed: () => Navigator.pop(context),
                   ),
                 Padding(
                   padding: EdgeInsets.only(left: television ? 8 : 0),
                   child: Text(
-                    '设置',
+                    tr('设置'),
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -540,7 +542,7 @@ class _DetailHeader extends StatelessWidget {
           if (onBack != null)
             BarButton(
               icon: Icons.arrow_back_rounded,
-              tooltip: '返回',
+              tooltip: tr('返回'),
               onPressed: onBack,
             ),
           Expanded(

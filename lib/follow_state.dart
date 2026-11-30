@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'app_language.dart';
 import 'models.dart';
 
 class FollowState {
@@ -29,11 +30,14 @@ class FollowState {
 
   String? get updateBadge {
     final parts = [
-      if (newEpisodes > 0) '$newEpisodes 集更新',
+      if (newEpisodes > 0) tr('{0} 集更新', [newEpisodes]),
       if (unreadSeasons.isNotEmpty)
         unreadSeasons.length == 1
-            ? '第${unreadSeasons.first.season}${unreadSeasons.first.unit}已上线'
-            : '更新${unreadSeasons.length}季',
+            ? tr('第{0}{1}已上线', [
+                unreadSeasons.first.season,
+                unreadSeasons.first.unit,
+              ])
+            : tr('更新{0}季', [unreadSeasons.length]),
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }
@@ -164,16 +168,16 @@ class FollowState {
     final seasons = <String, SeriesSeasonNotice>{};
     if (rawSeasons != null) {
       if (rawSeasons is! Map || rawSeasons.length > 200) {
-        throw const FormatException('系列剧提醒无效');
+        throw FormatException(tr('系列剧提醒无效'));
       }
       for (final entry in rawSeasons.entries) {
-        if (entry.key is! String) throw const FormatException('系列剧提醒无效');
-        if (entry.value is! Map) throw const FormatException('系列剧提醒无效');
+        if (entry.key is! String) throw FormatException(tr('系列剧提醒无效'));
+        if (entry.value is! Map) throw FormatException(tr('系列剧提醒无效'));
         final notice = SeriesSeasonNotice.fromJson(
           Map<String, dynamic>.from(entry.value as Map),
         );
         if (entry.key != notice.id || seasons.containsKey(notice.id)) {
-          throw const FormatException('系列剧提醒无效');
+          throw FormatException(tr('系列剧提醒无效'));
         }
         seasons[notice.id] = notice;
       }
@@ -183,7 +187,7 @@ class FollowState {
         known > 1000000 ||
         read != null && (read is! int || read < 0 || read > known) ||
         seeded != null && seeded is! bool) {
-      throw const FormatException('追剧状态无效');
+      throw FormatException(tr('追剧状态无效'));
     }
     return FollowState(
       knownEpisodes: known,
@@ -245,7 +249,7 @@ class SeriesSeasonNotice {
         unit is! String ||
         !{'季', '部'}.contains(unit) ||
         read is! bool) {
-      throw const FormatException('系列剧提醒无效');
+      throw FormatException(tr('系列剧提醒无效'));
     }
     return SeriesSeasonNotice(
       id: id,
@@ -299,13 +303,13 @@ class FollowCheck {
         json[0] is! int ||
         json[1] is! int ||
         (json[1] as int) < 0) {
-      throw const FormatException('追剧检查记录无效');
+      throw FormatException(tr('追剧检查记录无效'));
     }
     DateTime? seasonsCheckedAt;
     var seasonFailures = 0;
     if (json.length == 4) {
       if (json[2] is! int || json[3] is! int || (json[3] as int) < 0) {
-        throw const FormatException('追剧检查记录无效');
+        throw FormatException(tr('追剧检查记录无效'));
       }
       final timestamp = json[2] as int;
       if (timestamp > 0) {

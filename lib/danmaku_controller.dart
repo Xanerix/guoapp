@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_language.dart';
 import 'catalog_sort.dart';
 import 'core_bridge.dart';
 import 'danmaku_models.dart';
@@ -42,9 +43,7 @@ class DanmakuController extends ChangeNotifier {
   bool _anchorMoving = false;
 
   bool get supported =>
-      _plan != null &&
-      _plan!.session.isNotEmpty &&
-      _plan!.danmakuId.isNotEmpty;
+      _plan != null && _plan!.session.isNotEmpty && _plan!.danmakuId.isNotEmpty;
   bool get visible =>
       !_closed &&
       supported &&
@@ -59,23 +58,22 @@ class DanmakuController extends ChangeNotifier {
   bool get canRetry => visible && _failures.isNotEmpty;
   List<String> get blockedWords => _words;
   DanmakuMerge get mergeWindow => _merge;
-  int get itemCount =>
-      items.fold<int>(0, (total, item) => total + item.count);
+  int get itemCount => items.fold<int>(0, (total, item) => total + item.count);
   int get blockedCount => _blocked;
   String get status {
-    if (!_enabled) return '弹幕已关闭';
-    if (_plan != null && !supported) return '本集暂不支持弹幕';
-    if (canRetry) return '弹幕暂不可用，可重试';
-    if (loading && _pages.isEmpty) return '正在加载弹幕';
+    if (!_enabled) return tr('弹幕已关闭');
+    if (_plan != null && !supported) return tr('本集暂不支持弹幕');
+    if (canRetry) return tr('弹幕暂不可用，可重试');
+    if (loading && _pages.isEmpty) return tr('正在加载弹幕');
     if (_pages.isNotEmpty) {
       if (items.isNotEmpty) {
         return _plan?.danmakuLocal == true
-            ? '已载入 $itemCount 条离线弹幕'
-            : '已载入 $itemCount 条弹幕';
+            ? tr('已载入 {0} 条离线弹幕', [itemCount])
+            : tr('已载入 {0} 条弹幕', [itemCount]);
       }
-      return _blocked > 0 ? '这段弹幕都被屏蔽了' : '这段暂无弹幕';
+      return _blocked > 0 ? tr('这段弹幕都被屏蔽了') : tr('这段暂无弹幕');
     }
-    return '等待播放';
+    return tr('等待播放');
   }
 
   void setPlan(PlaybackPlan? plan) {
@@ -277,7 +275,7 @@ class DanmakuController extends ChangeNotifier {
           page.items.any(
             (item) => item.timeMs < start || item.timeMs >= page.nextMs,
           )) {
-        throw const FormatException('弹幕时间范围无效');
+        throw FormatException(tr('弹幕时间范围无效'));
       }
       _pages[start] = page;
       _failures.remove(start);

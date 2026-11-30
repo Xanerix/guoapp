@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../download_collections.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -105,7 +106,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       onPressed: _submitting ? null : _toggleAll,
       child: FadeSwitcher(
         duration: Motion.short,
-        child: Text(_all ? '取消全选' : '全选', key: ValueKey(_all)),
+        child: Text(_all ? tr('取消全选') : tr('全选'), key: ValueKey(_all)),
       ),
     ),
   );
@@ -130,7 +131,9 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       label: AnimatedSize(
         duration: Motion.of(context, Motion.short),
         curve: Motion.standard,
-        child: Text(_selected.isEmpty ? '下载' : '下载 ${_selected.length} 集'),
+        child: Text(
+          _selected.isEmpty ? tr('下载') : tr('下载 {0} 集', [_selected.length]),
+        ),
       ),
     ),
   );
@@ -153,11 +156,11 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          mark(Icons.check_rounded, '已下载'),
-          mark(Icons.arrow_downward_rounded, '下载中'),
+          mark(Icons.check_rounded, tr('已下载')),
+          mark(Icons.arrow_downward_rounded, tr('下载中')),
           if (_episodes.any((episode) => episode.vip))
             Text(
-              'VIP 集可能只包含试看内容',
+              tr('VIP 集可能只包含试看内容'),
               style: style.copyWith(color: colors.tertiary),
             ),
         ],
@@ -190,7 +193,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
     if (form == FormFactor.phone) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('下载选集'),
+          title: Text(tr('下载选集')),
           actions: [_selectAllButton(), const SizedBox(width: 8)],
         ),
         body: SafeArea(
@@ -223,8 +226,8 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
                     Expanded(
                       child: Semantics(
                         header: true,
-                        child: const Text(
-                          '下载选集',
+                        child: Text(
+                          tr('下载选集'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

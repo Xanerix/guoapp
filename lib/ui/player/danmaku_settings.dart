@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../catalog_sort.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
@@ -7,7 +8,13 @@ import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/slider_tile.dart';
 
-const _colorLabels = ['白色', '黄色', '青色', '粉色', '绿色'];
+List<String> get _colorLabels => [
+  tr('白色'),
+  tr('黄色'),
+  tr('青色'),
+  tr('粉色'),
+  tr('绿色'),
+];
 
 class DanmakuSettings extends StatelessWidget {
   const DanmakuSettings({
@@ -48,8 +55,8 @@ class DanmakuSettings extends StatelessWidget {
   double get _shadow => _preferences.danmakuShadow;
 
   Widget _scaleTile() => SliderTile(
-    title: '字号',
-    subtitle: '相对默认字号的比例',
+    title: tr('字号'),
+    subtitle: tr('相对默认字号的比例'),
     value: _scale,
     min: danmakuScaleMin,
     max: danmakuScaleMax,
@@ -61,8 +68,8 @@ class DanmakuSettings extends StatelessWidget {
   );
 
   Widget _opacityTile() => SliderTile(
-    title: '透明度',
-    subtitle: '调低后弹幕更透，不挡画面',
+    title: tr('透明度'),
+    subtitle: tr('调低后弹幕更透，不挡画面'),
     value: _opacity,
     min: .1,
     max: 1,
@@ -74,34 +81,34 @@ class DanmakuSettings extends StatelessWidget {
   );
 
   Widget _strokeTile() => SliderTile(
-    title: '描边',
-    subtitle: _stroke == 0 ? '关闭' : '描边越粗字越突出',
+    title: tr('描边'),
+    subtitle: _stroke == 0 ? tr('关闭') : tr('描边越粗字越突出'),
     value: _stroke,
     min: danmakuStrokeMin,
     max: danmakuStrokeMax,
     divisions: 12,
-    label: (value) => value == 0 ? '关闭' : value.toStringAsFixed(1),
+    label: (value) => value == 0 ? tr('关闭') : value.toStringAsFixed(1),
     onChanged: (value) => _apply(
       () => session?.setDanmakuStroke(value) ?? _asyncSave(stroke: value),
     ),
   );
 
   Widget _shadowTile() => SliderTile(
-    title: '阴影',
-    subtitle: _shadow == 0 ? '关闭' : '阴影越浓字越清晰',
+    title: tr('阴影'),
+    subtitle: _shadow == 0 ? tr('关闭') : tr('阴影越浓字越清晰'),
     value: _shadow,
     min: danmakuShadowMin,
     max: danmakuShadowMax,
     divisions: 12,
-    label: (value) => value == 0 ? '关闭' : value.toStringAsFixed(1),
+    label: (value) => value == 0 ? tr('关闭') : value.toStringAsFixed(1),
     onChanged: (value) => _apply(
       () => session?.setDanmakuShadow(value) ?? _asyncSave(shadow: value),
     ),
   );
 
   Widget _speedTile() => SliderTile(
-    title: '滚动速度',
-    subtitle: '弹幕划过屏幕的快慢',
+    title: tr('滚动速度'),
+    subtitle: tr('弹幕划过屏幕的快慢'),
     value: _preferences.danmakuSpeed,
     min: danmakuSpeedMin,
     max: danmakuSpeedMax,
@@ -159,7 +166,7 @@ class DanmakuSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _section(context, '外观'),
+        _section(context, tr('外观')),
         _scaleTile(),
         Padding(
           padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
@@ -186,8 +193,8 @@ class DanmakuSettings extends StatelessWidget {
         _opacityTile(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('加粗'),
-          subtitle: const Text('加粗的字在亮背景上更清楚'),
+          title: Text(tr('加粗')),
+          subtitle: Text(tr('加粗的字在亮背景上更清楚')),
           value: preferences.danmakuBold,
           onChanged: (value) => _apply(
             () => session?.setDanmakuBold(value) ?? _asyncSave(bold: value),
@@ -195,13 +202,13 @@ class DanmakuSettings extends StatelessWidget {
         ),
         _strokeTile(),
         _shadowTile(),
-        _section(context, '滚动'),
+        _section(context, tr('滚动')),
         _speedTile(),
-        _section(context, '合并重复'),
+        _section(context, tr('合并重复')),
         Text(
           preferences.danmakuMerge == DanmakuMerge.off
-              ? '关闭时每条弹幕单独滚动。'
-              : '时间相近、文字完全相同的弹幕并成一条，后面标上出现的次数。',
+              ? tr('关闭时每条弹幕单独滚动。')
+              : tr('时间相近、文字完全相同的弹幕并成一条，后面标上出现的次数。'),
           style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
         ),
         Padding(
@@ -225,7 +232,7 @@ class DanmakuSettings extends StatelessWidget {
             ],
           ),
         ),
-        _section(context, '显示区域'),
+        _section(context, tr('显示区域')),
         Padding(
           padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
           child: Wrap(
@@ -247,11 +254,14 @@ class DanmakuSettings extends StatelessWidget {
             ],
           ),
         ),
-        _section(context, '屏蔽词'),
+        _section(context, tr('屏蔽词')),
         Text(
           preferences.danmakuWords.isEmpty
-              ? '没有屏蔽词，含屏蔽词的弹幕会直接不显示。'
-              : '已屏蔽 ${preferences.danmakuWords.length} 个词：${preferences.danmakuWords.join('、')}',
+              ? tr('没有屏蔽词，含屏蔽词的弹幕会直接不显示。')
+              : tr('已屏蔽 {0} 个词：{1}', [
+                  preferences.danmakuWords.length,
+                  preferences.danmakuWords.join(tr('、')),
+                ]),
           style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
         ),
         const SizedBox(height: 8),
@@ -262,7 +272,7 @@ class DanmakuSettings extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () => _editWords(context),
               icon: const Icon(Icons.filter_alt_outlined, size: 18),
-              label: const Text('管理屏蔽词'),
+              label: Text(tr('管理屏蔽词')),
             ),
           ),
         ),
@@ -304,20 +314,20 @@ class _WordsDialogState extends State<_WordsDialog> {
     final word = _controller.text.trim();
     if (word.isEmpty) return;
     if (word.length > danmakuWordLength) {
-      setState(() => _error = '单个屏蔽词最多 $danmakuWordLength 个字');
+      setState(() => _error = tr('单个屏蔽词最多 {0} 个字', [danmakuWordLength]));
       return;
     }
     final key = normalizedSearchText(word);
     if (key.isEmpty) {
-      setState(() => _error = '只有标点或空格的词无法匹配弹幕');
+      setState(() => _error = tr('只有标点或空格的词无法匹配弹幕'));
       return;
     }
     if (_words.any((entry) => normalizedSearchText(entry) == key)) {
-      setState(() => _error = '这个词已经在列表里了');
+      setState(() => _error = tr('这个词已经在列表里了'));
       return;
     }
     if (_words.length >= danmakuWordLimit) {
-      setState(() => _error = '最多只能添加 $danmakuWordLimit 个屏蔽词');
+      setState(() => _error = tr('最多只能添加 {0} 个屏蔽词', [danmakuWordLimit]));
       return;
     }
     setState(() {
@@ -331,7 +341,7 @@ class _WordsDialogState extends State<_WordsDialog> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: const Text('弹幕屏蔽词'),
+      title: Text(tr('弹幕屏蔽词')),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -345,14 +355,14 @@ class _WordsDialogState extends State<_WordsDialog> {
                   child: FormTextField(
                     controller: _controller,
                     maxLength: danmakuWordLength,
-                    decoration: const InputDecoration(
-                      hintText: '输入要屏蔽的词',
+                    decoration: InputDecoration(
+                      hintText: tr('输入要屏蔽的词'),
                       counterText: '',
                     ),
                     onSubmitted: (_) => _add(),
                   ),
                 ),
-                FilledButton(onPressed: _add, child: const Text('添加')),
+                FilledButton(onPressed: _add, child: Text(tr('添加'))),
               ],
             ),
             const SizedBox(height: 8),
@@ -368,7 +378,7 @@ class _WordsDialogState extends State<_WordsDialog> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(
-                  '还没有屏蔽词',
+                  tr('还没有屏蔽词'),
                   style: TextStyle(color: colors.onSurfaceVariant),
                 ),
               )
@@ -402,14 +412,14 @@ class _WordsDialogState extends State<_WordsDialog> {
           radius: 20,
           child: TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ),
         FocusRing(
           radius: 20,
           child: FilledButton(
             onPressed: () => Navigator.pop(context, _words),
-            child: const Text('保存'),
+            child: Text(tr('保存')),
           ),
         ),
       ],

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'app_language.dart';
+
 abstract class SeamlessQueuePlayer {
   Stream<({String tag, bool auto})> get onQueueTransition;
   Future<void> setNextItem(
@@ -78,7 +80,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
       final id = result?['id'] as int?;
       final texture = (result?['textureId'] as num?)?.toInt();
       if (id == null || texture == null) {
-        throw StateError('无法初始化 ExoPlayer');
+        throw StateError(tr('无法初始化 ExoPlayer'));
       }
       _id = id;
       _instances[id] = this;
@@ -89,7 +91,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
     } catch (error, stack) {
       if (!completer.isCompleted) completer.completeError(error, stack);
       if (!_disposed) {
-        errorController.add('ExoPlayer 初始化失败: $error');
+        errorController.add(tr('ExoPlayer 初始化失败: {0}', [error]));
       }
     }
   }
@@ -234,7 +236,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
           _transitionController.add((tag: tag, auto: auto));
         }
       case 'error':
-        final message = event['message'] as String? ?? '播放出错';
+        final message = event['message'] as String? ?? tr('播放出错');
         errorController.add(message);
     }
   }

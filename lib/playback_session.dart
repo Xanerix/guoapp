@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'android_exo_player.dart';
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'danmaku_controller.dart';
 import 'danmaku_style.dart';
@@ -254,7 +255,7 @@ class PlaybackSession extends ChangeNotifier {
         final value = await platform.getProperty(name);
         values[name] = value.isEmpty ? 'unavailable' : value;
       } catch (error) {
-        values[name] = '读取失败(${error.runtimeType})';
+        values[name] = tr('读取失败({0})', [error.runtimeType]);
       }
       if (_closed || _plan?.session != session || player.platform != platform) {
         return;
@@ -321,7 +322,7 @@ class PlaybackSession extends ChangeNotifier {
   bool _staleAudio = false;
   bool _audioDetected = false;
   bool _stalled = false;
-  String _loadingMessage = '正在准备播放';
+  String _loadingMessage = tr('正在准备播放');
   String? _error;
   String? _saveWarning;
   String? _savedProgressKey;
@@ -403,10 +404,12 @@ class PlaybackSession extends ChangeNotifier {
   String get qualityLabel {
     final plan = _plan;
     if (plan != null && plan.local) {
-      return plan.quality > 0 ? '本地 ${plan.quality}P' : '本地';
+      return plan.quality > 0 ? tr('本地 {0}P', [plan.quality]) : tr('本地');
     }
     if (_quality > 0) return '${_quality}P';
-    return plan != null && plan.quality > 0 ? '自动（${plan.quality}P）' : '自动';
+    return plan != null && plan.quality > 0
+        ? tr('自动（{0}P）', [plan.quality])
+        : tr('自动');
   }
 
   double get currentPosition =>
@@ -724,7 +727,9 @@ class PlaybackSession extends ChangeNotifier {
       await saveProgress();
       final next = await repository.detail(season.drama);
       if (!_current(ticket) || !_foreground) return false;
-      if (next.episodes.isEmpty) throw AppFailure('${season.label}暂时没有可播放的分集');
+      if (next.episodes.isEmpty) {
+        throw AppFailure(tr('{0}暂时没有可播放的分集', [season.label]));
+      }
       final watch = resume ? store.watched(season.drama.id) : null;
       final index = resumeEpisodeIndex(next.episodes, watch);
       final position =
@@ -849,14 +854,14 @@ class PlaybackSession extends ChangeNotifier {
     _localFailure = current.local;
     _loginRequired = false;
     final symptom = switch (reason) {
-      'position_stalled_20s' => '画面长时间没有进度',
-      'early_completion' => '视频提前结束',
-      'open_exception' => '视频打开失败',
-      _ => '播放器报错',
+      'position_stalled_20s' => tr('画面长时间没有进度'),
+      'early_completion' => tr('视频提前结束'),
+      'open_exception' => tr('视频打开失败'),
+      _ => tr('播放器报错'),
     };
     _error = current.local
-        ? '$symptom，本地视频没能播放。可重试或重新下载，也可以改为在线播放。'
-        : '$symptom，自动恢复未成功。可重试、换一集或选择其他清晰度。';
+        ? tr('{0}，本地视频没能播放。可重试或重新下载，也可以改为在线播放。', [symptom])
+        : tr('{0}，自动恢复未成功。可重试、换一集或选择其他清晰度。', [symptom]);
     _notify();
   }
 
@@ -900,7 +905,7 @@ class PlaybackSession extends ChangeNotifier {
           configured = await platform.getProperty('hwdec');
           if (configured.isEmpty) configured = 'unavailable';
         } catch (error) {
-          configured = '读取失败(${error.runtimeType})';
+          configured = tr('读取失败({0})', [error.runtimeType]);
         }
         final role = identical(target, _player) ? 'active' : 'standby';
         unawaited(
@@ -1008,9 +1013,9 @@ class PlaybackSession extends ChangeNotifier {
     _localFailure = false;
     _loginRequired = false;
     _loadingMessage = switch (recovery) {
-      PlaybackRecoveryAction.alternative => '正在切换备用线路',
-      PlaybackRecoveryAction.refresh => '正在重新获取播放地址',
-      _ => '正在准备播放',
+      PlaybackRecoveryAction.alternative => tr('正在切换备用线路'),
+      PlaybackRecoveryAction.refresh => tr('正在重新获取播放地址'),
+      _ => tr('正在准备播放'),
     };
     _notify();
     PlaybackPlan? prepared;
@@ -1049,7 +1054,7 @@ class PlaybackSession extends ChangeNotifier {
           await _release(plan.session);
           return;
         }
-        if (plan.url.isEmpty) throw AppFailure('站源未返回播放地址，请重试');
+        if (plan.url.isEmpty) throw AppFailure(tr('站源未返回播放地址，请重试'));
         await _configure(player, plan);
         await _limitCache(player, !_engaged);
         await _selectAudio(player, true);
@@ -1094,7 +1099,9 @@ class PlaybackSession extends ChangeNotifier {
             _localFailure = error is AppFailure && error.code == 'local_media';
             _loginRequired =
                 error is AppFailure && error.code == 'source_login';
-            _error = error is AppFailure ? error.message : '无法播放这一集，请重试或换一集。';
+            _error = error is AppFailure
+                ? error.message
+                : tr('无法播放这一集，请重试或换一集。');
             _notify();
           }
         }
@@ -1730,9 +1737,9 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> _savePreferences(PlaybackPreferences preferences) async {
-    if (!_usable) throw StateError('当前用户已变更');
+    if (!_usable) throw StateError(tr('当前用户已变更'));
     await store.setPlaybackPreferences(preferences);
-    if (!_usable) throw StateError('当前用户已变更');
+    if (!_usable) throw StateError(tr('当前用户已变更'));
   }
 
   Future<void> setSpeed(double value) async {
@@ -1922,7 +1929,7 @@ class PlaybackSession extends ChangeNotifier {
       }
     } catch (_) {
       if (_saveWarning == null) {
-        _saveWarning = '观看进度尚未保存，请检查存储空间后重试。';
+        _saveWarning = tr('观看进度尚未保存，请检查存储空间后重试。');
         _notify();
       }
     }

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../core_bridge.dart';
 import '../../cover_loader.dart';
 import '../../models.dart';
@@ -113,7 +114,9 @@ class DramaCover extends StatelessWidget {
               left: 9,
               bottom: 9,
               child: Text(
-                drama.badge.isNotEmpty ? drama.badge : '共 ${drama.episodes} 集',
+                drama.badge.isNotEmpty
+                    ? drama.badge
+                    : tr('共 {0} 集', [drama.episodes]),
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -304,7 +307,7 @@ class _CoverImageState extends State<CoverImage> {
     if (!widget.retryable) return widget.placeholder;
     return Center(
       child: IconButton(
-        tooltip: '重试海报',
+        tooltip: tr('重试海报'),
         onPressed: () => _retry(path),
         icon: Icon(
           Icons.refresh_rounded,
