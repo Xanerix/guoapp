@@ -14,6 +14,7 @@ class LocalProfile {
     this.admin = false,
     this.sources = const [],
     this.download = true,
+    this.browse = true,
     this.salt = '',
     this.pinHash = '',
   });
@@ -22,6 +23,7 @@ class LocalProfile {
   final bool admin;
   final List<String> sources;
   final bool download;
+  final bool browse;
   final String salt;
   final String pinHash;
   bool get protected => salt.isNotEmpty && pinHash.isNotEmpty;
@@ -33,6 +35,7 @@ class LocalProfile {
     'admin': admin,
     'sources': sources,
     'download': download,
+    'browse': browse,
     'salt': salt,
     'pinHash': pinHash,
   };
@@ -47,6 +50,7 @@ class LocalProfile {
     if (!RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id) ||
         value['admin'] is! bool ||
         (value.containsKey('download') && value['download'] is! bool) ||
+        (value.containsKey('browse') && value['browse'] is! bool) ||
         name.isEmpty ||
         name.length > 40 ||
         admin != (id == 'default') ||
@@ -63,6 +67,7 @@ class LocalProfile {
       admin: admin,
       sources: sources,
       download: value['download'] != false,
+      browse: value['browse'] != false,
       salt: salt,
       pinHash: hash,
     );

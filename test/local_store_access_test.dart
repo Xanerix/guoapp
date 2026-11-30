@@ -126,6 +126,90 @@ void main() {
       );
       expect(store.locked, isTrue);
     });
+
+    test('browse permission persists and rejects invalid values', () async {
+      final store = await _withVisitor();
+      await store.saveProfile(
+        name: '孩子',
+        sources: ['hongguo'],
+        download: false,
+        browse: false,
+      );
+      final child = store.profiles.firstWhere((profile) => profile.name == '孩子');
+      expect(child.browse, isFalse);
+      expect(store.canBrowse, isTrue);
+
+      await store.switchProfile(child.id);
+      expect(store.canBrowse, isFalse);
+      expect(store.allowsSource('hongguo'), isTrue);
+
+      await store.switchProfile('default', pin: 'abcdef12');
+      await store.setForceLogin(false);
+      await store.switchProfile(child.id);
+      final restarted = await restartStore(store);
+      expect(restarted.profile.id, child.id);
+      expect(restarted.canBrowse, isFalse);
+
+      expect(
+        () => LocalProfile.fromJson({
+          'id': 'child',
+          'name': '孩子',
+          'admin': false,
+          'sources': ['hongguo'],
+          'browse': 'no',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        LocalProfile.fromJson({
+          'id': 'legacy',
+          'name': '旧配置',
+          'admin': false,
+          'sources': ['hongguo'],
+        }).browse,
+        isTrue,
+      );
+    });
+
+    test('admin can manage follows for other users', () async {
+      final store = await _withVisitor();
+      final visitor = store.profiles.firstWhere((profile) => !profile.admin);
+      expect(store.canManageOtherFollows, isTrue);
+      expect(await store.profilesFollowing(hongguo.id), isEmpty);
+
+      await store.setFavoriteForProfile(
+        visitor.id,
+        hongguo,
+        following: true,
+      );
+      expect(await store.profilesFollowing(hongguo.id), {visitor.id});
+      expect(store.favorites, isEmpty);
+
+      await expectLater(
+        store.setFavoriteForProfile(visitor.id, huangdou, following: true),
+        throwsStateError,
+      );
+
+      await store.switchProfile(visitor.id);
+      expect(store.canManageOtherFollows, isFalse);
+      expect(store.favorites.single.id, hongguo.id);
+      expect(store.following(hongguo.id), isNotNull);
+      await expectLater(
+        store.profilesFollowing(hongguo.id),
+        throwsStateError,
+      );
+
+      await store.switchProfile('default', pin: 'abcdef12');
+      await store.setFavoriteForProfile(
+        visitor.id,
+        hongguo,
+        following: false,
+      );
+      expect(await store.profilesFollowing(hongguo.id), isEmpty);
+
+      await store.switchProfile(visitor.id);
+      expect(store.favorites, isEmpty);
+    });
   });
 
   group('sources', () {

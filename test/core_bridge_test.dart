@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/local_profiles.dart';
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/ranking_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -103,5 +104,45 @@ void main() {
     expect(store.locked, isTrue);
     final repository = NativeRepository()..access = store;
     await expectLater(repository.catalog('hongguo'), _failure('请先解锁当前用户'));
+  });
+
+  test('a user without browse permission cannot explore or search', () async {
+    final store = await openStore({
+      'profiles': jsonEncode([
+        LocalProfile(
+          id: 'default',
+          name: '管理员',
+          admin: true,
+          salt: '0' * 32,
+          pinHash: '1' * 64,
+        ).toJson(),
+        const LocalProfile(
+          id: 'child',
+          name: '孩子',
+          sources: ['hongguo'],
+          download: false,
+          browse: false,
+        ).toJson(),
+      ]),
+      'activeProfile': 'child',
+    });
+    final repository = NativeRepository()..access = store;
+    expect(await repository.rankingBoards(), isEmpty);
+    const board = RankingBoard(
+      id: 'hot',
+      source: 'hongguo',
+      name: '热播榜',
+    );
+    for (final request in [
+      () => repository.catalog('hongguo'),
+      () => repository.catalog('hongguo', query: '测试'),
+      () => repository.cached('hongguo'),
+      () => repository.categories('hongguo'),
+      () => repository.recommendations('hongguo', '全部'),
+      () => repository.suggestions('hongguo', '测试'),
+      () => repository.rankings(board),
+    ]) {
+      await expectLater(request(), _failure('当前用户没有此操作权限'));
+    }
   });
 }

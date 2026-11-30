@@ -376,6 +376,9 @@ class LocalStore extends ChangeNotifier {
   }
 
   bool get canDownload => !locked && (profile.admin || profile.download);
+  bool get canBrowse => !locked && (profile.admin || profile.browse);
+  bool get canManageOtherFollows =>
+      !locked && profile.admin && _profiles.any((profile) => !profile.admin);
   bool get adminProtected =>
       _profiles.firstWhere((profile) => profile.admin).protected;
 
@@ -784,6 +787,106 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
+  Future<Set<String>> profilesFollowing(String dramaId) async {
+    await _writes.catchError((Object _) {});
+    _requireAdmin();
+    final followed = <String>{};
+    for (final profile in _profiles) {
+      if (profile.admin) continue;
+      for (final row in _rows(
+        await _readFile(_userFile(profile.id, 'favorites')),
+      )) {
+        try {
+          if (Drama.fromJson(row).id == dramaId) {
+            followed.add(profile.id);
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    return followed;
+  }
+
+  Future<void> setFavoriteForProfile(
+    String profileId,
+    Drama drama, {
+    required bool following,
+  }) => _queue(() async {
+    _requireAdmin();
+    final target = _profiles
+        .where((profile) => !profile.admin && profile.id == profileId)
+        .firstOrNull;
+    if (target == null) throw StateError(tr('用户不存在'));
+    if (following &&
+        (!SourceSite.isAvailable(drama.source) ||
+            !sourceEnabled(drama.source) ||
+            !target.allows(drama.source))) {
+      throw StateError(tr('该用户未开放此站源'));
+    }
+    final entries = <String, Drama>{};
+    for (final row in _rows(
+      await _readFile(_userFile(target.id, 'favorites')),
+    )) {
+      try {
+        final item = Drama.fromJson(row);
+        entries[item.id] = item;
+      } catch (_) {}
+    }
+    final rawStates = _map(
+      await _readFile(_userFile(target.id, 'followStates')),
+    );
+    final states = <String, FollowState>{};
+    for (final item in entries.values) {
+      try {
+        states[item.id] = FollowState.fromJson(
+          Map<String, dynamic>.from(rawStates[item.id] as Map),
+        );
+      } catch (_) {
+        states[item.id] = FollowState.initial(item);
+      }
+    }
+    SyncMeta meta;
+    try {
+      meta = SyncMeta.fromJson(
+        await _readFile(_userFile(target.id, 'syncMeta')),
+      );
+    } catch (_) {
+      meta = const SyncMeta();
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final favUpdated = Map<String, int>.of(meta.favoriteUpdatedAt);
+    final favDeleted = Map<String, int>.of(meta.favoriteDeletedAt);
+    if (following) {
+      if (!entries.containsKey(drama.id) && entries.length >= 20000) {
+        throw StateError(tr('追剧数量已达上限，请先整理追剧'));
+      }
+      entries[drama.id] = drama;
+      states.putIfAbsent(drama.id, () => FollowState.initial(drama));
+      favUpdated[drama.id] = nowMs;
+      favDeleted.remove(drama.id);
+      for (final entry in states.entries.toList()) {
+        if (entry.key == drama.id) continue;
+        final pruned = entry.value.removeSeriesSeason(drama.id);
+        if (!identical(pruned, entry.value)) states[entry.key] = pruned;
+      }
+    } else {
+      entries.remove(drama.id);
+      states.remove(drama.id);
+      favUpdated.remove(drama.id);
+      favDeleted[drama.id] = nowMs;
+    }
+    final pruned = meta
+        .copyWith(favoriteUpdatedAt: favUpdated, favoriteDeletedAt: favDeleted)
+        .prune(activeFavoriteIds: entries.keys.toSet());
+    await _write(_userFile(target.id, 'followStates'), {
+      for (final entry in states.entries) entry.key: entry.value.toJson(),
+    });
+    await _write(_userFile(target.id, 'favorites'), [
+      for (final item in entries.values) item.toJson(),
+    ]);
+    await _write(_userFile(target.id, 'syncMeta'), pruned.toJson());
+  });
+
   Future<void> removeFavorites(Set<String> ids) {
     final epoch = _epoch;
     return _queue(() async {
@@ -1151,6 +1254,7 @@ class LocalStore extends ChangeNotifier {
     required String name,
     required List<String> sources,
     required bool download,
+    bool browse = true,
     String? pin,
   }) => _queue(() async {
     _requireAdmin();
@@ -1193,6 +1297,7 @@ class LocalStore extends ChangeNotifier {
       admin: targetId == 'default',
       sources: sources.toSet().toList(),
       download: download,
+      browse: targetId == 'default' ? true : browse,
       salt: salt,
       pinHash: hash,
     );

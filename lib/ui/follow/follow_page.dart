@@ -512,9 +512,12 @@ class _FollowPageState extends State<FollowPage> {
                   title: view.follows.isEmpty ? tr('还没有追剧') : tr('没有匹配的追剧'),
                   message: view.follows.isEmpty
                       ? missingSourceHint(
-                          widget.store.missingSourceRecords().follows,
-                          tr('部追剧'),
-                        )
+                              widget.store.missingSourceRecords().follows,
+                              tr('部追剧'),
+                            ) ??
+                            (widget.store.canBrowse
+                                ? null
+                                : tr('当前用户已关闭发现与搜索，可由管理员在剧集详情页「为其他用户追剧」添加。'))
                       : null,
                   icon: view.follows.isEmpty
                       ? Icons.bookmark_border_rounded

@@ -21,8 +21,11 @@ String profileSummary(LocalProfile profile) {
     for (final site in SourceSite.values)
       if (profile.sources.contains(site.id)) site.name,
   ];
-  return '${sources.isEmpty ? tr('未开放站源') : sources.join(' / ')} · '
-      '${profile.download ? tr('可下载') : tr('仅在线观看')}';
+  return [
+    sources.isEmpty ? tr('未开放站源') : sources.join(' / '),
+    if (!profile.browse) tr('仅看追剧'),
+    profile.download ? tr('可下载') : tr('仅在线观看'),
+  ].join(' · ');
 }
 
 Future<void> switchToProfile(

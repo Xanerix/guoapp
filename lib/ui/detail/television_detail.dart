@@ -79,6 +79,7 @@ class TelevisionDetail extends StatefulWidget {
     required this.onEpisode,
     required this.onSeason,
     required this.onDescription,
+    this.onOtherFollows,
   });
   final DramaDetails details;
   final LocalStore store;
@@ -87,6 +88,7 @@ class TelevisionDetail extends StatefulWidget {
   final ValueChanged<int> onEpisode;
   final ValueChanged<DramaSeason> onSeason;
   final VoidCallback onDescription;
+  final VoidCallback? onOtherFollows;
 
   @override
   State<TelevisionDetail> createState() => TelevisionDetailState();
@@ -124,7 +126,10 @@ class TelevisionDetailState extends State<TelevisionDetail> {
   int get _end => math.min(_start + _rangeSize, _episodes.length);
   int get _rows => ((_end - _start) / _columns).ceil();
   int get _maxTop => math.max(0, _rows - 2);
-  int get _actionCount => _details.drama.description.isEmpty ? 2 : 3;
+  int get _actionCount =>
+      2 +
+      (widget.onOtherFollows == null ? 0 : 1) +
+      (_details.drama.description.isEmpty ? 0 : 1);
 
   int get _seasonIndex =>
       _season ??
@@ -322,14 +327,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
   void _activate() {
     switch (_row) {
       case _Row.actions:
-        switch (_action) {
-          case 0:
-            widget.onResume?.call();
-          case 1:
-            _toggleFollow();
-          default:
-            widget.onDescription();
-        }
+        _actionItems[_action].$5();
       case _Row.seasons:
         widget.onSeason(_details.seasons[_seasonIndex]);
       case _Row.ranges:
@@ -398,6 +396,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
   Widget build(BuildContext context) {
     _locate();
     if (!_available.contains(_row)) _row = _Row.actions;
+    _action = _action.clamp(0, _actionCount - 1);
     return PopScope(
       canPop: widget.onResume == null || (_row == _Row.actions && _action == 0),
       onPopInvokedWithResult: (didPop, _) {
@@ -659,7 +658,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     );
   }
 
-  Widget _actions() {
+  List<(IconData, String, FontWeight, double, VoidCallback)> get _actionItems {
     final watch = _details.watch;
     final episode = _episodes.isEmpty
         ? null
@@ -670,20 +669,47 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         ? tr('继续播放 第 {0} 集', [episode])
         : tr('播放 第 {0} 集', [episode]);
     final followed = widget.store.isFavorite(_details.drama.id);
-    final buttons = [
-      (Icons.play_arrow_outlined, play, FontWeight.w700, 22.0),
+    return [
+      (
+        Icons.play_arrow_outlined,
+        play,
+        FontWeight.w700,
+        22.0,
+        () => widget.onResume?.call(),
+      ),
       (
         followed ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
         followed ? tr('已追剧') : tr('追剧'),
         FontWeight.w500,
         20.0,
+        _toggleFollow,
       ),
-      (Icons.notes_rounded, tr('简介'), FontWeight.w500, 20.0),
-    ].take(_actionCount);
+      if (widget.onOtherFollows case final onOtherFollows?)
+        (
+          Icons.group_add_outlined,
+          tr('为其他用户追剧'),
+          FontWeight.w500,
+          20.0,
+          onOtherFollows,
+        ),
+      if (_details.drama.description.isNotEmpty)
+        (
+          Icons.notes_rounded,
+          tr('简介'),
+          FontWeight.w500,
+          20.0,
+          widget.onDescription,
+        ),
+    ];
+  }
+
+  Widget _actions() {
+    final buttons = _actionItems;
     return Row(
       spacing: 12,
       children: [
-        for (final (index, (icon, label, weight, padding)) in buttons.indexed)
+        for (final (index, (icon, label, weight, padding, _))
+            in buttons.indexed)
           Builder(
             builder: (context) {
               final focused = _focused(_Row.actions) && _action == index;

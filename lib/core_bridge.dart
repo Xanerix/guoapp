@@ -470,7 +470,7 @@ class NativeRepository extends AppRepository {
     bool more = false,
     bool force = false,
   }) async {
-    _authorize(source);
+    _authorize(source, browse: true);
     return CatalogPage.fromJson(
       await _read('recommendations-$source-$genre', {
         'action': 'recommendations',
@@ -520,6 +520,9 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<List<RankingBoard>> rankingBoards() async {
+    if (access != null && !access!.locked && !access!.canBrowse) {
+      return const [];
+    }
     final result = await _call({'action': 'rankingBoards'});
     return [
           for (final row in result['items'] as List? ?? [])
@@ -539,7 +542,7 @@ class NativeRepository extends AppRepository {
     int page = 1,
     bool force = false,
   }) async {
-    _authorize(board.source);
+    _authorize(board.source, browse: true);
     return RankingPage.fromJson(
       await _call({
         'action': 'rankings',
@@ -550,14 +553,19 @@ class NativeRepository extends AppRepository {
     );
   }
 
-  void _authorize(String source, {bool download = false}) {
+  void _authorize(
+    String source, {
+    bool download = false,
+    bool browse = false,
+  }) {
     if (!SourceSite.isAvailable(source)) {
       throw AppFailure(tr('当前版本不包含此站源'));
     }
     if (access == null) return;
     if (access!.locked ||
         !access!.allowsSource(source) ||
-        download && !access!.canDownload) {
+        download && !access!.canDownload ||
+        browse && !access!.canBrowse) {
       throw AppFailure(tr('当前用户没有此操作权限'));
     }
   }
@@ -570,7 +578,7 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<List<String>> suggestions(String source, String query) async {
-    _authorize(source);
+    _authorize(source, browse: true);
     final result = await _read('suggestions', {
       'action': 'suggestions',
       'source': source,
@@ -762,7 +770,7 @@ class NativeRepository extends AppRepository {
         'cachedRecommendations',
         'suggestions',
       }.contains(action)) {
-        _authorize(input['source'] as String);
+        _authorize(input['source'] as String, browse: true);
       }
       if ({
             'cover',

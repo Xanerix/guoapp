@@ -1137,6 +1137,9 @@ const englishTexts = <String, String>{
       'After saving, switching to this user won\'t need verification',
   '允许访问的站源': 'Allowed sources',
   '已选 {0} 个': '{0} selected',
+  '允许浏览发现与搜索': 'Allow Explore and Search',
+  '关闭后隐藏发现页与搜索，仅可观看追剧和观看记录中的剧集':
+      'Hides Explore and Search when off; only followed dramas and watch history can be viewed',
   '允许下载': 'Allow downloads',
   '可下载和管理本机视频；关闭后仅在线观看，下载入口置灰':
       'Can download and manage videos on this device; when off, online only and download options are disabled',
@@ -1146,8 +1149,15 @@ const englishTexts = <String, String>{
   '正在保存…': 'Saving…',
   '管理员 · 全部权限': 'Admin · Full access',
   '未开放站源': 'No sources allowed',
+  '仅看追剧': 'Following only',
+  '为其他用户追剧': 'Follow for other users',
+  '用户不存在': 'User not found',
+  '该用户未开放此站源': 'This source is not allowed for this user',
+  '未开放此站源': 'Source not allowed',
   '可下载': 'Can download',
   '仅在线观看': 'Online only',
+  '当前用户已关闭发现与搜索，可由管理员在剧集详情页「为其他用户追剧」添加。':
+      'Explore and Search are disabled for this user; an admin can add follows from any drama\'s detail page via "Follow for other users".',
   '登录 {0}': 'Sign in as {0}',
   '添加用户': 'Add user',
   '编辑管理员': 'Edit admin',
