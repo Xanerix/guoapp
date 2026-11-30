@@ -106,8 +106,8 @@ class WebDavCard extends StatelessWidget {
         title: Text(push ? tr('用本机覆盖云端？') : tr('用云端覆盖本机？')),
         content: Text(
           push
-              ? tr('将使用当前用户本机的追剧、更新状态和观看记录直接替换云端文件，其他设备未合并的改动会被覆盖。')
-              : tr('将使用云端文件直接替换当前用户本机的追剧、更新状态和观看记录，本机未同步的改动会丢失。'),
+              ? tr('将使用当前用户本机的追剧、更新状态、观看记录和搜索历史直接替换云端文件，其他设备未合并的改动会被覆盖。')
+              : tr('将使用云端文件直接替换当前用户本机的追剧、更新状态、观看记录和搜索历史，本机未同步的改动会丢失。'),
         ),
         actions: [
           FocusRing(
@@ -157,7 +157,7 @@ class WebDavCard extends StatelessWidget {
     if (controller.lastSyncAt case final time?) {
       return tr('上次同步：{0}', [_formatTime(time)]);
     }
-    return tr('点击立即与云端双向合并追剧与观看记录');
+    return tr('点击立即与云端双向合并追剧、观看记录与搜索历史');
   }
 
   String _formatTime(DateTime time) {
@@ -195,7 +195,7 @@ class WebDavCard extends StatelessWidget {
                   ? adminOnly
                   : configured
                   ? controller.config.displayLocation
-                  : tr('同步追剧、更新状态与观看记录，多端自动双向合并'),
+                  : tr('同步追剧、更新状态、观看记录与搜索历史，多端自动双向合并'),
               value: configured ? tr('已配置') : tr('未配置'),
               enabled: admin && !busy,
               onTap: () => _openEditor(context, controller),

@@ -1198,17 +1198,17 @@ const englishTexts = <String, String>{
   'WebDAV 云同步': 'WebDAV cloud sync',
   'WebDAV 已配置 · 导出与恢复备份': 'WebDAV configured · Export and restore backups',
   'WebDAV 云同步、导出与恢复备份': 'WebDAV cloud sync, export and restore backups',
-  'WebDAV 仅同步当前用户的追剧、追剧更新状态和观看记录，密码仅保存在本机，不会进入备份文件。':
-      'WebDAV only syncs the current user\'s follows, update statuses, and watch history. Passwords are stored locally only and are never included in backup files.',
+  'WebDAV 仅同步当前用户的追剧、追剧更新状态、观看记录和搜索历史，密码仅保存在本机，不会进入备份文件。':
+      'WebDAV only syncs the current user\'s follows, update statuses, watch history, and search history. Passwords are stored locally only and are never included in backup files.',
   '已清除 WebDAV 配置': 'WebDAV configuration cleared',
   '配置已保存，但首次同步失败：{0}': 'Configuration saved, but initial sync failed: {0}',
   'WebDAV 配置已保存': 'WebDAV configuration saved',
   '用本机覆盖云端？': 'Overwrite cloud with local data?',
   '用云端覆盖本机？': 'Overwrite local data with cloud?',
-  '将使用当前用户本机的追剧、更新状态和观看记录直接替换云端文件，其他设备未合并的改动会被覆盖。':
-      'This will replace the cloud file with the current user\'s local follows, update statuses, and watch history. Unmerged changes from other devices will be overwritten.',
-  '将使用云端文件直接替换当前用户本机的追剧、更新状态和观看记录，本机未同步的改动会丢失。':
-      'This will replace the current user\'s local follows, update statuses, and watch history with the cloud file. Unsynced local changes will be lost.',
+  '将使用当前用户本机的追剧、更新状态、观看记录和搜索历史直接替换云端文件，其他设备未合并的改动会被覆盖。':
+      'This will replace the cloud file with the current user\'s local follows, update statuses, watch history, and search history. Unmerged changes from other devices will be overwritten.',
+  '将使用云端文件直接替换当前用户本机的追剧、更新状态、观看记录和搜索历史，本机未同步的改动会丢失。':
+      'This will replace the current user\'s local follows, update statuses, watch history, and search history with the cloud file. Unsynced local changes will be lost.',
   '覆盖云端': 'Overwrite cloud',
   '覆盖本机': 'Overwrite local',
   '已用本机记录覆盖云端': 'Cloud overwritten with local records',
@@ -1216,13 +1216,13 @@ const englishTexts = <String, String>{
   '正在双向合并同步…': 'Syncing and merging…',
   '上次失败：{0}': 'Last error: {0}',
   '上次同步：{0}': 'Last synced: {0}',
-  '点击立即与云端双向合并追剧与观看记录':
-      'Tap to sync and merge follows and watch history with the cloud now',
+  '点击立即与云端双向合并追剧、观看记录与搜索历史':
+      'Tap to sync and merge follows, watch history, and search history with the cloud now',
   '刚刚': 'Just now',
   '{0} 分钟前': '{0} min ago',
   '今天 {0}': 'Today {0}',
-  '同步追剧、更新状态与观看记录，多端自动双向合并':
-      'Sync follows, update statuses, and watch history across devices automatically',
+  '同步追剧、更新状态、观看记录与搜索历史，多端自动双向合并':
+      'Sync follows, update statuses, watch history, and search history across devices automatically',
   '已配置': 'Configured',
   '未配置': 'Not configured',
   '局域网扫码配置': 'LAN QR code setup',
@@ -1306,6 +1306,7 @@ const englishTexts = <String, String>{
   '云端同步记录无效': 'Invalid cloud sync records',
   '云端同步记录数量超出上限': 'Cloud sync record count exceeds the limit',
   '云端追剧状态无效': 'Invalid cloud follow status',
+  '云端搜索记录无效': 'Invalid cloud search history',
   '统一音频': 'Normalizing audio',
   '第 {0} 集的画面格式和其余集不同，无法无损合并。请分开选择格式相同的集，或删除后重新下载这些集。':
       'Episode {0} has a different video format from the others and can\'t be merged losslessly. Select episodes with the same format, or delete and re-download them.',

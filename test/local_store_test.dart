@@ -765,6 +765,30 @@ void main() {
     expect(restarted.recentSearches, ['丙', '甲']);
   });
 
+  test('recent searches keep up to 100 entries across backups', () async {
+    final store = await _open();
+    for (var i = 1; i <= 105; i++) {
+      await store.rememberSearch('关键词$i');
+    }
+    expect(store.recentSearches.length, 100);
+    expect(store.recentSearches.first, '关键词105');
+    expect(store.recentSearches.last, '关键词6');
+
+    final backup = jsonDecode(await store.exportBackup()) as Map;
+    await store.clearRecentSearches();
+    await store.importBackup(jsonEncode(backup));
+    expect(store.recentSearches.length, 100);
+    expect(store.recentSearches.first, '关键词105');
+    expect(store.recentSearches.last, '关键词6');
+
+    final library = (backup['libraries'] as Map)['default'] as Map;
+    library['recentSearches'] = [for (var i = 0; i <= 100; i++) '词$i'];
+    await expectLater(
+      store.importBackup(jsonEncode(backup)),
+      throwsFormatException,
+    );
+  });
+
   test('erasing all data clears preferences and blocks later writes', () async {
     final store = await _open({'plugin_secret': 'gone'});
     final leftover = await store.eraseAll(() async {

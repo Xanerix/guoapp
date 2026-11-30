@@ -271,11 +271,28 @@ void main() {
     final d1 = drama('1', title: '甲');
     final d2 = drama('2', title: '乙');
     await storeA.toggleFavorite(d1);
+    await storeA.rememberSearch('甜宠');
+    await storeA.rememberSearch('悬疑');
     await syncA.pushOverwrite();
 
     await storeB.toggleFavorite(d2);
+    await storeB.rememberSearch('古装');
     await syncB.pullOverwrite();
     expect(storeB.favorites.map((d) => d.id).toList(), [d1.id]);
+    expect(storeB.recentSearches, ['悬疑', '甜宠']);
+
+    await storeB.forgetSearch('甜宠');
+    await storeB.rememberSearch('重生');
+    await syncB.syncNow();
+
+    final mergedA = await syncA.syncNow();
+    expect(mergedA.downloaded, isTrue);
+    expect(storeA.recentSearches, ['重生', '悬疑']);
+
+    await storeA.clearRecentSearches();
+    await syncA.syncNow();
+    await syncB.syncNow();
+    expect(storeB.recentSearches, isEmpty);
   });
 
   test('auto sync debounces edits and flushes dirty state on pause', () async {

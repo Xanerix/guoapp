@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
-import 'catalog_sort.dart';
 import 'diary_service.dart';
 import 'download_preferences.dart';
 import 'follow_state.dart';
@@ -589,7 +588,7 @@ class LocalStore extends ChangeNotifier {
     if (locked) return const [];
     return _list(
       _userSettings['recentSearches'],
-    ).whereType<String>().take(20).toList();
+    ).whereType<String>().take(webDavMaxRecentSearches).toList();
   }
 
   Future<void> _saveSettings(Map<String, Object?> settings) async {
@@ -615,30 +614,98 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> rememberSearch(String text) {
     final query = text.trim();
-    if (query.isEmpty || query.runes.length > 80) return Future.value();
+    if (query.isEmpty || query.runes.length > webDavMaxSearchRunes) {
+      return Future.value();
+    }
     final epoch = _epoch;
     return _queue(() async {
       if (locked || epoch != _epoch) return;
+      final key = recentSearchKey(query);
       final entries = [
         query,
-        ...recentSearches.where(
-          (entry) => normalizedSearchText(entry) != normalizedSearchText(query),
-        ),
-      ].take(20).toList();
+        ...recentSearches.where((entry) => recentSearchKey(entry) != key),
+      ].take(webDavMaxRecentSearches).toList();
       final settings = {..._userSettings, 'recentSearches': entries};
       await _write(_userFile(_current, 'settings'), settings);
       _userSettings = settings;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final maxUpdated = _syncMeta.searchUpdatedAt.values.fold(
+        _syncMeta.searchClearedAt,
+        (prev, value) => value > prev ? value : prev,
+      );
+      final updatedAt = nowMs > maxUpdated ? nowMs : maxUpdated + 1;
+      final searchUpdated = Map<String, int>.of(_syncMeta.searchUpdatedAt);
+      final searchDeleted = Map<String, int>.of(_syncMeta.searchDeletedAt);
+      searchUpdated[key] = updatedAt;
+      searchDeleted.remove(key);
+      await _saveSyncMeta(
+        _syncMeta.copyWith(
+          searchUpdatedAt: searchUpdated,
+          searchDeletedAt: searchDeleted,
+        ),
+      );
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
-  Future<void> clearRecentSearches() =>
-      _userSetting('recentSearches', const <String>[]);
+  Future<void> clearRecentSearches() {
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      final settings = {..._userSettings, 'recentSearches': const <String>[]};
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final maxExisting = _syncMeta.searchUpdatedAt.values.fold(
+        _syncMeta.searchClearedAt,
+        (prev, value) => value > prev ? value : prev,
+      );
+      final clearedAt = nowMs > maxExisting ? nowMs : maxExisting + 1;
+      await _saveSyncMeta(
+        _syncMeta.copyWith(
+          searchUpdatedAt: const {},
+          searchDeletedAt: const {},
+          searchClearedAt: clearedAt,
+        ),
+      );
+      _notify();
+      _notifySync(immediate: true);
+    });
+  }
 
-  Future<void> forgetSearch(String query) => _userSetting('recentSearches', [
-    for (final entry in recentSearches)
-      if (entry != query) entry,
-  ]);
+  Future<void> forgetSearch(String query) {
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      final current = recentSearches;
+      final entries = [
+        for (final entry in current)
+          if (entry != query) entry,
+      ];
+      if (entries.length == current.length) return;
+      final settings = {..._userSettings, 'recentSearches': entries};
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      final trimmed = query.trim();
+      if (trimmed.isNotEmpty) {
+        final key = recentSearchKey(trimmed);
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final searchUpdated = Map<String, int>.of(_syncMeta.searchUpdatedAt);
+        final searchDeleted = Map<String, int>.of(_syncMeta.searchDeletedAt);
+        final prevAt = searchUpdated.remove(key) ?? 0;
+        searchDeleted[key] = nowMs > prevAt ? nowMs : prevAt + 1;
+        await _saveSyncMeta(
+          _syncMeta.copyWith(
+            searchUpdatedAt: searchUpdated,
+            searchDeletedAt: searchDeleted,
+          ),
+        );
+      }
+      _notify();
+      _notifySync(immediate: true);
+    });
+  }
 
   Future<void> setForceLogin(bool value) => _queue(() async {
     _requireAdmin();
@@ -746,8 +813,16 @@ class LocalStore extends ChangeNotifier {
       ..addEntries(rows.map((entry) => MapEntry(entry.drama.id, entry)));
   }
 
+  Set<String> get _activeSearchKeys => {
+    for (final entry in recentSearches)
+      if (entry.trim().isNotEmpty) recentSearchKey(entry),
+  };
+
   Future<void> _saveSyncMeta(SyncMeta meta) async {
-    final pruned = meta.prune(activeFavoriteIds: _favorites.keys.toSet());
+    final pruned = meta.prune(
+      activeFavoriteIds: _favorites.keys.toSet(),
+      activeSearchKeys: _activeSearchKeys,
+    );
     await _write(_userFile(_current, 'syncMeta'), pruned.toJson());
     _syncMeta = pruned;
   }
@@ -1146,6 +1221,7 @@ class LocalStore extends ChangeNotifier {
       history: history,
       favorites: _favorites.values.toList(),
       followStates: Map<String, FollowState>.of(_followStates),
+      recentSearches: recentSearches,
       meta: _syncMeta,
       updatedAt: DateTime.now(),
     );
@@ -1167,9 +1243,21 @@ class LocalStore extends ChangeNotifier {
       };
       final history = snapshot.history.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final searches = snapshot.recentSearches
+          .take(webDavMaxRecentSearches)
+          .toList();
+      final activeSearchKeys = {
+        for (final entry in searches)
+          if (entry.trim().isNotEmpty) recentSearchKey(entry),
+      };
       final prunedMeta = snapshot.meta.prune(
         activeFavoriteIds: favorites.keys.toSet(),
+        activeSearchKeys: activeSearchKeys,
       );
+      final nextUserSettings = {
+        ..._userSettings,
+        'recentSearches': searches,
+      };
       await _write(_userFile(_current, 'followStates'), {
         for (final entry in states.entries) entry.key: entry.value.toJson(),
       });
@@ -1179,6 +1267,7 @@ class LocalStore extends ChangeNotifier {
       await _write(_userFile(_current, 'history'), [
         for (final entry in history.take(webDavMaxHistory)) entry.toJson(),
       ]);
+      await _write(_userFile(_current, 'settings'), nextUserSettings);
       await _write(_userFile(_current, 'syncMeta'), prunedMeta.toJson());
       _followStates
         ..clear()
@@ -1193,6 +1282,7 @@ class LocalStore extends ChangeNotifier {
               .take(webDavMaxHistory)
               .map((entry) => MapEntry(entry.drama.id, entry)),
         );
+      _userSettings = nextUserSettings;
       _syncMeta = prunedMeta;
       applied = true;
       _notify();
@@ -1482,9 +1572,9 @@ class LocalStore extends ChangeNotifier {
         Map<String, dynamic>.from(library['downloadPreferences'] as Map? ?? {}),
       );
       final searches = library['recentSearches'] as List? ?? [];
-      if (searches.length > 20 ||
+      if (searches.length > webDavMaxRecentSearches ||
           searches.any(
-            (value) => value is! String || value.runes.length > 80,
+            (value) => value is! String || value.runes.length > webDavMaxSearchRunes,
           )) {
         throw FormatException(tr('备份搜索记录无效'));
       }

@@ -307,9 +307,15 @@ void main() {
         followStates: {
           item.id: const FollowState(knownEpisodes: 40, readEpisodes: 30),
         },
+        recentSearches: const ['甜宠', '古装'],
         meta: SyncMeta(
           favoriteUpdatedAt: {item.id: t1.millisecondsSinceEpoch},
           historyClearedAt: 100,
+          searchUpdatedAt: {
+            recentSearchKey('甜宠'): t2.millisecondsSinceEpoch,
+            recentSearchKey('古装'): t1.millisecondsSinceEpoch,
+          },
+          searchClearedAt: 50,
         ),
         updatedAt: now,
       );
@@ -317,8 +323,104 @@ void main() {
       expect(decoded.history.single.episode, 4);
       expect(decoded.favorites.single.id, item.id);
       expect(decoded.followStates[item.id]?.newEpisodes, 10);
+      expect(decoded.recentSearches, ['甜宠', '古装']);
       expect(decoded.meta.favoriteUpdatedAt[item.id], t1.millisecondsSinceEpoch);
       expect(decoded.meta.historyClearedAt, 100);
+      expect(
+        decoded.meta.searchUpdatedAt[recentSearchKey('甜宠')],
+        t2.millisecondsSinceEpoch,
+      );
+      expect(decoded.meta.searchClearedAt, 50);
+    });
+
+    test('merges recent searches with tombstones, clears, and 100-item cap', () {
+      final local = SyncSnapshot(
+        history: const [],
+        favorites: const [],
+        followStates: const {},
+        recentSearches: const ['重生', '甜宠', '战神'],
+        meta: SyncMeta(
+          searchUpdatedAt: {
+            recentSearchKey('重生'): t3.millisecondsSinceEpoch,
+            recentSearchKey('甜宠'): t1.millisecondsSinceEpoch,
+            recentSearchKey('战神'): t2.millisecondsSinceEpoch,
+          },
+          searchDeletedAt: {
+            recentSearchKey('古装'): t2.millisecondsSinceEpoch,
+          },
+        ),
+      );
+      final remote = SyncSnapshot(
+        history: const [],
+        favorites: const [],
+        followStates: const {},
+        recentSearches: const ['悬疑', '古装', '甜宠'],
+        meta: SyncMeta(
+          searchUpdatedAt: {
+            recentSearchKey('悬疑'): t2.millisecondsSinceEpoch + 1000,
+            recentSearchKey('古装'): t1.millisecondsSinceEpoch,
+            recentSearchKey('甜宠'): t1.millisecondsSinceEpoch,
+          },
+          searchDeletedAt: {
+            recentSearchKey('甜宠'): t2.millisecondsSinceEpoch,
+          },
+        ),
+      );
+
+      final result = mergeSyncSnapshots(local, remote, now: now);
+      expect(result.localChanged, isTrue);
+      expect(result.remoteChanged, isTrue);
+      expect(result.merged.recentSearches, ['重生', '悬疑', '战神']);
+
+      final cleared = SyncSnapshot(
+        history: const [],
+        favorites: const [],
+        followStates: const {},
+        recentSearches: const ['新词'],
+        meta: SyncMeta(
+          searchUpdatedAt: {
+            recentSearchKey('新词'): t3.millisecondsSinceEpoch + 2000,
+          },
+          searchClearedAt: t3.millisecondsSinceEpoch + 1000,
+        ),
+      );
+      final afterClear = mergeSyncSnapshots(result.merged, cleared, now: now);
+      expect(afterClear.merged.recentSearches, ['新词']);
+
+      final manyLocal = SyncSnapshot(
+        history: const [],
+        favorites: const [],
+        followStates: const {},
+        recentSearches: [for (var i = 1; i <= 60; i++) '甲$i'],
+        meta: SyncMeta(
+          searchUpdatedAt: {
+            for (var i = 1; i <= 60; i++)
+              recentSearchKey('甲$i'): t1.millisecondsSinceEpoch + i * 2,
+          },
+        ),
+      );
+      final manyRemote = SyncSnapshot(
+        history: const [],
+        favorites: const [],
+        followStates: const {},
+        recentSearches: [for (var i = 1; i <= 60; i++) '乙$i'],
+        meta: SyncMeta(
+          searchUpdatedAt: {
+            for (var i = 1; i <= 60; i++)
+              recentSearchKey('乙$i'): t1.millisecondsSinceEpoch + i * 2 + 1,
+          },
+        ),
+      );
+      final capped = mergeSyncSnapshots(manyLocal, manyRemote, now: now);
+      expect(capped.merged.recentSearches.length, webDavMaxRecentSearches);
+      expect(capped.merged.recentSearches.first, '乙60');
+      expect(
+        capped.merged.meta.searchUpdatedAt.length,
+        webDavMaxRecentSearches,
+      );
+      final second = mergeSyncSnapshots(capped.merged, capped.merged, now: now);
+      expect(second.localChanged, isFalse);
+      expect(second.remoteChanged, isFalse);
     });
   });
 }

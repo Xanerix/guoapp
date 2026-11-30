@@ -3,16 +3,24 @@ import 'dart:math';
 
 import 'app_build.dart';
 import 'app_language.dart';
+import 'catalog_sort.dart';
 import 'follow_state.dart';
 import 'models.dart';
 
 const webDavMaxSyncBytes = 8 * 1024 * 1024;
 const webDavMaxHistory = 300;
 const webDavMaxFavorites = 20000;
+const webDavMaxRecentSearches = 100;
+const webDavMaxSearchRunes = 80;
 const _maxTombstones = 2000;
 const _tombstoneMaxAgeMs = 90 * 24 * 60 * 60 * 1000;
 const _syncSchema = 1;
 const _syncApp = 'zhenguojian';
+
+String recentSearchKey(String query) {
+  final normalized = normalizedSearchText(query);
+  return normalized.isNotEmpty ? normalized : query.trim();
+}
 
 class WebDavConfig {
   const WebDavConfig({
@@ -172,32 +180,51 @@ class SyncMeta {
     this.favoriteDeletedAt = const {},
     this.historyDeletedAt = const {},
     this.historyClearedAt = 0,
+    this.searchUpdatedAt = const {},
+    this.searchDeletedAt = const {},
+    this.searchClearedAt = 0,
   });
 
   final Map<String, int> favoriteUpdatedAt;
   final Map<String, int> favoriteDeletedAt;
   final Map<String, int> historyDeletedAt;
   final int historyClearedAt;
+  final Map<String, int> searchUpdatedAt;
+  final Map<String, int> searchDeletedAt;
+  final int searchClearedAt;
 
   bool get isEmpty =>
       favoriteUpdatedAt.isEmpty &&
       favoriteDeletedAt.isEmpty &&
       historyDeletedAt.isEmpty &&
-      historyClearedAt == 0;
+      historyClearedAt == 0 &&
+      searchUpdatedAt.isEmpty &&
+      searchDeletedAt.isEmpty &&
+      searchClearedAt == 0;
 
   SyncMeta copyWith({
     Map<String, int>? favoriteUpdatedAt,
     Map<String, int>? favoriteDeletedAt,
     Map<String, int>? historyDeletedAt,
     int? historyClearedAt,
+    Map<String, int>? searchUpdatedAt,
+    Map<String, int>? searchDeletedAt,
+    int? searchClearedAt,
   }) => SyncMeta(
     favoriteUpdatedAt: favoriteUpdatedAt ?? this.favoriteUpdatedAt,
     favoriteDeletedAt: favoriteDeletedAt ?? this.favoriteDeletedAt,
     historyDeletedAt: historyDeletedAt ?? this.historyDeletedAt,
     historyClearedAt: historyClearedAt ?? this.historyClearedAt,
+    searchUpdatedAt: searchUpdatedAt ?? this.searchUpdatedAt,
+    searchDeletedAt: searchDeletedAt ?? this.searchDeletedAt,
+    searchClearedAt: searchClearedAt ?? this.searchClearedAt,
   );
 
-  SyncMeta prune({DateTime? now, Set<String>? activeFavoriteIds}) {
+  SyncMeta prune({
+    DateTime? now,
+    Set<String>? activeFavoriteIds,
+    Set<String>? activeSearchKeys,
+  }) {
     final cutoff = (now ?? DateTime.now()).millisecondsSinceEpoch -
         _tombstoneMaxAgeMs;
     final keptFavUpdated = activeFavoriteIds == null
@@ -205,6 +232,12 @@ class SyncMeta {
         : {
             for (final entry in favoriteUpdatedAt.entries)
               if (activeFavoriteIds.contains(entry.key)) entry.key: entry.value,
+          };
+    final keptSearchUpdated = activeSearchKeys == null
+        ? Map<String, int>.of(searchUpdatedAt)
+        : {
+            for (final entry in searchUpdatedAt.entries)
+              if (activeSearchKeys.contains(entry.key)) entry.key: entry.value,
           };
     return SyncMeta(
       favoriteUpdatedAt: keptFavUpdated,
@@ -214,6 +247,12 @@ class SyncMeta {
         max(cutoff, historyClearedAt),
       ),
       historyClearedAt: max(0, historyClearedAt),
+      searchUpdatedAt: keptSearchUpdated,
+      searchDeletedAt: _trimTombstones(
+        searchDeletedAt,
+        max(cutoff, searchClearedAt),
+      ),
+      searchClearedAt: max(0, searchClearedAt),
     );
   }
 
@@ -235,6 +274,9 @@ class SyncMeta {
     'favoriteDeletedAt': _sortedIntMap(favoriteDeletedAt),
     'historyDeletedAt': _sortedIntMap(historyDeletedAt),
     'historyClearedAt': historyClearedAt,
+    'searchUpdatedAt': _sortedIntMap(searchUpdatedAt),
+    'searchDeletedAt': _sortedIntMap(searchDeletedAt),
+    'searchClearedAt': searchClearedAt,
   };
 
   factory SyncMeta.fromJson(Object? raw) {
@@ -245,6 +287,9 @@ class SyncMeta {
       favoriteDeletedAt: _parseIntMap(raw['favoriteDeletedAt'], 10000),
       historyDeletedAt: _parseIntMap(raw['historyDeletedAt'], 10000),
       historyClearedAt: _parseTimestamp(raw['historyClearedAt']),
+      searchUpdatedAt: _parseIntMap(raw['searchUpdatedAt'], 1000),
+      searchDeletedAt: _parseIntMap(raw['searchDeletedAt'], 10000),
+      searchClearedAt: _parseTimestamp(raw['searchClearedAt']),
     );
   }
 }
@@ -284,6 +329,7 @@ class SyncSnapshot {
     required this.history,
     required this.favorites,
     required this.followStates,
+    this.recentSearches = const [],
     this.meta = const SyncMeta(),
     this.updatedAt,
   });
@@ -291,6 +337,7 @@ class SyncSnapshot {
   final List<WatchEntry> history;
   final List<Drama> favorites;
   final Map<String, FollowState> followStates;
+  final List<String> recentSearches;
   final SyncMeta meta;
   final DateTime? updatedAt;
 
@@ -315,6 +362,7 @@ class SyncSnapshot {
       'followStates': {
         for (final key in sortedStateKeys) key: followStates[key]!.toJson(),
       },
+      'recentSearches': recentSearches,
       'meta': meta.toJson(),
     });
     if (utf8.encode(content).length > webDavMaxSyncBytes) {
@@ -364,6 +412,22 @@ class SyncSnapshot {
         );
       }
     }
+    final rawSearches = data['recentSearches'];
+    final recentSearches = <String>[];
+    if (rawSearches != null) {
+      if (rawSearches is! List ||
+          rawSearches.length > webDavMaxRecentSearches) {
+        throw FormatException(tr('云端搜索记录无效'));
+      }
+      for (final row in rawSearches) {
+        if (row is! String) throw FormatException(tr('云端搜索记录无效'));
+        final query = row.trim();
+        if (query.isEmpty || query.runes.length > webDavMaxSearchRunes) {
+          throw FormatException(tr('云端搜索记录无效'));
+        }
+        recentSearches.add(query);
+      }
+    }
     final meta = SyncMeta.fromJson(data['meta']);
     final updatedAt = data['updatedAt'] is String
         ? DateTime.tryParse(data['updatedAt'] as String)
@@ -372,6 +436,7 @@ class SyncSnapshot {
       history: history,
       favorites: favorites,
       followStates: followStates,
+      recentSearches: recentSearches,
       meta: meta,
       updatedAt: updatedAt,
     );
@@ -510,17 +575,109 @@ SyncMergeResult mergeSyncSnapshots(
     mergedStates[drama.id] = state;
   }
 
+  final searchClearedAt = max(
+    local.meta.searchClearedAt,
+    remote.meta.searchClearedAt,
+  );
+  final searchDeletedAt = _maxMap(
+    local.meta.searchDeletedAt,
+    remote.meta.searchDeletedAt,
+  );
+  final localSearches = <String, ({String query, int updatedAt})>{};
+  for (var i = 0; i < local.recentSearches.length; i++) {
+    final query = local.recentSearches[i].trim();
+    if (query.isEmpty || query.runes.length > webDavMaxSearchRunes) continue;
+    final key = recentSearchKey(query);
+    localSearches.putIfAbsent(
+      key,
+      () => (
+        query: query,
+        updatedAt:
+            local.meta.searchUpdatedAt[key] ??
+            (local.recentSearches.length - i),
+      ),
+    );
+  }
+  final remoteSearches = <String, ({String query, int updatedAt})>{};
+  for (var i = 0; i < remote.recentSearches.length; i++) {
+    final query = remote.recentSearches[i].trim();
+    if (query.isEmpty || query.runes.length > webDavMaxSearchRunes) continue;
+    final key = recentSearchKey(query);
+    remoteSearches.putIfAbsent(
+      key,
+      () => (
+        query: query,
+        updatedAt:
+            remote.meta.searchUpdatedAt[key] ??
+            (remote.recentSearches.length - i),
+      ),
+    );
+  }
+  final searchKeys = {...localSearches.keys, ...remoteSearches.keys};
+  final mergedSearchEntries = <({String key, String query, int updatedAt})>[];
+  final mergedSearchUpdated = <String, int>{};
+  for (final key in searchKeys) {
+    final l = localSearches[key];
+    final r = remoteSearches[key];
+    final ({String query, int updatedAt}) picked;
+    if (l != null && r != null) {
+      if (l.updatedAt != r.updatedAt) {
+        picked = l.updatedAt > r.updatedAt ? l : r;
+      } else {
+        picked = l.query.compareTo(r.query) <= 0 ? l : r;
+      }
+    } else {
+      picked = (l ?? r)!;
+    }
+    final cutoff = max(searchClearedAt, searchDeletedAt[key] ?? 0);
+    if (picked.updatedAt <= cutoff) continue;
+    searchDeletedAt.remove(key);
+    mergedSearchEntries.add((
+      key: key,
+      query: picked.query,
+      updatedAt: picked.updatedAt,
+    ));
+    mergedSearchUpdated[key] = picked.updatedAt;
+  }
+  mergedSearchEntries.sort((a, b) {
+    final cmp = b.updatedAt.compareTo(a.updatedAt);
+    return cmp != 0 ? cmp : a.query.compareTo(b.query);
+  });
+  if (mergedSearchEntries.length > webDavMaxRecentSearches) {
+    for (final dropped in mergedSearchEntries.sublist(
+      webDavMaxRecentSearches,
+    )) {
+      mergedSearchUpdated.remove(dropped.key);
+    }
+    mergedSearchEntries.removeRange(
+      webDavMaxRecentSearches,
+      mergedSearchEntries.length,
+    );
+  }
+  final mergedRecentSearches = [
+    for (final item in mergedSearchEntries) item.query,
+  ];
+  final mergedSearchKeys = {for (final item in mergedSearchEntries) item.key};
+
   final mergedMeta = SyncMeta(
     favoriteUpdatedAt: mergedFavUpdated,
     favoriteDeletedAt: mergedFavDeleted,
     historyDeletedAt: historyDeletedAt,
     historyClearedAt: clearedAt,
-  ).prune(now: timestamp, activeFavoriteIds: mergedFavoriteIds);
+    searchUpdatedAt: mergedSearchUpdated,
+    searchDeletedAt: searchDeletedAt,
+    searchClearedAt: searchClearedAt,
+  ).prune(
+    now: timestamp,
+    activeFavoriteIds: mergedFavoriteIds,
+    activeSearchKeys: mergedSearchKeys,
+  );
 
   final merged = SyncSnapshot(
     history: mergedHistoryList,
     favorites: mergedFavorites,
     followStates: mergedStates,
+    recentSearches: mergedRecentSearches,
     meta: mergedMeta,
     updatedAt: timestamp,
   );
@@ -647,6 +804,7 @@ String _canonicalPayload(SyncSnapshot snapshot) {
     'followStates': {
       for (final key in stateKeys) key: snapshot.followStates[key]!.toJson(),
     },
+    'recentSearches': snapshot.recentSearches,
     'meta': snapshot.meta.toJson(),
   });
 }
