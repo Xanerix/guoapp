@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../../content_translation.dart';
 import '../../local_store.dart';
 import '../../theme_color.dart';
 import '../app_scope.dart';
@@ -9,6 +10,7 @@ import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'settings_rows.dart';
+import 'translation_tile.dart';
 
 Map<String, String> get themeModes => {
   'light': tr('浅色'),
@@ -71,6 +73,10 @@ class AppearanceSettings extends StatelessWidget {
                 }
               },
             ),
+            if (englishActive && ContentTranslation.supported) ...[
+              const Divider(indent: 16, endIndent: 16),
+              TranslationTile(store: store),
+            ],
             const Divider(indent: 16, endIndent: 16),
             SettingsTile(
               title: tr('主题模式'),

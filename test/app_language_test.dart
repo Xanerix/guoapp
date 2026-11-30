@@ -20,6 +20,8 @@ void main() {
       'Watched to ep. 2 / 10 episodes',
     );
     expect(tr('来自站源的分类'), '来自站源的分类');
+    expect(['a', 'b'].join(tr('、')), 'a, b');
+    expect(['a', 'b'].join(tr('；')), 'a; b');
     expect(appLocale.languageCode, 'en');
   });
 

@@ -46,6 +46,7 @@ const _backupFlags = {
   'historyTab',
   'exploreBanner',
   'pureBlack',
+  'translateContent',
   'blurCoversButton',
   'blurCoversOnLaunch',
   'blurAllCovers',
@@ -530,6 +531,7 @@ class LocalStore extends ChangeNotifier {
   bool get historyTab => _flag('historyTab', true);
   bool get exploreBanner => _flag('exploreBanner', true);
   bool get pureBlack => _flag('pureBlack', false);
+  bool get translateContent => _flag('translateContent', false);
   bool get blurCoversButton => _flag('blurCoversButton', true);
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
@@ -756,6 +758,8 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setExploreBanner(bool value) => _setting('exploreBanner', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setTranslateContent(bool value) =>
+      _setting('translateContent', value);
   Future<void> setBlurCoversButton(bool value) =>
       _setting('blurCoversButton', value);
   Future<void> setBlurCoversLaunch(String value) =>
@@ -1455,6 +1459,7 @@ class LocalStore extends ChangeNotifier {
       'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
       'pureBlack': pureBlack,
+      'translateContent': translateContent,
       'exploreBanner': exploreBanner,
       'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,

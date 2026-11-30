@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../../content_translation.dart';
 import '../../drama_feed.dart';
 import '../../explore_feed.dart';
 import '../../local_store.dart';
@@ -112,10 +113,21 @@ class ExplorePageState extends State<ExplorePage> {
     (_) => DetailPage(store: widget.store, drama: drama, autoplay: autoplay),
   );
 
-  String _tabLabel(CatalogCategory tab) =>
+  String _tabName(CatalogCategory tab) =>
       tab.id == CatalogCategory.all.id || tab.id == recommendTab.id
       ? tr(tab.name)
       : tab.name;
+
+  String? _tabTranslation(CatalogCategory tab) =>
+      contentTranslation.active.value
+      ? contentTranslation.lookup(_tabName(tab))
+      : null;
+
+  String _tabLabel(CatalogCategory tab) {
+    final name = _tabName(tab);
+    final english = _tabTranslation(tab);
+    return english == null ? name : '$name · $english';
+  }
 
   Future<void> _pickCategory(BuildContext anchor) async {
     final explore = _explore!;
@@ -123,7 +135,12 @@ class ExplorePageState extends State<ExplorePage> {
       context: anchor,
       title: tr('全部分类'),
       options: [
-        for (final tab in explore.tabs) ChoiceOption(tab.id, _tabLabel(tab)),
+        for (final tab in explore.tabs)
+          ChoiceOption(
+            tab.id,
+            _tabName(tab),
+            translate: contentTranslation.active.value ? _tabName(tab) : null,
+          ),
       ],
       selected: explore.tab.id,
       grid: ChoiceGrid.categories,
@@ -190,20 +207,26 @@ class ExplorePageState extends State<ExplorePage> {
         FormFactor.pad || FormFactor.window => 24.0,
         FormFactor.television => televisionInset,
       };
-      final tabs = Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: form == FormFactor.phone ? 0 : inset,
-        ),
-        child: CategoryTabs<String>(
-          key: _tabsKey,
-          options: [
-            for (final tab in explore.tabs)
-              ChoiceOption(tab.id, _tabLabel(tab)),
-          ],
-          selected: explore.tab.id,
-          pager: _paged ? _pagerFor(explore) : null,
-          onSelected: _selectTab,
-          onShowAll: _pickCategory,
+      final tabs = ListenableBuilder(
+        listenable: Listenable.merge([
+          contentTranslation.active,
+          contentTranslation.revision,
+        ]),
+        builder: (context, _) => Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: form == FormFactor.phone ? 0 : inset,
+          ),
+          child: CategoryTabs<String>(
+            key: _tabsKey,
+            options: [
+              for (final tab in explore.tabs)
+                ChoiceOption(tab.id, _tabLabel(tab)),
+            ],
+            selected: explore.tab.id,
+            pager: _paged ? _pagerFor(explore) : null,
+            onSelected: _selectTab,
+            onShowAll: _pickCategory,
+          ),
         ),
       );
       return Scaffold(

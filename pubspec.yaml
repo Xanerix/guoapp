@@ -34,6 +34,7 @@ dependencies:
   url_launcher: ^6.3.3
   lpinyin: ^2.0.3
   qr: ^4.0.1
+  google_mlkit_translation: 0.15.1
 
 dev_dependencies:
   flutter_test:

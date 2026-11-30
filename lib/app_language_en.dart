@@ -104,7 +104,7 @@ const englishTexts = <String, String>{
       'Episode {0} hasn\'t been converted to mp4 yet and can\'t be exported',
   '已导出，但 App 内副本未能删除：{0}':
       'Exported, but the in-app copy couldn\'t be deleted: {0}',
-  '、': ',',
+  '、': ', ',
   '未命名': 'Untitled',
   '第{0}集': 'Ep. {0}',
   '第{0}-{1}集等{2}集': 'Ep. {0}-{1} and more ({2} episodes)',
@@ -332,7 +332,7 @@ const englishTexts = <String, String>{
   '定位当前': 'Jump to current',
   '正在浏览': 'Browsing',
   '选集分段': 'Episode ranges',
-  '，': ',',
+  '，': ', ',
   '看至第{0}集': 'Watched to ep. {0}',
   '待上线': 'Coming soon',
   '系列多季': 'Multiple seasons',
@@ -531,7 +531,7 @@ const englishTexts = <String, String>{
   '{0}：{1}': '{0}: {1}',
   '站源{0}失败：{1}': 'Source {0} failed: {1}',
   '安装': 'Install',
-  '；': ';',
+  '；': '; ',
   '已{0} {1} 个站源': '{0}: {1} sources done',
   '{0} 个失败：{1}': '{0} failed: {1}',
   '无法读取模块仓库，备份里的模块未安装：{0}':
@@ -790,10 +790,10 @@ const englishTexts = <String, String>{
   '备份已保存': 'Backup saved',
   '备份文件过大或无法读取': 'The backup file is too large or can\'t be read',
   '恢复备份？': 'Restore backup?',
-  '包含 {0} 个用户、{1} 个模块。': 'Contains {0} users and {1} modules.',
-  '包含 {0} 个用户。': 'Contains {0} users.',
+  '包含 {0} 个用户、{1} 个模块。': 'Contains {0} users and {1} modules. ',
+  '包含 {0} 个用户。': 'Contains {0} users. ',
   '将替换本机的用户、追剧、观看记录、偏好设置和站源开关；已下载视频保留。':
-      'This replaces the users, follows, watch history, preferences and source switches on this device; downloaded videos are kept.',
+      'This replaces the users, follows, watch history, preferences and source switches on this device; downloaded videos are kept. ',
   '恢复后使用备份内的管理员密码登录，并可选择安装本机缺少的模块。':
       'After restoring, sign in with the admin password from the backup, and optionally install modules missing on this device.',
   '恢复后使用备份内的管理员密码登录。':
@@ -1315,4 +1315,17 @@ const englishTexts = <String, String>{
       'Episode {0} has a different video format from the others and can\'t be merged losslessly. Select episodes with the same format, or delete and re-download them.',
   '第 {0} 集的音轨有无状态和其余集不同，无法无损合并。请分开选择格式相同的集，或删除后重新下载这些集。':
       'Episode {0} differs from the others in whether it has an audio track and can\'t be merged losslessly. Select episodes with the same format, or delete and re-download them.',
+  '翻译站源内容': 'Translate source content',
+  '在标题和简介下方显示设备端翻译，首次开启需下载约 30 MB 翻译模型':
+      'Shows on-device translations under titles and synopses. The first time downloads a translation model of about 30 MB',
+  '翻译模型下载失败，请检查网络后重试':
+      'Translation model download failed. Check your network and try again',
+  '翻译模型已就绪': 'Translation model ready',
+  '正在下载翻译模型': 'Downloading translation model',
+  '正在下载翻译模型（约 30 MB），已用时 {0}':
+      'Downloading translation model (about 30 MB), {0} elapsed',
+  '约 30 MB，用时取决于网络速度。下载完成后会自动开启翻译，可以先关闭此窗口。':
+      'About 30 MB; how long it takes depends on your network. Translation turns on automatically when it finishes, so you can close this window.',
+  '已用时 {0}': '{0} elapsed',
+  '后台下载': 'Run in background',
 };

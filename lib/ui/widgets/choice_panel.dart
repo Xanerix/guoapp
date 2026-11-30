@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../app_scope.dart';
 import 'focus_ring.dart';
+import 'translated_text.dart';
 
 class ChoiceOption<T> {
-  const ChoiceOption(this.value, this.label);
+  const ChoiceOption(this.value, this.label, {this.translate});
   final T value;
   final String label;
+  final String? translate;
 }
 
 class ChoiceGrid {
@@ -53,16 +55,19 @@ Future<T?> showChoicePanel<T>({
   ChoiceAction? action,
 }) {
   final form = AppScope.formFactorOf(context);
+  final twoLine = options.any((option) => option.translate != null);
+  final columns = switch (form) {
+    FormFactor.phone => grid.phone,
+    FormFactor.pad || FormFactor.window => grid.wide,
+    FormFactor.television => grid.television,
+  };
   Widget panel(BuildContext context) => _ChoicePanel<T>(
     form: form,
     title: title,
     options: options,
     selected: selected,
-    columns: switch (form) {
-      FormFactor.phone => grid.phone,
-      FormFactor.pad || FormFactor.window => grid.wide,
-      FormFactor.television => grid.television,
-    },
+    twoLine: twoLine,
+    columns: twoLine ? math.max(2, columns - 1) : columns,
     action: action,
   );
   switch (form) {
@@ -140,6 +145,7 @@ class _ChoicePanel<T> extends StatelessWidget {
     required this.title,
     required this.options,
     required this.selected,
+    required this.twoLine,
     required this.columns,
     required this.action,
   });
@@ -147,6 +153,7 @@ class _ChoicePanel<T> extends StatelessWidget {
   final String title;
   final List<ChoiceOption<T>> options;
   final T? selected;
+  final bool twoLine;
   final int columns;
   final ChoiceAction? action;
 
@@ -214,10 +221,13 @@ class _ChoicePanel<T> extends StatelessWidget {
                   crossAxisCount: columns,
                   mainAxisSpacing: spacing,
                   crossAxisSpacing: spacing,
-                  mainAxisExtent: switch (form) {
-                    FormFactor.phone => 44,
-                    FormFactor.pad || FormFactor.window => 36,
-                    FormFactor.television => 48,
+                  mainAxisExtent: switch ((form, twoLine)) {
+                    (FormFactor.phone, false) => 44,
+                    (FormFactor.phone, true) => 58,
+                    (FormFactor.pad || FormFactor.window, false) => 36,
+                    (FormFactor.pad || FormFactor.window, true) => 50,
+                    (FormFactor.television, false) => 48,
+                    (FormFactor.television, true) => 64,
                   },
                 ),
                 itemBuilder: (context, index) => _ChoiceCell<T>(
@@ -287,17 +297,35 @@ class _ChoiceCell<T> extends StatelessWidget {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  option.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: form == FormFactor.television ? 15 : 14,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected
-                        ? colors.onSecondaryContainer
-                        : colors.onSurface,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      option.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: form == FormFactor.television ? 15 : 14,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: selected
+                            ? colors.onSecondaryContainer
+                            : colors.onSurface,
+                      ),
+                    ),
+                    if (option.translate case final source?)
+                      TranslatedText(
+                        source,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: form == FormFactor.television ? 13 : 11,
+                          color: selected
+                              ? colors.onSecondaryContainer
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
