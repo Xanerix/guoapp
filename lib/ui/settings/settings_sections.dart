@@ -417,6 +417,17 @@ class SettingsSection extends StatelessWidget {
                     saveSetting(context, () => setWindowOnTop(value)),
               ),
             ),
+            if (Platform.isWindows)
+              ValueListenableBuilder(
+                valueListenable: miniWindowOnTop,
+                builder: (context, enabled, _) => SwitchTile(
+                  title: tr('小窗置顶'),
+                  subtitle: tr('进入小窗播放时自动置顶窗口，关闭后小窗不再强制置顶'),
+                  value: enabled,
+                  onChanged: (value) =>
+                      saveSetting(context, () => setMiniWindowOnTop(value)),
+                ),
+              ),
           ],
         ),
     ];

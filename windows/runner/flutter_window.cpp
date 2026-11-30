@@ -301,9 +301,14 @@ void FlutterWindow::EnterMiniWindow(double aspect,
   SetWindowLong(window, GWL_STYLE, style_before_mini_ & ~WS_CAPTION);
   mini_ = true;
   edge_snap_.Reset();
-  SetWindowPos(window, HWND_TOPMOST, target.left, target.top,
-               target.right - target.left, target.bottom - target.top,
-               SWP_FRAMECHANGED);
+  const auto on_top_arg = args.find(flutter::EncodableValue("alwaysOnTop"));
+  const bool* on_top_value = on_top_arg == args.end()
+                                 ? nullptr
+                                 : std::get_if<bool>(&on_top_arg->second);
+  const bool always_on_top = !on_top_value || *on_top_value;
+  SetWindowPos(window, always_on_top ? HWND_TOPMOST : HWND_NOTOPMOST,
+               target.left, target.top, target.right - target.left,
+               target.bottom - target.top, SWP_FRAMECHANGED);
   edge_snap_.SetMiniActive(true);
 }
 
