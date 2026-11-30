@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../core_bridge.dart';
+import '../webdav_sync.dart';
 
 enum FormFactor { phone, pad, window, television }
 
@@ -18,12 +19,14 @@ class AppScope extends InheritedWidget {
   const AppScope({
     super.key,
     required this.repository,
+    this.webDavSync,
     this.formFactor,
     this.systemColorAvailable = false,
     this.version = '',
     required super.child,
   });
   final AppRepository repository;
+  final WebDavSyncController? webDavSync;
   final FormFactor? formFactor;
   final bool systemColorAvailable;
   final String version;
@@ -45,6 +48,7 @@ class AppScope extends InheritedWidget {
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
       repository != oldWidget.repository ||
+      webDavSync != oldWidget.webDavSync ||
       formFactor != oldWidget.formFactor ||
       systemColorAvailable != oldWidget.systemColorAvailable ||
       version != oldWidget.version;

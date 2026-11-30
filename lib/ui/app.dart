@@ -11,6 +11,7 @@ import '../app_device.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../theme_color.dart';
+import '../webdav_sync.dart';
 import 'app_scope.dart';
 import 'cover_blur.dart';
 import 'device_registration.dart';
@@ -55,6 +56,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   (Color, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
+  WebDavSyncController? _webDavSync;
 
   @override
   void initState() {
@@ -65,11 +67,26 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       ..addEarlyKeyEventHandler(_leaveTextField)
       ..addEarlyKeyEventHandler(_scrollPage)
       ..addLateKeyEventHandler(_escape);
+    if (widget.store case final store?) {
+      _webDavSync = WebDavSyncController(store);
+    }
     _loadSystemColor();
   }
 
   @override
+  void didUpdateWidget(DuanjuApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      _webDavSync?.dispose();
+      _webDavSync = widget.store == null
+          ? null
+          : WebDavSyncController(widget.store!);
+    }
+  }
+
+  @override
   void dispose() {
+    _webDavSync?.dispose();
     FocusManager.instance
       ..removeEarlyKeyEventHandler(_blockKeyboardFocus)
       ..removeEarlyKeyEventHandler(_leaveTextField)
@@ -81,7 +98,13 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadSystemColor();
+    if (state == AppLifecycleState.resumed) {
+      _loadSystemColor();
+      _webDavSync?.onResumed();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _webDavSync?.onPaused();
+    }
   }
 
   Future<void> _loadSystemColor() async {
@@ -341,6 +364,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
             },
             child: AppScope(
               repository: widget.repository,
+              webDavSync: _webDavSync,
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,
               version: widget.version,

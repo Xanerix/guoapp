@@ -30,6 +30,7 @@ import 'diary_view.dart';
 import 'settings_rows.dart';
 import 'player_bindings_settings.dart';
 import 'storage_view.dart';
+import 'webdav_card.dart';
 
 enum SettingsGroup {
   appearance('外观', Icons.palette_outlined),
@@ -39,6 +40,7 @@ enum SettingsGroup {
   slacking('摸鱼', Icons.set_meal_outlined),
   download('下载', Icons.download_rounded),
   storage('存储', Icons.folder_outlined),
+  backup('备份', Icons.cloud_sync_outlined),
   proxy('代理', Icons.language_rounded),
   users('用户', Icons.manage_accounts_outlined),
   about('关于', Icons.info_outline_rounded),
@@ -123,6 +125,7 @@ class SettingsSection extends StatelessWidget {
               SettingsGroup.slacking => _slacking(context),
               SettingsGroup.download => _download(context),
               SettingsGroup.storage => _storage(),
+              SettingsGroup.backup => _backup(),
               SettingsGroup.proxy => _proxy(context),
               SettingsGroup.users => [UsersView(store: store, open: open)],
               SettingsGroup.about => _about(context),
@@ -564,6 +567,12 @@ class SettingsSection extends StatelessWidget {
     StorageView(store: store),
   ];
 
+  List<Widget> _backup() => [
+    WebDavCard(store: store),
+    _BackupCard(store: store),
+    const _Note('WebDAV 仅同步当前用户的追剧、追剧更新状态和观看记录，密码仅保存在本机，不会进入备份文件。'),
+  ];
+
   List<Widget> _proxy(BuildContext context) {
     final admin = store.profile.admin;
     final settings = editor.settings;
@@ -753,7 +762,6 @@ class SettingsSection extends StatelessWidget {
         ),
       ],
     ),
-    _BackupCard(store: store),
   ];
 }
 

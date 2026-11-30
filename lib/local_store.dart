@@ -14,6 +14,7 @@ import 'local_snapshot.dart';
 import 'models.dart';
 import 'playback_preferences.dart';
 import 'theme_color.dart';
+import 'webdav_sync_data.dart';
 
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
@@ -75,6 +76,8 @@ class LocalStore extends ChangeNotifier {
   final Map<String, Drama> _favorites = {};
   final Map<String, FollowState> _followStates = {};
   Map<String, FollowCheck> _followChecks = {};
+  SyncMeta _syncMeta = const SyncMeta();
+  final List<void Function(bool immediate)> _syncListeners = [];
   Map<String, Object?> _settings = {};
   Map<String, Object?> _userSettings = {};
   Future<void> _writes = Future<void>.value();
@@ -230,6 +233,7 @@ class LocalStore extends ChangeNotifier {
     _favorites.clear();
     _followStates.clear();
     _followChecks = {};
+    _syncMeta = const SyncMeta();
     _userSettings = {};
     if (_configurationError != null) return;
     final id = _current;
@@ -261,6 +265,11 @@ class LocalStore extends ChangeNotifier {
       try {
         _followChecks[entry.key] = FollowCheck.fromJson(entry.value);
       } catch (_) {}
+    }
+    try {
+      _syncMeta = SyncMeta.fromJson(await _readFile(_userFile(id, 'syncMeta')));
+    } catch (_) {
+      _syncMeta = const SyncMeta();
     }
   }
 
@@ -294,12 +303,28 @@ class LocalStore extends ChangeNotifier {
     _favorites.clear();
     _followStates.clear();
     _followChecks = {};
+    _syncMeta = const SyncMeta();
     _userSettings = {};
     _epoch++;
   }
 
   void _notify() {
     if (!_disposed) notifyListeners();
+  }
+
+  void addSyncListener(void Function(bool immediate) listener) {
+    _syncListeners.add(listener);
+  }
+
+  void removeSyncListener(void Function(bool immediate) listener) {
+    _syncListeners.remove(listener);
+  }
+
+  void _notifySync({required bool immediate}) {
+    if (_disposed) return;
+    for (final listener in List.of(_syncListeners)) {
+      listener(immediate);
+    }
   }
 
   void sourcesChanged() => _notify();
@@ -698,19 +723,32 @@ class LocalStore extends ChangeNotifier {
       ..addEntries(rows.map((entry) => MapEntry(entry.drama.id, entry)));
   }
 
+  Future<void> _saveSyncMeta(SyncMeta meta) async {
+    final pruned = meta.prune(activeFavoriteIds: _favorites.keys.toSet());
+    await _write(_userFile(_current, 'syncMeta'), pruned.toJson());
+    _syncMeta = pruned;
+  }
+
   Future<void> toggleFavorite(Drama drama) {
     final epoch = _epoch;
     return _queue(() async {
       if (!allowsSource(drama.source) || epoch != _epoch) return;
       final entries = Map.of(_favorites);
       final states = Map.of(_followStates);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final favUpdated = Map<String, int>.of(_syncMeta.favoriteUpdatedAt);
+      final favDeleted = Map<String, int>.of(_syncMeta.favoriteDeletedAt);
       if (entries.containsKey(drama.id)) {
         entries.remove(drama.id);
         states.remove(drama.id);
+        favUpdated.remove(drama.id);
+        favDeleted[drama.id] = nowMs;
       } else {
         if (entries.length >= 20000) throw StateError('追剧数量已达上限，请先整理追剧');
         entries[drama.id] = drama;
         states[drama.id] = FollowState.initial(drama);
+        favUpdated[drama.id] = nowMs;
+        favDeleted.remove(drama.id);
         for (final entry in states.entries.toList()) {
           if (entry.key == drama.id) continue;
           final pruned = entry.value.removeSeriesSeason(drama.id);
@@ -719,7 +757,14 @@ class LocalStore extends ChangeNotifier {
       }
       await _saveStates(states);
       await _saveFavorites(entries);
+      await _saveSyncMeta(
+        _syncMeta.copyWith(
+          favoriteUpdatedAt: favUpdated,
+          favoriteDeletedAt: favDeleted,
+        ),
+      );
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
@@ -733,13 +778,27 @@ class LocalStore extends ChangeNotifier {
             id,
       };
       if (removed.isEmpty) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final favUpdated = Map<String, int>.of(_syncMeta.favoriteUpdatedAt)
+        ..removeWhere((id, _) => removed.contains(id));
+      final favDeleted = Map<String, int>.of(_syncMeta.favoriteDeletedAt);
+      for (final id in removed) {
+        favDeleted[id] = nowMs;
+      }
       await _saveStates(
         Map.of(_followStates)..removeWhere((id, _) => removed.contains(id)),
       );
       await _saveFavorites(
         Map.of(_favorites)..removeWhere((id, _) => removed.contains(id)),
       );
+      await _saveSyncMeta(
+        _syncMeta.copyWith(
+          favoriteUpdatedAt: favUpdated,
+          favoriteDeletedAt: favDeleted,
+        ),
+      );
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
@@ -751,6 +810,7 @@ class LocalStore extends ChangeNotifier {
         Map.of(_followStates)..[id] = _followStates[id]!.markRead(),
       );
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
@@ -795,6 +855,7 @@ class LocalStore extends ChangeNotifier {
       if (!changed) return;
       await _saveStates(states);
       _notify();
+      _notifySync(immediate: false);
     });
   }
 
@@ -820,6 +881,13 @@ class LocalStore extends ChangeNotifier {
         current,
       ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       await _saveHistory(sorted.take(300));
+      if (_syncMeta.historyDeletedAt.containsKey(id)) {
+        final historyDeleted = Map<String, int>.of(_syncMeta.historyDeletedAt)
+          ..remove(id);
+        await _saveSyncMeta(
+          _syncMeta.copyWith(historyDeletedAt: historyDeleted),
+        );
+      }
       var changed =
           !quiet ||
           latest == null ||
@@ -852,6 +920,7 @@ class LocalStore extends ChangeNotifier {
         changed = true;
       }
       if (changed) _notify();
+      _notifySync(immediate: !quiet);
     });
   }
 
@@ -859,8 +928,19 @@ class LocalStore extends ChangeNotifier {
     final epoch = _epoch;
     return _queue(() async {
       if (locked || epoch != _epoch) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final clearedAt = nowMs > _syncMeta.historyClearedAt
+          ? nowMs
+          : _syncMeta.historyClearedAt;
       await _saveHistory(const []);
+      await _saveSyncMeta(
+        _syncMeta.copyWith(
+          historyClearedAt: clearedAt,
+          historyDeletedAt: const {},
+        ),
+      );
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
@@ -875,10 +955,17 @@ class LocalStore extends ChangeNotifier {
             id,
       };
       if (removed.isEmpty) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final historyDeleted = Map<String, int>.of(_syncMeta.historyDeletedAt);
+      for (final id in removed) {
+        historyDeleted[id] = nowMs;
+      }
       await _saveHistory(
         _history.values.where((entry) => !removed.contains(entry.drama.id)),
       );
+      await _saveSyncMeta(_syncMeta.copyWith(historyDeletedAt: historyDeleted));
       _notify();
+      _notifySync(immediate: true);
     });
   }
 
@@ -923,7 +1010,71 @@ class LocalStore extends ChangeNotifier {
       if (favoritesChanged) await _saveFavorites(favorites);
       if (historyChanged) await _saveHistory(history.values);
       _notify();
+      _notifySync(immediate: false);
     });
+  }
+
+  Future<SyncSnapshot> exportSyncSnapshot() async {
+    await _writes.catchError((Object _) {});
+    if (locked) throw StateError('当前用户已锁定，无法同步');
+    final history = _history.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return SyncSnapshot(
+      history: history,
+      favorites: _favorites.values.toList(),
+      followStates: Map<String, FollowState>.of(_followStates),
+      meta: _syncMeta,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  Future<bool> applySyncSnapshot(
+    SyncSnapshot snapshot, {
+    required int epoch,
+  }) async {
+    var applied = false;
+    await _queue(() async {
+      if (locked || epoch != _epoch) return;
+      final favorites = {
+        for (final drama in snapshot.favorites) drama.id: drama,
+      };
+      final states = <String, FollowState>{
+        for (final drama in snapshot.favorites)
+          drama.id: snapshot.followStates[drama.id] ?? FollowState.initial(drama),
+      };
+      final history = snapshot.history.toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final prunedMeta = snapshot.meta.prune(
+        activeFavoriteIds: favorites.keys.toSet(),
+      );
+      await _write(_userFile(_current, 'followStates'), {
+        for (final entry in states.entries) entry.key: entry.value.toJson(),
+      });
+      await _write(_userFile(_current, 'favorites'), [
+        for (final drama in favorites.values) drama.toJson(),
+      ]);
+      await _write(_userFile(_current, 'history'), [
+        for (final entry in history.take(webDavMaxHistory)) entry.toJson(),
+      ]);
+      await _write(_userFile(_current, 'syncMeta'), prunedMeta.toJson());
+      _followStates
+        ..clear()
+        ..addAll(states);
+      _favorites
+        ..clear()
+        ..addAll(favorites);
+      _history
+        ..clear()
+        ..addEntries(
+          history
+              .take(webDavMaxHistory)
+              .map((entry) => MapEntry(entry.drama.id, entry)),
+        );
+      _syncMeta = prunedMeta;
+      applied = true;
+      _notify();
+    });
+    return applied;
   }
 
   void _requireAdmin() {
@@ -1361,6 +1512,7 @@ class LocalStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _syncListeners.clear();
     super.dispose();
   }
 }
