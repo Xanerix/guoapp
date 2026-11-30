@@ -522,18 +522,22 @@ void main() {
       'cover blur settings restore and older launch flags migrate',
       () async {
         final store = await _open();
-        expect(store.blurCoversLaunch, 'off');
+        expect(store.blurCoversButton, isTrue);
+        expect(store.blurCoversLaunch, 'adult');
         expect(store.blurAllCovers, isTrue);
-        await store.setBlurCoversLaunch('adult');
+        await store.setBlurCoversButton(false);
+        await store.setBlurCoversLaunch('all');
         await store.setBlurAllCovers(false);
         await store.setExploreBanner(false);
         final backup = jsonDecode(await store.exportBackup()) as Map;
 
+        await store.setBlurCoversButton(true);
         await store.setBlurCoversLaunch('off');
         await store.setBlurAllCovers(true);
         await store.setExploreBanner(true);
         await store.importBackup(jsonEncode(backup));
-        expect(store.blurCoversLaunch, 'adult');
+        expect(store.blurCoversButton, isFalse);
+        expect(store.blurCoversLaunch, 'all');
         expect(store.blurAllCovers, isFalse);
         expect(store.exploreBanner, isFalse);
 
@@ -542,6 +546,10 @@ void main() {
           ..['blurCoversOnLaunch'] = true;
         await store.importBackup(jsonEncode(backup));
         expect(store.blurCoversLaunch, 'all');
+
+        backup['blurCoversOnLaunch'] = false;
+        await store.importBackup(jsonEncode(backup));
+        expect(store.blurCoversLaunch, 'off');
 
         backup['blurCoversLaunch'] = 'blurry';
         await expectLater(

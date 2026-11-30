@@ -531,10 +531,14 @@ class LocalStore extends ChangeNotifier {
   bool get historyTab => _flag('historyTab', true);
   bool get exploreBanner => _flag('exploreBanner', true);
   bool get pureBlack => _flag('pureBlack', false);
-  bool get blurCoversButton => _flag('blurCoversButton', false);
+  bool get blurCoversButton => _flag('blurCoversButton', true);
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
-    _ => _flag('blurCoversOnLaunch', false) ? 'all' : 'off',
+    _ => switch (_settings['blurCoversOnLaunch']) {
+      true => 'all',
+      false => 'off',
+      _ => 'adult',
+    },
   };
   bool get blurAllCovers => _flag('blurAllCovers', true);
   bool get checkUpdates => _flag('checkUpdates', true);
