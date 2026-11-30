@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app_device.dart';
 import '../../core_bridge.dart';
@@ -191,84 +192,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
         _selection = null;
       });
     }
-  }
-
-  Future<void> _cacheDramaDanmaku(DownloadedDrama item) async {
-    final missing = [
-      for (final job in item.episodes)
-        if (!job.danmakuCached) job,
-    ];
-    List<DownloadJob>? targets;
-    if (missing.length == item.episodes.length) {
-      targets = item.episodes;
-    } else if (missing.isEmpty) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('更新弹幕'),
-          content: Text('已下载的 ${item.episodes.length} 集都已缓存弹幕，重新拉取将覆盖更新为最新弹幕。'),
-          actions: [
-            FocusRing(
-              radius: 20,
-              child: TextButton(
-                autofocus: true,
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-            ),
-            FocusRing(
-              radius: 20,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('更新全部'),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (confirmed == true) targets = item.episodes;
-    } else {
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('缓存弹幕'),
-          content: Text(
-            '共有 ${missing.length} 集尚未缓存弹幕，其余 ${item.episodes.length - missing.length} 集已有缓存。',
-          ),
-          actions: [
-            FocusRing(
-              radius: 20,
-              child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
-              ),
-            ),
-            FocusRing(
-              radius: 20,
-              child: TextButton(
-                onPressed: () => Navigator.pop(context, 'all'),
-                child: Text('全部更新 (${item.episodes.length})'),
-              ),
-            ),
-            FocusRing(
-              radius: 20,
-              child: FilledButton(
-                autofocus: true,
-                onPressed: () => Navigator.pop(context, 'missing'),
-                child: Text('仅补未缓存 (${missing.length})'),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (choice == 'missing') {
-        targets = missing;
-      } else if (choice == 'all') {
-        targets = item.episodes;
-      }
-    }
-    if (targets == null || targets.isEmpty || !mounted) return;
-    await _cacheDanmakuJobs(item, targets);
   }
 
   Future<void> _cacheSelectedDanmaku(
@@ -762,12 +685,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                 '${item.pending > 0 ? ' · 另有 ${item.pending} 集在下载中' : ''}',
                 style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
               ),
-              if (danmakuSupported && selection == null)
-                _textButton(
-                  danmakuCached == item.episodes.length ? '更新弹幕' : '缓存弹幕',
-                  _busy ? null : () => _cacheDramaDanmaku(item),
-                  icon: Icons.subtitles_outlined,
-                ),
             ],
           ),
         ),
@@ -958,9 +875,21 @@ class _EpisodeListState extends State<_EpisodeList> {
     if (selection == null || index == null) return;
     _dragAdds = !selection.contains(_episodes[index].id);
     _dragAnchor = index;
-    _dragBase = selection;
+    _dragBase = Set.of(selection);
     _dragPoint = point;
     if (widget.touch) _mark(index);
+  }
+
+  void _longPressStart(Offset point) {
+    final index = _hit(point, exact: true);
+    if (index == null) return;
+    unawaited(HapticFeedback.selectionClick());
+    final selection = widget.selection ?? const <String>{};
+    _dragAdds = !selection.contains(_episodes[index].id);
+    _dragAnchor = index;
+    _dragBase = Set.of(selection);
+    _dragPoint = point;
+    _mark(index);
   }
 
   void _dragMove(Offset point) {
@@ -1070,7 +999,7 @@ class _EpisodeListState extends State<_EpisodeList> {
                   onTap: selecting
                       ? () => _toggle(index)
                       : () => widget.onPlay(index),
-                  onLongPress: selecting
+                  onLongPress: widget.touch || selecting
                       ? null
                       : () => widget.onSelect({job.id}),
                 );
@@ -1090,6 +1019,10 @@ class _EpisodeListState extends State<_EpisodeList> {
               : null,
           onHorizontalDragEnd: selecting ? (_) => _dragEnd() : null,
           onHorizontalDragCancel: selecting ? _dragEnd : null,
+          onLongPressStart: (details) => _longPressStart(details.localPosition),
+          onLongPressMoveUpdate: (details) => _dragMove(details.localPosition),
+          onLongPressEnd: (_) => _dragEnd(),
+          onLongPressCancel: _dragEnd,
           child: list,
         );
       }
