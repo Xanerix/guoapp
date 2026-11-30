@@ -78,6 +78,11 @@ class AppDevice {
     }
     if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
+      await SystemChrome.setEnabledSystemUIMode(
+        enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    } catch (_) {}
+    try {
       await channel.invokeMethod<void>('setTelevisionMode', {
         'enabled': enabled,
       });

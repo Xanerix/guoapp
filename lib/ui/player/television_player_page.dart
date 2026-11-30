@@ -180,6 +180,56 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     }
   }
 
+  void _tapSurface() {
+    if (_menu != null) {
+      _closeMenu();
+    } else if (_visible) {
+      _hide();
+    } else {
+      _reveal();
+    }
+  }
+
+  void _doubleTapSurface() {
+    if (_menu != null) _closeMenu();
+    _session.togglePlayback();
+  }
+
+  Duration? _seekFraction(double dx, double width) {
+    final duration = _session.player.state.duration;
+    if (!_session.ready || duration <= Duration.zero || width <= 0) return null;
+    final fraction = (dx / width).clamp(0.0, 1.0);
+    return Duration(milliseconds: (duration.inMilliseconds * fraction).round());
+  }
+
+  void _previewSeekAt(double dx, double width) {
+    final target = _seekFraction(dx, width);
+    if (target == null) return;
+    _seekDisplay?.cancel();
+    _seekCommit?.cancel();
+    _scheduleHide();
+    setState(() {
+      _seekTarget = target;
+      _seekShown = true;
+    });
+  }
+
+  void _commitPointerSeek([Duration? target]) {
+    final resolved = target ?? _seekTarget;
+    if (resolved == null) return;
+    _seekDisplay?.cancel();
+    _seekCommit?.cancel();
+    _scheduleHide();
+    setState(() {
+      _seekTarget = resolved;
+      _seekShown = false;
+    });
+    unawaited(_session.seekTo(resolved));
+    _seekDisplay = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _seekTarget = null);
+    });
+  }
+
   void _step(int seconds) {
     final state = _session.player.state;
     final duration = state.duration;
@@ -448,6 +498,13 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                       video: _session.videoSize,
                       fit: _session.videoFit,
                       style: _session.danmakuStyle,
+                    ),
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: failed ? null : _tapSurface,
+                        onDoubleTap: failed ? null : _doubleTapSurface,
+                      ),
                     ),
                     FadePresence(
                       duration: Motion.medium,
@@ -721,7 +778,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final x = width * played;
-        return Stack(
+        final bar = Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.centerLeft,
           children: [
@@ -804,6 +861,22 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
               ),
           ],
         );
+        if (!focusable) return bar;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) =>
+              _commitPointerSeek(_seekFraction(details.localPosition.dx, width)),
+          onHorizontalDragStart: (details) =>
+              _previewSeekAt(details.localPosition.dx, width),
+          onHorizontalDragUpdate: (details) =>
+              _previewSeekAt(details.localPosition.dx, width),
+          onHorizontalDragEnd: (_) => _commitPointerSeek(),
+          onHorizontalDragCancel: () => setState(() {
+            _seekTarget = null;
+            _seekShown = false;
+          }),
+          child: bar,
+        );
       },
     );
     return Row(
@@ -861,7 +934,12 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
             child: InkWell(
               focusNode: node,
               canRequestFocus: enabled,
-              onTap: enabled ? onPressed : null,
+              onTap: enabled
+                  ? () {
+                      onPressed();
+                      if (_menu == null && _visible) _scheduleHide();
+                    }
+                  : null,
               customBorder: shape,
               focusColor: Colors.transparent,
               hoverColor: Colors.transparent,
