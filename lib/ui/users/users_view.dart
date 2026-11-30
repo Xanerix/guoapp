@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -15,13 +16,13 @@ import 'user_editor.dart';
 const maxProfiles = 20;
 
 String profileSummary(LocalProfile profile) {
-  if (profile.admin) return '管理员 · 全部权限';
+  if (profile.admin) return tr('管理员 · 全部权限');
   final sources = [
     for (final site in SourceSite.values)
       if (profile.sources.contains(site.id)) site.name,
   ];
-  return '${sources.isEmpty ? '未开放站源' : sources.join(' / ')} · '
-      '${profile.download ? '可下载' : '仅在线观看'}';
+  return '${sources.isEmpty ? tr('未开放站源') : sources.join(' / ')} · '
+      '${profile.download ? tr('可下载') : tr('仅在线观看')}';
 }
 
 Future<void> switchToProfile(
@@ -35,7 +36,7 @@ Future<void> switchToProfile(
   }
   await showPasswordDialog(
     context,
-    title: '登录 ${profile.name}',
+    title: tr('登录 {0}', [profile.name]),
     onSubmit: (pin) => store.switchProfile(profile.id, pin: pin),
   );
 }
@@ -47,10 +48,10 @@ class UsersView extends StatelessWidget {
 
   void _edit([LocalProfile? profile]) => open(
     profile == null
-        ? '添加用户'
+        ? tr('添加用户')
         : profile.admin
-        ? '编辑管理员'
-        : '编辑用户',
+        ? tr('编辑管理员')
+        : tr('编辑用户'),
     (_) => UserEditor(store: store, profile: profile),
   );
 
@@ -81,7 +82,7 @@ class UsersView extends StatelessWidget {
                       ? FocusRing(
                           radius: 20,
                           child: IconButton(
-                            tooltip: '编辑 ${profile.name}',
+                            tooltip: tr('编辑 {0}', [profile.name]),
                             onPressed: () => _edit(profile),
                             icon: const Icon(Icons.edit_outlined),
                           ),
@@ -90,11 +91,11 @@ class UsersView extends StatelessWidget {
                 ),
               if (admin)
                 SettingsTile(
-                  title: '添加用户',
+                  title: tr('添加用户'),
                   subtitle: !adminProtected
-                      ? '需要先为管理员设置密码'
+                      ? tr('需要先为管理员设置密码')
                       : full
-                      ? '最多 $maxProfiles 个用户'
+                      ? tr('最多 {0} 个用户', [maxProfiles])
                       : null,
                   icon: Icons.person_add_alt_rounded,
                   enabled: adminProtected && !full,
@@ -105,8 +106,8 @@ class UsersView extends StatelessWidget {
           SettingsCard(
             children: [
               SwitchTile(
-                title: '启动时需要登录',
-                subtitle: admin ? '每次打开应用先选择用户并输入密码' : adminOnly,
+                title: tr('启动时需要登录'),
+                subtitle: admin ? tr('每次打开应用先选择用户并输入密码') : adminOnly,
                 value: store.forceLogin,
                 onChanged: admin
                     ? (value) =>
@@ -115,8 +116,8 @@ class UsersView extends StatelessWidget {
               ),
               if (store.profile.protected)
                 SettingsTile(
-                  title: '锁定当前用户',
-                  subtitle: '回到登录页，再次使用需要输入密码',
+                  title: tr('锁定当前用户'),
+                  subtitle: tr('回到登录页，再次使用需要输入密码'),
                   trailing: const Icon(Icons.lock_outline_rounded),
                   onTap: store.lock,
                 ),
@@ -125,7 +126,7 @@ class UsersView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              '各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。',
+              tr('各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.6,
@@ -214,7 +215,7 @@ class ProfileTile extends StatelessWidget {
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Text(
-                  '当前',
+                  tr('当前'),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colors.onSecondaryContainer,
                   ),
@@ -227,7 +228,7 @@ class ProfileTile extends StatelessWidget {
                 Icons.lock_outline_rounded,
                 size: 16,
                 color: colors.onSurfaceVariant,
-                semanticLabel: '有密码',
+                semanticLabel: tr('有密码'),
               ),
             ),
           ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../download_collections.dart';
 import '../../download_converter.dart';
 import '../../download_overview.dart';
@@ -108,7 +109,10 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (result.failures.isNotEmpty && mounted) {
       showMessage(
         context,
-        '${result.failures.length} 集未能处理：${result.failures.values.first}',
+        tr('{0} 集未能处理：{1}', [
+          result.failures.length,
+          result.failures.values.first,
+        ]),
       );
     }
   });
@@ -117,14 +121,14 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (ids.isEmpty ||
         !await confirmRemoval(
           context,
-          title: '取消下载 ${ids.length} 集？',
-          message: '已下载的部分会一起删除。',
-          action: '取消下载',
+          title: tr('取消下载 {0} 集？', [ids.length]),
+          message: tr('已下载的部分会一起删除。'),
+          action: tr('取消下载'),
         ) ||
         !mounted) {
       return;
     }
-    await _run(() => removeDownloads(context, ids.toList(), done: '已取消下载'));
+    await _run(() => removeDownloads(context, ids.toList(), done: tr('已取消下载')));
     if (mounted) setState(() => _selection = null);
   }
 
@@ -186,8 +190,8 @@ class _DownloadsPageState extends State<DownloadsPage>
       final index = _tabs.index;
       final view = _viewFor(index);
       final body = !widget.downloads.available
-          ? const StatusView(
-              title: '当前用户没有下载权限',
+          ? StatusView(
+              title: tr('当前用户没有下载权限'),
               icon: Icons.lock_outline_rounded,
             )
           : _page(context, index, view);
@@ -237,7 +241,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         if (job.active) job,
     ];
     return _textButton(
-      '全部暂停',
+      tr('全部暂停'),
       active.isEmpty || _busy ? null : () => _controlAll('pause', active),
       icon: icon ? Icons.pause_rounded : null,
     );
@@ -249,7 +253,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         if (job.resumable) job,
     ];
     return _textButton(
-      '全部继续',
+      tr('全部继续'),
       paused.isEmpty || _busy ? null : () => _controlAll('resume', paused),
       icon: icon ? Icons.play_arrow_rounded : null,
     );
@@ -260,16 +264,17 @@ class _DownloadsPageState extends State<DownloadsPage>
       : _downloadedTab && view.downloaded.isNotEmpty;
 
   Widget _editButton(_View view, {bool icon = true}) => _textButton(
-    '编辑',
+    tr('编辑'),
     _editable(view) ? () => setState(() => _selection = {}) : null,
     icon: icon ? Icons.check_box_outlined : null,
   );
 
-  String _selectedTitle(Set<String> selection) =>
-      '已选择 ${selection.length} ${_downloadedTab ? '部' : '集'}';
+  String _selectedTitle(Set<String> selection) => _downloadedTab
+      ? tr('已选择 {0} 部', [selection.length])
+      : tr('已选择 {0} 集', [selection.length]);
 
   Widget _clearMerges({bool icon = true}) => _textButton(
-    '清除已结束',
+    tr('清除已结束'),
     widget.merges.tasks.any((task) => task.finished)
         ? widget.merges.clearFinished
         : null,
@@ -302,14 +307,14 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (ids.isEmpty ||
         !await confirmRemoval(
           context,
-          title: '删除 ${items.length} 部剧？',
-          message: '共 ${ids.length} 集，视频文件会一起删除。',
-          action: '删除',
+          title: tr('删除 {0} 部剧？', [items.length]),
+          message: tr('共 {0} 集，视频文件会一起删除。', [ids.length]),
+          action: tr('删除'),
         ) ||
         !mounted) {
       return;
     }
-    await _run(() => removeDownloads(context, ids, done: '已删除'));
+    await _run(() => removeDownloads(context, ids, done: tr('已删除')));
     if (mounted) setState(() => _selection = null);
   }
 
@@ -331,7 +336,7 @@ class _DownloadsPageState extends State<DownloadsPage>
             ? null
             : () => _removeSelected(view),
         icon: const Icon(Icons.delete_outline_rounded, size: 18),
-        label: const Text('删除'),
+        label: Text(tr('删除')),
       ),
     );
   }
@@ -345,7 +350,9 @@ class _DownloadsPageState extends State<DownloadsPage>
             ? null
             : () => _mergeSelected(view),
         icon: const Icon(Icons.merge_rounded, size: 18),
-        label: Text(selection.isEmpty ? '合并' : '各自合并 ${selection.length} 部'),
+        label: Text(
+          selection.isEmpty ? tr('合并') : tr('各自合并 {0} 部', [selection.length]),
+        ),
       ),
     );
   }
@@ -356,7 +363,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         : {for (final job in view.pending) job.id};
     final everything = view.selection!.length == all.length;
     return _textButton(
-      everything ? '取消全选' : '全选',
+      everything ? tr('取消全选') : tr('全选'),
       () => setState(() => _selection = everything ? {} : all),
     );
   }
@@ -373,7 +380,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         ),
         onPressed: selection.isEmpty || _busy ? null : () => _cancel(selection),
         icon: const Icon(Icons.close_rounded, size: 18),
-        label: const Text('取消下载'),
+        label: Text(tr('取消下载')),
       ),
     );
   }
@@ -393,12 +400,12 @@ class _DownloadsPageState extends State<DownloadsPage>
           fontWeight: FontWeight.w500,
         ),
         tabs: [
-          Tab(text: pending == 0 ? '下载中' : '下载中 $pending'),
-          Tab(text: downloaded == 0 ? '已下载' : '已下载 $downloaded'),
+          Tab(text: pending == 0 ? tr('下载中') : tr('下载中 {0}', [pending])),
+          Tab(text: downloaded == 0 ? tr('已下载') : tr('已下载 {0}', [downloaded])),
           Tab(
             text: widget.merges.active == 0
-                ? '合并'
-                : '合并 ${widget.merges.active}',
+                ? tr('合并')
+                : tr('合并 {0}', [widget.merges.active]),
           ),
         ],
       ),
@@ -410,11 +417,11 @@ class _DownloadsPageState extends State<DownloadsPage>
     return Scaffold(
       appBar: selection == null
           ? AppBar(
-              title: const Text('下载'),
+              title: Text(tr('下载')),
               actions: [
                 if (_pendingTab && view.pending.isNotEmpty) ...[
                   IconButton(
-                    tooltip: '全部暂停',
+                    tooltip: tr('全部暂停'),
                     onPressed: view.pending.any((job) => job.active) && !_busy
                         ? () => _controlAll('pause', [
                             for (final job in view.pending)
@@ -424,7 +431,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                     icon: const Icon(Icons.pause_rounded),
                   ),
                   IconButton(
-                    tooltip: '全部继续',
+                    tooltip: tr('全部继续'),
                     onPressed:
                         view.pending.any((job) => job.resumable) && !_busy
                         ? () => _controlAll('resume', [
@@ -448,7 +455,7 @@ class _DownloadsPageState extends State<DownloadsPage>
             )
           : AppBar(
               leading: IconButton(
-                tooltip: '退出编辑',
+                tooltip: tr('退出编辑'),
                 onPressed: () => setState(() => _selection = null),
                 icon: const Icon(Icons.close_rounded),
               ),
@@ -505,7 +512,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                         ? const BackButton(key: ValueKey('back'))
                         : IconButton(
                             key: const ValueKey('close'),
-                            tooltip: '退出编辑',
+                            tooltip: tr('退出编辑'),
                             onPressed: () => setState(() => _selection = null),
                             icon: const Icon(Icons.close_rounded),
                           ),
@@ -518,7 +525,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
                           view.selection == null
-                              ? '下载'
+                              ? tr('下载')
                               : _selectedTitle(view.selection!),
                           key: ValueKey(view.selection == null),
                           maxLines: 1,
@@ -544,7 +551,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                                 _selectAll(view),
                                 ..._selectionActions(view),
                                 _textButton(
-                                  '完成',
+                                  tr('完成'),
                                   () => setState(() => _selection = null),
                                 ),
                               ],
@@ -609,7 +616,7 @@ class _DownloadsPageState extends State<DownloadsPage>
       ),
     );
     final chips = [
-      chip('', '全部'),
+      chip('', tr('全部')),
       for (final site in view.sources) chip(site.id, site.name),
     ];
     if (scroll) {
@@ -636,7 +643,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _pendingBody(BuildContext context, _View view) {
     if (view.pending.isEmpty) {
       return StatusView(
-        title: '没有正在下载的剧集',
+        title: tr('没有正在下载的剧集'),
         message: _missingHint(context),
         icon: Icons.download_rounded,
       );
@@ -648,12 +655,12 @@ class _DownloadsPageState extends State<DownloadsPage>
       counts[job.state] = (counts[job.state] ?? 0) + 1;
     }
     final summary = [
-      for (final (state, label) in const [
-        ('downloading', '下载中'),
-        ('converting', '处理中'),
-        ('queued', '等待'),
-        ('paused', '已暂停'),
-        ('failed', '失败'),
+      for (final (state, label) in [
+        ('downloading', tr('下载中')),
+        ('converting', tr('处理中')),
+        ('queued', tr('等待')),
+        ('paused', tr('已暂停')),
+        ('failed', tr('失败')),
       ])
         if (counts[state] case final count?) '$label $count',
     ].join(' · ');
@@ -696,15 +703,15 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   String? _missingHint(BuildContext context) => missingSourceHint(
     AppScope.of(context).repository.missingSourceDownloads(),
-    '集下载',
+    tr('集下载'),
   );
 
   Widget _mergeList(BuildContext context) {
     final tasks = widget.merges.tasks.reversed.toList();
     if (tasks.isEmpty) {
-      return const StatusView(
-        title: '没有合并任务',
-        message: '在已下载的剧集里选择多集，或在「已下载」点「编辑」合并整部剧',
+      return StatusView(
+        title: tr('没有合并任务'),
+        message: tr('在已下载的剧集里选择多集，或在「已下载」点「编辑」合并整部剧'),
         icon: Icons.merge_rounded,
       );
     }
@@ -743,7 +750,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _downloadedBody(BuildContext context, _View view) {
     if (view.downloaded.isEmpty) {
       return StatusView(
-        title: '没有下载完成的剧集',
+        title: tr('没有下载完成的剧集'),
         message: _missingHint(context),
         icon: Icons.download_done_rounded,
       );
@@ -777,10 +784,12 @@ class _DownloadsPageState extends State<DownloadsPage>
                 drama: item.drama,
                 width: tile,
                 progress: null,
-                caption:
-                    '${item.episodes.length} 集 · ${formatBytes(item.bytes)}',
+                caption: tr('{0} 集 · {1}', [
+                  item.episodes.length,
+                  formatBytes(item.bytes),
+                ]),
                 tag: SourceSite.byId(item.drama.source).name,
-                badge: item.pending > 0 ? '${item.pending} 集下载中' : null,
+                badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
                 selected: view.selection?.contains(item.drama.id),
                 onTap: view.selection != null
                     ? () => _toggle(item.drama.id)
@@ -844,9 +853,9 @@ class _JobRow extends StatelessWidget {
       _ => '',
     };
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
-    final title = '${job.drama.title} 第 ${job.episode.number} 集';
+    final title = tr('{0} 第 {1} 集', [job.drama.title, job.episode.number]);
     return Semantics(
-      label: '$title，$state${detail.isEmpty ? '' : '，$detail'}',
+      label: [title, state, if (detail.isNotEmpty) detail].join(tr('，')),
       checked: selected,
       child: FocusRing(
         radius: 16,
@@ -899,7 +908,7 @@ class _JobRow extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '第 ${job.episode.number} 集',
+                                tr('第 {0} 集', [job.episode.number]),
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: colors.onSurfaceVariant,
@@ -949,10 +958,10 @@ class _JobRow extends StatelessWidget {
                       radius: 20,
                       child: IconButton.filledTonal(
                         tooltip: failed
-                            ? '重试'
+                            ? tr('重试')
                             : job.active
-                            ? '暂停'
-                            : '继续',
+                            ? tr('暂停')
+                            : tr('继续'),
                         onPressed: busy ? null : onControl,
                         icon: ToggleIconSwitcher(
                           child: Icon(
@@ -978,10 +987,10 @@ class _JobRow extends StatelessWidget {
 
 String _remainingLabel(Duration remaining) {
   final seconds = remaining.inSeconds + 1;
-  if (seconds < 60) return '约剩 $seconds 秒';
+  if (seconds < 60) return tr('约剩 {0} 秒', [seconds]);
   final minutes = seconds ~/ 60;
-  if (minutes < 60) return '约剩 $minutes 分 ${seconds % 60} 秒';
-  return '约剩 ${minutes ~/ 60} 小时 ${minutes % 60} 分';
+  if (minutes < 60) return tr('约剩 {0} 分 {1} 秒', [minutes, seconds % 60]);
+  return tr('约剩 {0} 小时 {1} 分', [minutes ~/ 60, minutes % 60]);
 }
 
 class _MergeRow extends StatelessWidget {
@@ -996,25 +1005,29 @@ class _MergeRow extends StatelessWidget {
     final failed = task.state == MergeState.failed;
     final progress = task.progress;
     final state = switch (task.state) {
-      MergeState.queued => '等待合并',
+      MergeState.queued => tr('等待合并'),
       MergeState.running when progress != null =>
         '${task.status} ${(progress * 100).floor()}%',
       MergeState.running => task.status,
-      MergeState.done => '已完成',
-      MergeState.failed => '失败',
-      MergeState.cancelled => '已取消',
+      MergeState.done => tr('已完成'),
+      MergeState.failed => tr('失败'),
+      MergeState.cancelled => tr('已取消'),
     };
     final detail = switch (task.state) {
       MergeState.running => switch (task.remaining) {
         final remaining? => _remainingLabel(remaining),
         null => '',
       },
-      MergeState.queued => '${task.jobs.length} 集',
+      MergeState.queued => tr('{0} 集', [task.jobs.length]),
       _ => task.message,
     };
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
     return Semantics(
-      label: '${task.fileName}，$state${detail.isEmpty ? '' : '，$detail'}',
+      label: [
+        task.fileName,
+        state,
+        if (detail.isNotEmpty) detail,
+      ].join(tr('，')),
       child: Material(
         color: colors.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
@@ -1086,7 +1099,7 @@ class _MergeRow extends StatelessWidget {
                 FocusRing(
                   radius: 20,
                   child: IconButton.filledTonal(
-                    tooltip: '取消合并',
+                    tooltip: tr('取消合并'),
                     onPressed: onCancel,
                     icon: const Icon(Icons.close_rounded),
                   ),

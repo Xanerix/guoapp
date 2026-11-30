@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_language.dart';
 import '../app_update.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
@@ -96,14 +97,16 @@ Future<void> checkUpdateManually(BuildContext context) async {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          failure is AppFailure ? '检查更新失败：$failure' : '检查更新失败，请稍后再试',
+          failure is AppFailure
+              ? tr('检查更新失败：{0}', [failure])
+              : tr('检查更新失败，请稍后再试'),
         ),
       ),
     );
     return;
   }
   if (update == null) {
-    messenger.showSnackBar(const SnackBar(content: Text('已是最新版本')));
+    messenger.showSnackBar(SnackBar(content: Text(tr('已是最新版本'))));
     return;
   }
   if (!context.mounted) return;
@@ -122,15 +125,17 @@ Future<_UpdateChoice?> _askUpdate(
   return showDialog<_UpdateChoice>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text('发现新版本 ${update.version}'),
+      title: Text(tr('发现新版本 {0}', [update.version])),
       content: Text(
-        manual ? '当前版本 $current。' : '当前版本 $current。选「不再提醒」后可在设置 › 关于中重新打开检查更新。',
+        manual
+            ? tr('当前版本 {0}。', [current])
+            : tr('当前版本 {0}。选「不再提醒」后可在设置 › 关于中重新打开检查更新。', [current]),
       ),
       actions: [
         for (final (choice, label) in [
-          if (!manual) (_UpdateChoice.mute, '不再提醒'),
-          if (!manual) (_UpdateChoice.skip, '忽略此版本'),
-          (_UpdateChoice.dismiss, '忽略'),
+          if (!manual) (_UpdateChoice.mute, tr('不再提醒')),
+          if (!manual) (_UpdateChoice.skip, tr('忽略此版本')),
+          (_UpdateChoice.dismiss, tr('忽略')),
         ])
           FocusRing(
             radius: 20,
@@ -145,7 +150,7 @@ Future<_UpdateChoice?> _askUpdate(
             autofocus: true,
             onPressed: () =>
                 Navigator.pop(dialogContext, _UpdateChoice.download),
-            child: const Text('更新'),
+            child: Text(tr('更新')),
           ),
         ),
       ],
@@ -163,6 +168,6 @@ Future<void> _openRelease(BuildContext context, String url) async {
   if (context.mounted) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，链接已复制')));
+    ).showSnackBar(SnackBar(content: Text(tr('无法打开浏览器，链接已复制'))));
   }
 }

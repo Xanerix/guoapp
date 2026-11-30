@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
@@ -222,7 +223,7 @@ class ExploreHero extends StatelessWidget {
                         padding: EdgeInsets.symmetric(horizontal: 20 * k),
                         textStyle: TextStyle(fontSize: metrics.meta),
                       ),
-                      child: const Text('详情'),
+                      child: Text(tr('详情')),
                     ),
                   ),
               ],

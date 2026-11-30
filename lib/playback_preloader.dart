@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'models.dart';
 
@@ -27,13 +28,13 @@ class PlaybackPreloader extends ChangeNotifier {
     if (_ready != null && _now().isBefore(_expires)) {
       final bytes = _ready!.prefetchedBytes;
       return _ready!.local
-          ? '下一集已下载'
+          ? tr('下一集已下载')
           : bytes > 0
-          ? '下一集已准备 · 预取 ${(bytes / 1024).ceil()} KB'
-          : '下一集播放地址已准备';
+          ? tr('下一集已准备 · 预取 {0} KB', [(bytes / 1024).ceil()])
+          : tr('下一集播放地址已准备');
     }
-    if (loading || _delay != null) return '正在准备下一集';
-    return error.isNotEmpty ? '下一集预加载暂不可用，切集时会重新获取' : '播放后段提前准备下一集';
+    if (loading || _delay != null) return tr('正在准备下一集');
+    return error.isNotEmpty ? tr('下一集预加载暂不可用，切集时会重新获取') : tr('播放后段提前准备下一集');
   }
 
   String _key(Drama drama, Episode episode, int quality, bool online) =>
@@ -78,7 +79,7 @@ class PlaybackPreloader extends ChangeNotifier {
           if (plan != null) await repository.release(plan.session);
           return;
         }
-        if (plan == null || plan.url.isEmpty) throw AppFailure('未取得预加载结果');
+        if (plan == null || plan.url.isEmpty) throw AppFailure(tr('未取得预加载结果'));
         var expires = _now().add(const Duration(minutes: 2));
         if (plan.expiresAt > 0) {
           final authorizationExpiry = DateTime.fromMillisecondsSinceEpoch(
@@ -90,7 +91,7 @@ class PlaybackPreloader extends ChangeNotifier {
         }
         if (!expires.isAfter(_now())) {
           _release(plan);
-          throw AppFailure('下一集播放凭证即将过期');
+          throw AppFailure(tr('下一集播放凭证即将过期'));
         }
         _ready = plan;
         _expires = expires;

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'app_language.dart';
 import 'core_bridge.dart';
 
 class AppDevice {
@@ -184,7 +185,7 @@ class AppDevice {
         'mimeType': mimeType,
       });
     } on PlatformException catch (error) {
-      throw AppFailure(error.message ?? '无法创建文件');
+      throw AppFailure(error.message ?? tr('无法创建文件'));
     }
   }
 
@@ -192,7 +193,7 @@ class AppDevice {
     try {
       return await channel.invokeMethod<bool>('requestVideoExport') ?? false;
     } on PlatformException catch (error) {
-      throw AppFailure(error.message ?? '无法申请存储权限');
+      throw AppFailure(error.message ?? tr('无法申请存储权限'));
     }
   }
 
@@ -208,7 +209,7 @@ class AppDevice {
         'name': name,
       });
     } on PlatformException catch (error) {
-      throw AppFailure(error.message ?? '导出失败');
+      throw AppFailure(error.message ?? tr('导出失败'));
     }
   }
 

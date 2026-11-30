@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
+import 'app_language.dart';
+
 enum PlayerInputAction {
   playPause('播放 / 暂停'),
   nextEpisode('下一集'),
@@ -14,8 +16,9 @@ enum PlayerInputAction {
   mute('静音 / 恢复音量'),
   fullscreen('全屏（视频）');
 
-  const PlayerInputAction(this.label);
-  final String label;
+  const PlayerInputAction(this._label);
+  final String _label;
+  String get label => tr(_label);
 
   bool get repeats => this == volumeUp || this == volumeDown;
   bool get episode => this == nextEpisode || this == previousEpisode;
@@ -30,8 +33,9 @@ enum PlayerPointerInput {
   mouseBack('鼠标后退键'),
   mouseForward('鼠标前进键');
 
-  const PlayerPointerInput(this.label);
-  final String label;
+  const PlayerPointerInput(this._label);
+  final String _label;
+  String get label => tr(_label);
 
   bool get wheel => this == wheelUp || this == wheelDown;
 
@@ -81,9 +85,9 @@ class PlayerKeyBinding {
 
   String get label {
     final keyText = switch (key) {
-      LogicalKeyboardKey.space => '空格',
+      LogicalKeyboardKey.space => tr('空格'),
       LogicalKeyboardKey.enter => 'Enter',
-      LogicalKeyboardKey.numpadEnter => '小键盘 Enter',
+      LogicalKeyboardKey.numpadEnter => tr('小键盘 Enter'),
       LogicalKeyboardKey.arrowLeft => '←',
       LogicalKeyboardKey.arrowRight => '→',
       LogicalKeyboardKey.arrowUp => '↑',
@@ -91,7 +95,7 @@ class PlayerKeyBinding {
       _ =>
         key.keyLabel.isNotEmpty
             ? key.keyLabel
-            : (key.debugName ?? '按键 ${key.keyId}'),
+            : (key.debugName ?? tr('按键 {0}', [key.keyId])),
     };
     return [
       if (control) 'Ctrl',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -14,8 +15,9 @@ class StatusView extends StatelessWidget {
     this.autofocus = false,
   }) : loading = false;
 
-  const StatusView.loading({super.key, this.title = '正在加载'})
-    : message = null,
+  StatusView.loading({super.key, String? title})
+    : title = title ?? tr('正在加载'),
+      message = null,
       icon = null,
       action = null,
       onAction = null,

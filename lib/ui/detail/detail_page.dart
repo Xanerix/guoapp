@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -354,16 +355,16 @@ class _DetailPageState extends State<DetailPage> {
         await showDialog<bool>(
               context: context,
               builder: (context) => AlertDialog(
-                title: const Text('这是一集 VIP 内容'),
-                content: const Text('站源可能只提供试看或限制播放。'),
+                title: Text(tr('这是一集 VIP 内容')),
+                content: Text(tr('站源可能只提供试看或限制播放。')),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('取消'),
+                    child: Text(tr('取消')),
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('尝试播放'),
+                    child: Text(tr('尝试播放')),
                   ),
                 ],
               ),
@@ -453,9 +454,9 @@ class _DetailPageState extends State<DetailPage> {
       if (!details.allowed) {
         return Scaffold(
           appBar: AppBar(),
-          body: const StatusView(
-            title: '当前用户无权访问',
-            message: '请返回剧库后重新选择。',
+          body: StatusView(
+            title: tr('当前用户无权访问'),
+            message: tr('请返回剧库后重新选择。'),
             icon: Icons.lock_outline_rounded,
           ),
         );
@@ -481,7 +482,7 @@ class _DetailPageState extends State<DetailPage> {
       ),
       actions: [
         IconButton(
-          tooltip: '更新剧集信息',
+          tooltip: tr('更新剧集信息'),
           onPressed: details.loading ? null : _refresh,
           icon: const Icon(Icons.refresh_rounded),
         ),
@@ -651,7 +652,7 @@ class _DetailPageState extends State<DetailPage> {
                   FocusRing(
                     radius: m.button / 2,
                     child: IconButton.filledTonal(
-                      tooltip: '下载选集',
+                      tooltip: tr('下载选集'),
                       onPressed: _ready ? _download : null,
                       style: IconButton.styleFrom(
                         minimumSize: Size.square(m.button),
@@ -938,7 +939,7 @@ class _DetailPageState extends State<DetailPage> {
     );
     final meta = [
       SourceSite.byId(drama.source).name,
-      if (drama.episodes > 0) '共 ${drama.episodes} 集',
+      if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
     ];
@@ -958,15 +959,15 @@ class _DetailPageState extends State<DetailPage> {
         ),
         Text(meta.join(' · '), style: sub(m.meta)),
         if (drama.score.isNotEmpty)
-          Text('评分 ${drama.score}', style: sub(m.meta)),
+          Text(tr('评分 {0}', [drama.score]), style: sub(m.meta)),
         if (drama.category.isNotEmpty) Text(drama.category, style: sub(m.meta)),
         if (drama.source == 'huangdou')
           Text(
             drama.vipStatus == null
-                ? 'VIP 状态待补齐'
+                ? tr('VIP 状态待补齐')
                 : drama.vip
-                ? 'VIP 内容'
-                : '免费内容',
+                ? tr('VIP 内容')
+                : tr('免费内容'),
             style: sub(m.tag),
           ),
         ...trailing,
@@ -998,8 +999,9 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget? _stats(Drama drama, _Metrics m) {
     final stats = [
-      if (drama.onlineDate.isNotEmpty) '${drama.onlineDate} 上线',
-      if (drama.views.isNotEmpty && drama.views != '0') '播放 ${drama.views}',
+      if (drama.onlineDate.isNotEmpty) tr('{0} 上线', [drama.onlineDate]),
+      if (drama.views.isNotEmpty && drama.views != '0')
+        tr('播放 {0}', [drama.views]),
     ];
     if (stats.isEmpty) return null;
     return Text(
@@ -1048,7 +1050,7 @@ class _DetailPageState extends State<DetailPage> {
           3,
           constraints.maxWidth,
         );
-        final label = Text(_expanded ? '收起简介' : '展开简介');
+        final label = Text(_expanded ? tr('收起简介') : tr('展开简介'));
         void toggle() => setState(() => _expanded = !_expanded);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1119,8 +1121,8 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _playButton(DramaDetails details, _Metrics m) {
     final label = details.watch != null && details.episodes.isNotEmpty
-        ? '继续播放 · 第 ${details.episodes[details.resumeIndex].number} 集'
-        : '立即播放';
+        ? tr('继续播放 · 第 {0} 集', [details.episodes[details.resumeIndex].number])
+        : tr('立即播放');
     return FocusRing(
       radius: m.button / 2,
       child: FilledButton.icon(
@@ -1162,24 +1164,24 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       icon: const Icon(Icons.download_rounded),
-      label: const Text('下载选集'),
+      label: Text(tr('下载选集')),
     ),
   );
 
   Widget _episodeStatus(DramaDetails details, {bool autofocus = false}) =>
       FadeSwitcher(
         child: details.loading
-            ? const StatusView.loading(key: ValueKey('loading'))
+            ? StatusView.loading(key: ValueKey('loading'))
             : _episodeError(details, autofocus),
       );
 
   Widget _episodeError(DramaDetails details, bool autofocus) {
     return StatusView(
       key: const ValueKey('error'),
-      title: details.error != null ? '剧集信息暂时不可用' : '暂时没有可播放的集数',
-      message: details.error ?? '可以更新剧集信息后重试。',
+      title: details.error != null ? tr('剧集信息暂时不可用') : tr('暂时没有可播放的集数'),
+      message: details.error ?? tr('可以更新剧集信息后重试。'),
       icon: Icons.error_outline_rounded,
-      action: '重试',
+      action: tr('重试'),
       onAction: details.load,
       autofocus: autofocus,
     );
@@ -1188,14 +1190,14 @@ class _DetailPageState extends State<DetailPage> {
   Widget _episodeTitle(DramaDetails details, _Metrics m) {
     final current = details.currentIndex;
     final summary = [
-      '${details.episodes.length} 集',
-      if (current != null) '当前第 ${details.episodes[current].number} 集',
+      tr('{0} 集', [details.episodes.length]),
+      if (current != null) tr('当前第 {0} 集', [details.episodes[current].number]),
     ].join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          '选集',
+          tr('选集'),
           style: TextStyle(fontSize: m.section, fontWeight: FontWeight.w700),
         ),
         const SizedBox(width: 8),
@@ -1219,10 +1221,7 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       if (details.currentIndex case final current?)
-        TextButton(
-          onPressed: () => _locate(current),
-          child: const Text('定位当前'),
-        ),
+        TextButton(onPressed: () => _locate(current), child: Text(tr('定位当前'))),
     ],
   );
 
@@ -1233,7 +1232,7 @@ class _DetailPageState extends State<DetailPage> {
     metaSize: m.meta,
     tagSize: m.tag,
     sectionSize: m.section,
-    currentStatus: '正在浏览',
+    currentStatus: tr('正在浏览'),
     collapsed: AppScope.formFactorOf(context) == FormFactor.window,
     onSelected: (season) => unawaited(_selectSeason(season)),
   );
@@ -1290,7 +1289,7 @@ class _DetailPageState extends State<DetailPage> {
                 textStyle: TextStyle(fontSize: m.chipText),
               ),
               icon: const Icon(Icons.apps_rounded, size: 16),
-              label: const Text('全部'),
+              label: Text(tr('全部')),
             ),
           ),
         ),
@@ -1304,7 +1303,7 @@ class _DetailPageState extends State<DetailPage> {
   ) async {
     final picked = await showChoicePanel<int>(
       context: anchor,
-      title: '选集分段',
+      title: tr('选集分段'),
       selected: details.group,
       grid: ChoiceGrid.categories,
       options: [
@@ -1656,9 +1655,10 @@ class _EpisodeCell extends StatelessWidget {
       radius: metrics.cellRadius,
       child: Semantics(
         button: true,
-        label:
-            '${named ? episode.label : '第 ${episode.number} 集'}'
-            '${episode.vip ? '，VIP' : ''}',
+        label: [
+          named ? episode.label : tr('第 {0} 集', [episode.number]),
+          if (episode.vip) 'VIP',
+        ].join(tr('，')),
         excludeSemantics: true,
         child: Material(
           color: current ? colors.primaryContainer : colors.surfaceContainer,
@@ -1769,7 +1769,7 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+            child: Text(tr('关闭')),
           ),
         ),
       ],

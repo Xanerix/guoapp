@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../desktop_player_bindings.dart';
 import '../../local_store.dart';
 import '../player/player_input.dart';
@@ -59,8 +60,8 @@ class PlayerBindingsSettings extends StatelessWidget {
                 SettingsTile(
                   title: action.label,
                   value: bindings.labels(action).isEmpty
-                      ? '未绑定'
-                      : bindings.labels(action).join('、'),
+                      ? tr('未绑定')
+                      : bindings.labels(action).join(tr('、')),
                   onTap: () => _choose(context, action),
                 ),
             ],
@@ -81,7 +82,7 @@ class PlayerBindingsSettings extends StatelessWidget {
                         ),
                       ),
                 icon: const Icon(Icons.restore_rounded),
-                label: const Text('恢复播放器默认操作'),
+                label: Text(tr('恢复播放器默认操作')),
               ),
             ),
           ),
@@ -127,7 +128,7 @@ class _InputDialogState extends State<_InputDialog> {
     if (!input.allowedFor(widget.action)) {
       setState(() {
         _detected = input.label;
-        _error = '全屏仅支持按键或鼠标侧键，请重新录入';
+        _error = tr('全屏仅支持按键或鼠标侧键，请重新录入');
       });
       return;
     }
@@ -137,8 +138,8 @@ class _InputDialogState extends State<_InputDialog> {
       _error = conflict == null
           ? null
           : conflict == widget.action
-          ? '该功能另一键位已使用此输入'
-          : '已用于“${conflict.label}”，请先移除该功能的绑定或选择其他输入';
+          ? tr('该功能另一键位已使用此输入')
+          : tr('已用于“{0}”，请先移除该功能的绑定或选择其他输入', [conflict.label]);
       if (conflict == null) {
         _draft = _draft.setSlot(widget.action, _active, input);
         _changed = true;
@@ -212,7 +213,7 @@ class _InputDialogState extends State<_InputDialog> {
     final conflict = _draft.resetConflict(widget.action);
     if (conflict != null) {
       setState(() {
-        _error = '默认输入已用于“${conflict.label}”，请先移除该功能的绑定';
+        _error = tr('默认输入已用于“{0}”，请先移除该功能的绑定', [conflict.label]);
       });
       return;
     }
@@ -230,7 +231,7 @@ class _InputDialogState extends State<_InputDialog> {
     final slots = _draft.slots(widget.action);
     final colors = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: Text('设置${widget.action.label}'),
+      title: Text(tr('设置{0}', [widget.action.label])),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -238,7 +239,7 @@ class _InputDialogState extends State<_InputDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('选择键位后，在下方录入区域按键、滚动鼠标或按鼠标中键/侧键，支持组合键。'),
+              Text(tr('选择键位后，在下方录入区域按键、滚动鼠标或按鼠标中键/侧键，支持组合键。')),
               const SizedBox(height: 12),
               Row(
                 spacing: 8,
@@ -246,8 +247,8 @@ class _InputDialogState extends State<_InputDialog> {
                   for (var i = 0; i < 2; i++)
                     Expanded(
                       child: _SlotCard(
-                        title: '键位 ${i + 1}',
-                        label: slots[i]?.label ?? '未绑定',
+                        title: tr('键位 {0}', [i + 1]),
+                        label: slots[i]?.label ?? tr('未绑定'),
                         selected: _active == i,
                         onSelect: () => _selectSlot(i),
                         onClear: slots[i] == null ? null : () => _clearSlot(i),
@@ -278,8 +279,10 @@ class _InputDialogState extends State<_InputDialog> {
                         ),
                         child: Text(
                           _detected == null
-                              ? '正在录入键位 ${_active + 1}：请按下按键、滚动鼠标或按鼠标侧键…'
-                              : '已检测（键位 ${_active + 1}）：$_detected',
+                              ? tr('正在录入键位 {0}：请按下按键、滚动鼠标或按鼠标侧键…', [
+                                  _active + 1,
+                                ])
+                              : tr('已检测（键位 {0}）：{1}', [_active + 1, _detected]),
                         ),
                       ),
                     ),
@@ -295,16 +298,16 @@ class _InputDialogState extends State<_InputDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: _reset, child: const Text('恢复默认')),
+        TextButton(onPressed: _reset, child: Text(tr('恢复默认'))),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(tr('取消')),
         ),
         FilledButton(
           onPressed: !_changed || _error != null
               ? null
               : () => Navigator.pop(context, _draft.slots(widget.action)),
-          child: const Text('保存'),
+          child: Text(tr('保存')),
         ),
       ],
     );
@@ -368,7 +371,7 @@ class _SlotCard extends StatelessWidget {
               if (onClear != null)
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 18),
-                  tooltip: '清除',
+                  tooltip: tr('清除'),
                   visualDensity: VisualDensity.compact,
                   onPressed: onClear,
                 ),

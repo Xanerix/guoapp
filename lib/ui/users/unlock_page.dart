@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../app_scope.dart';
 import '../settings/backup_actions.dart';
@@ -72,7 +73,7 @@ class _UnlockPageState extends State<UnlockPage> {
                     played: _entered,
                     index: 1,
                     child: _Heading(
-                      title: error == null ? '选择用户' : '本地记录已锁定',
+                      title: error == null ? tr('选择用户') : tr('本地记录已锁定'),
                       message: error,
                     ),
                   ),
@@ -87,7 +88,7 @@ class _UnlockPageState extends State<UnlockPage> {
                             ProfileTile(
                               key: ValueKey('profile-${profile.id}'),
                               profile: profile,
-                              subtitle: profile.admin ? '管理员' : '普通用户',
+                              subtitle: profile.admin ? tr('管理员') : tr('普通用户'),
                               autofocus: index == 0,
                               onTap: () =>
                                   switchToProfile(context, store, profile),
@@ -105,7 +106,7 @@ class _UnlockPageState extends State<UnlockPage> {
                             ? null
                             : () =>
                                   _run(() => recoverBackupFile(context, store)),
-                        child: const Text('从备份恢复'),
+                        child: Text(tr('从备份恢复')),
                       ),
                     ),
                     FocusRing(
@@ -115,7 +116,7 @@ class _UnlockPageState extends State<UnlockPage> {
                         onPressed: _busy
                             ? null
                             : () => _run(() => exportRecoveryFile(store)),
-                        child: const Text('导出原始配置'),
+                        child: Text(tr('导出原始配置')),
                       ),
                     ),
                     FocusRing(
@@ -128,7 +129,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                 await store.reload();
                                 return null;
                               }),
-                        child: const Text('重新读取'),
+                        child: Text(tr('重新读取')),
                       ),
                     ),
                   ],

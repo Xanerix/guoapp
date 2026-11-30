@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'app_build.dart';
@@ -19,8 +20,8 @@ class BackgroundDownloads {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'zhenguojian_downloads',
-        channelName: '$appName下载',
-        channelDescription: '后台下载和媒体处理进度',
+        channelName: tr('{0}下载', [appName]),
+        channelDescription: tr('后台下载和媒体处理进度'),
         onlyAlertOnce: true,
       ),
       iosNotificationOptions: const IOSNotificationOptions(
@@ -48,15 +49,13 @@ class BackgroundDownloads {
       serviceId: 2406,
       serviceTypes: [ForegroundServiceTypes.dataSync],
       notificationTitle: appName,
-      notificationText: '正在准备后台任务',
-      notificationButtons: [
-        const NotificationButton(id: 'pause', text: '暂停下载'),
-      ],
+      notificationText: tr('正在准备后台任务'),
+      notificationButtons: [NotificationButton(id: 'pause', text: tr('暂停下载'))],
       callback: downloadServiceEntry,
     );
     if (result is ServiceRequestFailure) {
       DiaryService.add('[Download] 后台下载服务启动失败：${result.error}');
-      throw AppFailure('后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。');
+      throw AppFailure(tr('后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。'));
     }
   }
 }
@@ -98,17 +97,20 @@ class DownloadTaskHandler extends TaskHandler {
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
         notificationText: active.isNotEmpty
-            ? '${active.length} 集下载中 · ${(bytes / 1048576).toStringAsFixed(1)} MB'
+            ? tr('{0} 集下载中 · {1} MB', [
+                active.length,
+                (bytes / 1048576).toStringAsFixed(1),
+              ])
             : work > 0 && converting > 0
-            ? '$converting 集正在处理'
+            ? tr('{0} 集正在处理', [converting])
             : work > 0
-            ? '正在合并或迁移本地视频'
-            : '下载已完成或暂停',
+            ? tr('正在合并或迁移本地视频')
+            : tr('下载已完成或暂停'),
       );
     } catch (_) {
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
-        notificationText: '正在等待下载任务',
+        notificationText: tr('正在等待下载任务'),
       );
     } finally {
       _polling = false;

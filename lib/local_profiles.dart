@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'app_language.dart';
 import 'models.dart';
 
 class LocalProfile {
@@ -54,7 +55,7 @@ class LocalProfile {
         (salt.isNotEmpty &&
             (!RegExp(r'^[a-f0-9]{32}$').hasMatch(salt) ||
                 !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)))) {
-      throw const FormatException('用户配置无效');
+      throw FormatException(tr('用户配置无效'));
     }
     return LocalProfile(
       id: id,

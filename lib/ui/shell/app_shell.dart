@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../download_converter.dart';
 import '../../merge_queue.dart';
 import '../../download_overview.dart';
@@ -30,8 +31,9 @@ enum AppTab {
   history('历史', Icons.history_rounded, Icons.history_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
 
-  const AppTab(this.label, this.icon, this.selectedIcon);
-  final String label;
+  const AppTab(this._label, this.icon, this.selectedIcon);
+  final String _label;
+  String get label => tr(_label);
   final IconData icon;
   final IconData selectedIcon;
 }
@@ -255,7 +257,7 @@ class AppShellState extends State<AppShell> {
         content: Text(
           task.state == MergeState.done
               ? '「${task.fileName}」${task.message}'
-              : '「${task.fileName}」合并失败：${task.message}',
+              : tr('「{0}」合并失败：{1}', [task.fileName, task.message]),
         ),
       ),
     );
@@ -297,7 +299,7 @@ class AppShellState extends State<AppShell> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(content: Text('再按一次返回退出应用'), duration: window),
+        SnackBar(content: Text(tr('再按一次返回退出应用')), duration: window),
       );
   }
 
@@ -626,7 +628,7 @@ class _SideBarState extends State<_SideBar> {
                           : Center(
                               child: BarButton(
                                 icon: Icons.menu_rounded,
-                                tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                                tooltip: expanded ? tr('收起侧栏') : tr('展开侧栏'),
                                 onPressed: onToggle,
                               ),
                             ),

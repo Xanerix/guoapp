@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../app_scope.dart';
 import '../users/password_dialog.dart';
@@ -44,7 +45,7 @@ class _DataCardState extends State<DataCard> {
     final messenger = ScaffoldMessenger.of(context);
     await saveSetting(context, () async {
       await AppScope.of(context).repository.clearCache();
-      messenger.showSnackBar(const SnackBar(content: Text('缓存已清理')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('缓存已清理'))));
     });
     if (!mounted) return;
     setState(() => _clearing = false);
@@ -56,9 +57,9 @@ class _DataCardState extends State<DataCard> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除全部数据？'),
-        content: const Text(
-          '将删除所有用户、追剧、观看记录、设置、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。',
+        title: Text(tr('删除全部数据？')),
+        content: Text(
+          tr('将删除所有用户、追剧、观看记录、设置、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。'),
         ),
         actions: [
           FocusRing(
@@ -66,7 +67,7 @@ class _DataCardState extends State<DataCard> {
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
           ),
           FocusRing(
@@ -77,7 +78,7 @@ class _DataCardState extends State<DataCard> {
                 foregroundColor: Theme.of(context).colorScheme.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
+              child: Text(tr('删除')),
             ),
           ),
         ],
@@ -88,7 +89,7 @@ class _DataCardState extends State<DataCard> {
     if (store.adminProtected &&
         !await showPasswordDialog(
           context,
-          title: '验证管理员',
+          title: tr('验证管理员'),
           onSubmit: store.verifyAdmin,
         )) {
       return;
@@ -99,14 +100,14 @@ class _DataCardState extends State<DataCard> {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const PopScope(
+      builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
           content: Row(
             spacing: 20,
             children: [
               CircularProgressIndicator(),
-              Expanded(child: Text('正在删除，请保持应用运行…')),
+              Expanded(child: Text(tr('正在删除，请保持应用运行…'))),
             ],
           ),
         ),
@@ -133,12 +134,12 @@ class _DataCardState extends State<DataCard> {
       builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
-          title: const Text('数据已删除'),
+          title: Text(tr('数据已删除')),
           content: SelectableText(
             [
               if (leftover.isNotEmpty)
-                '以下文件没能删除，请退出后手动删除：\n${leftover.join('\n')}',
-              if (Platform.isIOS) '请从后台划掉应用后重新打开。',
+                tr('以下文件没能删除，请退出后手动删除：\n{0}', [leftover.join('\n')]),
+              if (Platform.isIOS) tr('请从后台划掉应用后重新打开。'),
             ].join('\n\n'),
           ),
           actions: [
@@ -146,7 +147,7 @@ class _DataCardState extends State<DataCard> {
               FilledButton(
                 autofocus: true,
                 onPressed: () => exit(0),
-                child: const Text('退出应用'),
+                child: Text(tr('退出应用')),
               ),
           ],
         ),
@@ -161,17 +162,17 @@ class _DataCardState extends State<DataCard> {
     return SettingsCard(
       children: [
         SettingsTile(
-          title: '清理缓存',
+          title: tr('清理缓存'),
           subtitle: [
-            if (bytes != null) '已用 ${storageSize(bytes)}',
-            '海报、目录和榜单会重新加载',
+            if (bytes != null) tr('已用 {0}', [storageSize(bytes)]),
+            tr('海报、目录和榜单会重新加载'),
           ].join(' · '),
           enabled: !_clearing,
           onTap: _clearCache,
         ),
         SettingsTile(
-          title: '删除全部数据',
-          subtitle: admin ? '删除用户、记录、设置、模块、缓存和已下载的视频，完成后退出应用' : '需要管理员',
+          title: tr('删除全部数据'),
+          subtitle: admin ? tr('删除用户、记录、设置、模块、缓存和已下载的视频，完成后退出应用') : tr('需要管理员'),
           enabled: admin,
           onTap: _deleteAll,
         ),

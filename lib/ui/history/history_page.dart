@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
@@ -93,9 +94,11 @@ class _HistoryPageState extends State<HistoryPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(clear ? '清空观看记录？' : '删除 ${ids.length} 条观看记录？'),
+        title: Text(clear ? tr('清空观看记录？') : tr('删除 {0} 条观看记录？', [ids.length])),
         content: Text(
-          clear ? '将删除当前列出的 ${ids.length} 条观看记录，追剧不受影响。' : '追剧不受影响。',
+          clear
+              ? tr('将删除当前列出的 {0} 条观看记录，追剧不受影响。', [ids.length])
+              : tr('追剧不受影响。'),
         ),
         actions: [
           FocusRing(
@@ -103,7 +106,7 @@ class _HistoryPageState extends State<HistoryPage> {
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
           ),
           FocusRing(
@@ -114,7 +117,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 foregroundColor: colors.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: Text(clear ? '清空' : '删除'),
+              child: Text(clear ? tr('清空') : tr('删除')),
             ),
           ),
         ],
@@ -168,7 +171,7 @@ class _HistoryPageState extends State<HistoryPage> {
   };
 
   Widget _search({double height = 40, FocusNode? focusNode}) => SearchField(
-    hint: '搜索观看记录',
+    hint: tr('搜索观看记录'),
     controller: _query,
     focusNode: focusNode,
     height: height,
@@ -203,13 +206,13 @@ class _HistoryPageState extends State<HistoryPage> {
 
   List<Widget> _browseActions(_View view, {bool icons = true}) => [
     _textButton(
-      '编辑',
+      tr('编辑'),
       view.shown.isEmpty ? null : _startEditing,
       icon: icons ? Icons.check_box_outlined : null,
       focusNode: _editButton,
     ),
     _textButton(
-      '清空',
+      tr('清空'),
       view.shown.isEmpty ? null : () => _remove(_ids(view), clear: true),
       icon: icons ? Icons.delete_outline_rounded : null,
     ),
@@ -219,7 +222,7 @@ class _HistoryPageState extends State<HistoryPage> {
     final all = _ids(view);
     final everything = view.selection!.length == all.length;
     return _textButton(
-      everything ? '取消全选' : '全选',
+      everything ? tr('取消全选') : tr('全选'),
       () => setState(() => _selection = everything ? {} : all),
     );
   }
@@ -238,7 +241,7 @@ class _HistoryPageState extends State<HistoryPage> {
             ? null
             : () => _remove(selection, clear: false),
         icon: const Icon(Icons.delete_outline_rounded, size: 18),
-        label: const Text('删除'),
+        label: Text(tr('删除')),
       ),
     );
   }
@@ -246,7 +249,7 @@ class _HistoryPageState extends State<HistoryPage> {
   List<Widget> _editActions(_View view) => [
     _selectAll(view),
     _deleteButton(view),
-    _textButton('完成', _finishEditing),
+    _textButton(tr('完成'), _finishEditing),
   ];
 
   Widget _title(_View view, double size) => Semantics(
@@ -256,7 +259,9 @@ class _HistoryPageState extends State<HistoryPage> {
       alignment: AlignmentDirectional.centerStart,
       child: Text(
         key: ValueKey(view.selection == null),
-        view.selection == null ? '观看记录' : '已选择 ${view.selection!.length} 部',
+        view.selection == null
+            ? tr('观看记录')
+            : tr('已选择 {0} 部', [view.selection!.length]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: size, fontWeight: FontWeight.w800),
@@ -292,7 +297,7 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget? _sources(_View view, {required double inset, bool scroll = false}) {
     if (view.sources.length < 2) return null;
     final chips = [
-      _sourceChip('', '全部', view),
+      _sourceChip('', tr('全部'), view),
       for (final site in view.sources) _sourceChip(site.id, site.name, view),
     ];
     if (scroll) {
@@ -318,7 +323,7 @@ class _HistoryPageState extends State<HistoryPage> {
               leading: selection == null
                   ? null
                   : IconButton(
-                      tooltip: '退出编辑',
+                      tooltip: tr('退出编辑'),
                       onPressed: _finishEditing,
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -327,7 +332,9 @@ class _HistoryPageState extends State<HistoryPage> {
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
                   key: ValueKey(selection == null),
-                  selection == null ? '观看记录' : '已选择 ${selection.length} 部',
+                  selection == null
+                      ? tr('观看记录')
+                      : tr('已选择 {0} 部', [selection.length]),
                 ),
               ),
               actions: [
@@ -358,15 +365,15 @@ class _HistoryPageState extends State<HistoryPage> {
                 child: selection == null
                     ? PageHeader(
                         key: const ValueKey(false),
-                        title: '观看记录',
+                        title: tr('观看记录'),
                         actions: _browseActions(view, icons: false),
                       )
                     : PageHeader(
                         key: const ValueKey(true),
-                        title: '已选择 ${selection.length} 部',
+                        title: tr('已选择 {0} 部', [selection.length]),
                         actions: [
                           _selectAll(view),
-                          _textButton('完成', _finishEditing),
+                          _textButton(tr('完成'), _finishEditing),
                         ],
                       ),
               ),
@@ -412,7 +419,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                 : const BackButton(key: ValueKey(false))
                           : IconButton(
                               key: const ValueKey(true),
-                              tooltip: '退出编辑',
+                              tooltip: tr('退出编辑'),
                               onPressed: _finishEditing,
                               icon: const Icon(Icons.close_rounded),
                             ),
@@ -522,11 +529,11 @@ class _HistoryPageState extends State<HistoryPage> {
                 scale: true,
                 child: StatusView(
                   key: ValueKey(view.history.isEmpty),
-                  title: view.history.isEmpty ? '还没有观看记录' : '没有匹配的记录',
+                  title: view.history.isEmpty ? tr('还没有观看记录') : tr('没有匹配的记录'),
                   message: view.history.isEmpty
                       ? missingSourceHint(
                           widget.store.missingSourceRecords().history,
-                          '条观看记录',
+                          tr('条观看记录'),
                         )
                       : null,
                   icon: view.history.isEmpty
@@ -608,17 +615,17 @@ class _HistoryPageState extends State<HistoryPage> {
   }) {
     final drama = entry.drama;
     final total = drama.episodes;
-    final long = '看到第 ${entry.episode} 集 / 共 $total 集';
+    final long = tr('看到第 {0} 集 / 共 {1} 集', [entry.episode, total]);
     return ProgressPoster(
       drama: drama,
       width: width,
       focusNode: focusNode,
       progress: total > 0 ? entry.episode / total : 0,
       caption: total > 0 && entry.episode >= total && entry.finished
-          ? '已看完'
+          ? tr('已看完')
           : total > 0 && _fits(context, long, width)
           ? long
-          : '看到第 ${entry.episode} 集',
+          : tr('看到第 {0} 集', [entry.episode]),
       tag: SourceSite.byId(drama.source).name,
       selected: selection?.contains(drama.id),
       onTap: selection == null

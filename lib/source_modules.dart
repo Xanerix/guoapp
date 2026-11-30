@@ -1,3 +1,5 @@
+import 'app_language.dart';
+
 class SourceModule {
   const SourceModule({
     required this.id,
@@ -93,21 +95,23 @@ bool isNewerModuleVersion(String latest, String installed) {
   return false;
 }
 
-const moduleCapabilityNames = {
-  'search': '搜索',
-  'account': '账号登录',
-  'suggestions': '搜索联想',
-  'recommendations': '推荐',
-  'danmaku': '弹幕',
-  'devices': '设备注册',
-  'rankings': '榜单',
-  'seasons': '分季',
-  'cover': '封面',
-  'metadata': '补充信息',
-  'catalogState': '目录状态',
+Map<String, String> get moduleCapabilityNames => {
+  'search': tr('搜索'),
+  'account': tr('账号登录'),
+  'suggestions': tr('搜索联想'),
+  'recommendations': tr('推荐'),
+  'danmaku': tr('弹幕'),
+  'devices': tr('设备注册'),
+  'rankings': tr('榜单'),
+  'seasons': tr('分季'),
+  'cover': tr('封面'),
+  'metadata': tr('补充信息'),
+  'catalogState': tr('目录状态'),
 };
 
 String? missingSourceHint(Map<String, int> counts, String unit) {
   final total = counts.values.fold(0, (sum, count) => sum + count);
-  return total == 0 ? null : '有 $total $unit来自未安装的站源，在 我的 › 模块 安装后恢复显示';
+  return total == 0
+      ? null
+      : tr('有 {0} {1}来自未安装的站源，在 我的 › 模块 安装后恢复显示', [total, unit]);
 }

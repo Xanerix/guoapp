@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:path/path.dart' as path;
 
 import 'app_device.dart';
+import 'app_language.dart';
 import 'core_bridge.dart';
 import 'download_collections.dart';
 import 'download_merge.dart';
@@ -10,7 +11,10 @@ import 'models.dart';
 
 String exportFileName(String title, int number, int episodes) {
   final width = max(2, '${max(number, episodes)}'.length);
-  return '${safeFileName(title)} 第${'$number'.padLeft(width, '0')}集.mp4';
+  return tr('{0} 第{1}集.mp4', [
+    safeFileName(title),
+    '$number'.padLeft(width, '0'),
+  ]);
 }
 
 Future<void> exportDownload(
@@ -23,7 +27,7 @@ Future<void> exportDownload(
       !plan.local ||
       plan.decryptionKey.isNotEmpty ||
       path.extension(plan.url).toLowerCase() != '.mp4') {
-    throw AppFailure('第 ${job.episode.number} 集还没有处理成 mp4，暂时不能导出');
+    throw AppFailure(tr('第 {0} 集还没有处理成 mp4，暂时不能导出', [job.episode.number]));
   }
   await AppDevice.exportVideo(
     plan.url,
@@ -33,6 +37,8 @@ Future<void> exportDownload(
   if (!delete) return;
   final result = await controlDownloadJobs(repository, 'remove', [job.id]);
   if (result.failures.isNotEmpty) {
-    throw AppFailure('已导出，但 App 内副本未能删除：${result.failures.values.first}');
+    throw AppFailure(
+      tr('已导出，但 App 内副本未能删除：{0}', [result.failures.values.first]),
+    );
   }
 }

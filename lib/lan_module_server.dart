@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'app_language.dart';
+
 import 'package:path/path.dart' as path;
 
 sealed class LanModulePayload {
@@ -61,12 +63,7 @@ Future<List<String>> localLanAddresses() async {
 }
 
 class LanModuleServer {
-  LanModuleServer._(
-    this._server,
-    this.token,
-    this.addresses,
-    this._directory,
-  ) {
+  LanModuleServer._(this._server, this.token, this.addresses, this._directory) {
     _server.listen(_handle, onError: (_, _) {});
   }
 
@@ -115,9 +112,11 @@ class LanModuleServer {
 
   Future<void> _handle(HttpRequest request) async {
     try {
-      final segments = request.uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      final segments = request.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .toList();
       if (segments.isEmpty || segments.first != token) {
-        await _respond(request, HttpStatus.notFound, '页面不存在');
+        await _respond(request, HttpStatus.notFound, tr('页面不存在'));
         return;
       }
       final route = segments.length == 1 ? '' : segments.sublist(1).join('/');
@@ -138,28 +137,32 @@ class LanModuleServer {
         await _handleUpload(request);
         return;
       }
-      await _respond(request, HttpStatus.methodNotAllowed, '不支持的请求');
+      await _respond(request, HttpStatus.methodNotAllowed, tr('不支持的请求'));
     } catch (_) {
       try {
-        await _respond(request, HttpStatus.internalServerError, '处理失败，请重试');
+        await _respond(request, HttpStatus.internalServerError, tr('处理失败，请重试'));
       } catch (_) {}
     }
   }
 
   Future<void> _handleUrl(HttpRequest request) async {
     if (_received.isCompleted) {
-      await _respond(request, HttpStatus.conflict, '已收到安装包，请在目标设备确认');
+      await _respond(request, HttpStatus.conflict, tr('已收到安装包，请在目标设备确认'));
       return;
     }
     final bytes = await _readLimited(request, _maxUrlLength * 4);
     if (bytes == null) {
-      await _respond(request, HttpStatus.requestEntityTooLarge, '地址过长');
+      await _respond(request, HttpStatus.requestEntityTooLarge, tr('地址过长'));
       return;
     }
     final contentType = request.headers.contentType?.mimeType ?? '';
     String raw;
     if (contentType == 'application/x-www-form-urlencoded') {
-      raw = Uri.splitQueryString(utf8.decode(bytes, allowMalformed: true))['url'] ?? '';
+      raw =
+          Uri.splitQueryString(
+            utf8.decode(bytes, allowMalformed: true),
+          )['url'] ??
+          '';
     } else {
       raw = utf8.decode(bytes, allowMalformed: true);
     }
@@ -173,33 +176,41 @@ class LanModuleServer {
       await _respond(
         request,
         HttpStatus.badRequest,
-        '请填写以 http:// 或 https:// 开头的下载地址',
+        tr('请填写以 http:// 或 https:// 开头的下载地址'),
       );
       return;
     }
     if (!_received.isCompleted) {
       _received.complete(LanModuleUrl(trimmed));
     }
-    await _respond(request, HttpStatus.ok, '已发送下载地址，请在设备屏幕上确认安装');
+    await _respond(request, HttpStatus.ok, tr('已发送下载地址，请在设备屏幕上确认安装'));
   }
 
   Future<void> _handleUpload(HttpRequest request) async {
     if (_received.isCompleted) {
-      await _respond(request, HttpStatus.conflict, '已收到安装包，请在目标设备确认');
+      await _respond(request, HttpStatus.conflict, tr('已收到安装包，请在目标设备确认'));
       return;
     }
     final declared = request.contentLength;
     if (declared > _maxUploadBytes) {
-      await _respond(request, HttpStatus.requestEntityTooLarge, '文件超过 8 MB');
+      await _respond(
+        request,
+        HttpStatus.requestEntityTooLarge,
+        tr('文件超过 8 MB'),
+      );
       return;
     }
     final bytes = await _readLimited(request, _maxUploadBytes);
     if (bytes == null) {
-      await _respond(request, HttpStatus.requestEntityTooLarge, '文件超过 8 MB');
+      await _respond(
+        request,
+        HttpStatus.requestEntityTooLarge,
+        tr('文件超过 8 MB'),
+      );
       return;
     }
     if (bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4B) {
-      await _respond(request, HttpStatus.badRequest, '请选择有效的 .zip 模块安装包');
+      await _respond(request, HttpStatus.badRequest, tr('请选择有效的 .zip 模块安装包'));
       return;
     }
     if (!await _directory.exists()) {
@@ -210,7 +221,7 @@ class LanModuleServer {
     if (!_received.isCompleted) {
       _received.complete(LanModuleFile(file.path));
     }
-    await _respond(request, HttpStatus.ok, '已上传安装包，请在设备屏幕上确认安装');
+    await _respond(request, HttpStatus.ok, tr('已上传安装包，请在设备屏幕上确认安装'));
   }
 
   Future<List<int>?> _readLimited(HttpRequest request, int limit) async {
@@ -237,12 +248,13 @@ class LanModuleServer {
   }
 }
 
-String _pageHtml(String token) => '''<!doctype html>
-<html lang="zh-CN">
+String _pageHtml(String token) =>
+    '''<!doctype html>
+<html lang="${englishActive ? 'en' : 'zh-CN'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>局域网安装模块</title>
+<title>${tr('局域网安装模块')}</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:24px 16px;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f7;color:#1d1d1f}
@@ -260,17 +272,17 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <main>
-<h1>局域网安装模块</h1>
-<p class="hint">提交模块下载地址或本地 .zip 安装包，提交后请在目标设备确认安装。</p>
+<h1>${tr('局域网安装模块')}</h1>
+<p class="hint">${tr('提交模块下载地址或本地 .zip 安装包，提交后请在目标设备确认安装。')}</p>
 <section class="card">
-<h2>发送下载地址</h2>
+<h2>${tr('发送下载地址')}</h2>
 <input id="url" type="url" placeholder="https://…/module.zip" autocomplete="off">
-<button id="sendUrl" type="button">发送地址</button>
+<button id="sendUrl" type="button">${tr('发送地址')}</button>
 </section>
 <section class="card">
-<h2>上传本地安装包</h2>
+<h2>${tr('上传本地安装包')}</h2>
 <input id="file" type="file" accept=".zip,application/zip">
-<button id="sendFile" type="button">上传 .zip 文件</button>
+<button id="sendFile" type="button">${tr('上传 .zip 文件')}</button>
 </section>
 <div id="msg" role="status"></div>
 </main>
@@ -289,32 +301,32 @@ function lock(on) {
 }
 urlBtn.onclick = async () => {
   const value = document.getElementById('url').value.trim();
-  if (!value) return setMsg('请先输入下载地址', true);
+  if (!value) return setMsg(${jsonEncode(tr('请先输入下载地址'))}, true);
   lock(true);
-  setMsg('正在发送…', false);
+  setMsg(${jsonEncode(tr('正在发送…'))}, false);
   try {
     const res = await fetch(base + 'url', { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: value });
     const text = await res.text();
     setMsg(text, !res.ok);
     if (!res.ok) lock(false);
   } catch (e) {
-    setMsg('发送失败，请确认与目标设备在同一局域网', true);
+    setMsg(${jsonEncode(tr('发送失败，请确认与目标设备在同一局域网'))}, true);
     lock(false);
   }
 };
 fileBtn.onclick = async () => {
   const file = document.getElementById('file').files[0];
-  if (!file) return setMsg('请先选择 .zip 文件', true);
-  if (file.size > 8 * 1024 * 1024) return setMsg('文件超过 8 MB', true);
+  if (!file) return setMsg(${jsonEncode(tr('请先选择 .zip 文件'))}, true);
+  if (file.size > 8 * 1024 * 1024) return setMsg(${jsonEncode(tr('文件超过 8 MB'))}, true);
   lock(true);
-  setMsg('正在上传…', false);
+  setMsg(${jsonEncode(tr('正在上传…'))}, false);
   try {
     const res = await fetch(base + 'upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
     const text = await res.text();
     setMsg(text, !res.ok);
     if (!res.ok) lock(false);
   } catch (e) {
-    setMsg('上传失败，请确认与目标设备在同一局域网', true);
+    setMsg(${jsonEncode(tr('上传失败，请确认与目标设备在同一局域网'))}, true);
     lock(false);
   }
 };

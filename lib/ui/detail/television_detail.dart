@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -542,12 +543,12 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final status = [
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
-      if (count > 0) '共 $count 集',
+      if (count > 0) tr('共 {0} 集', [count]),
     ].join(' · ');
     final meta = [
       if (drama.score.isNotEmpty)
         TextSpan(
-          text: '${drama.score} 分',
+          text: tr('{0} 分', [drama.score]),
           style: const TextStyle(
             color: _scoreColor,
             fontWeight: FontWeight.w700,
@@ -664,20 +665,20 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         ? null
         : _episodes[_details.resumeIndex].number;
     final play = episode == null
-        ? '播放'
+        ? tr('播放')
         : watch != null
-        ? '继续播放 第 $episode 集'
-        : '播放 第 $episode 集';
+        ? tr('继续播放 第 {0} 集', [episode])
+        : tr('播放 第 {0} 集', [episode]);
     final followed = widget.store.isFavorite(_details.drama.id);
     final buttons = [
       (Icons.play_arrow_outlined, play, FontWeight.w700, 22.0),
       (
         followed ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-        followed ? '已追剧' : '追剧',
+        followed ? tr('已追剧') : tr('追剧'),
         FontWeight.w500,
         20.0,
       ),
-      (Icons.notes_rounded, '简介', FontWeight.w500, 20.0),
+      (Icons.notes_rounded, tr('简介'), FontWeight.w500, 20.0),
     ].take(_actionCount);
     return Row(
       spacing: 12,

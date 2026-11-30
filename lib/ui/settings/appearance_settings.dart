@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../theme_color.dart';
 import '../app_scope.dart';
@@ -9,14 +10,18 @@ import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'settings_rows.dart';
 
-const themeModes = {'light': '浅色', 'dark': '深色', 'system': '跟随系统'};
+Map<String, String> get themeModes => {
+  'light': tr('浅色'),
+  'dark': tr('深色'),
+  'system': tr('跟随系统'),
+};
 
-const displayModes = {
-  'auto': '自动识别设备',
-  'television': '电视',
-  'phone': '手机',
-  'pad': '平板',
-  'window': '窗口',
+Map<String, String> get displayModes => {
+  'auto': tr('自动识别设备'),
+  'television': tr('电视'),
+  'phone': tr('手机'),
+  'pad': tr('平板'),
+  'window': tr('窗口'),
 };
 
 Map<String, String> get availableDisplayModes => {
@@ -26,6 +31,9 @@ Map<String, String> get availableDisplayModes => {
 
 String platformDisplayMode(String mode) =>
     mode == 'window' && !desktopPlatform ? 'pad' : mode;
+
+String _languageLabel(String key) =>
+    key == 'system' ? tr(appLanguages[key]!) : appLanguages[key]!;
 
 class AppearanceSettings extends StatelessWidget {
   const AppearanceSettings({super.key, required this.store});
@@ -43,12 +51,34 @@ class AppearanceSettings extends StatelessWidget {
         GroupCard(
           children: [
             SettingsTile(
-              title: '主题模式',
+              title: tr('语言'),
+              subtitle: _languageLabel(store.language),
+              onTap: () async {
+                final selection = await showOptionDialog(
+                  context,
+                  title: tr('语言'),
+                  options: {
+                    for (final key in appLanguages.keys)
+                      key: _languageLabel(key),
+                  },
+                  selected: store.language,
+                );
+                if (selection != null && context.mounted) {
+                  await saveSetting(
+                    context,
+                    () => store.setLanguage(selection),
+                  );
+                }
+              },
+            ),
+            const Divider(indent: 16, endIndent: 16),
+            SettingsTile(
+              title: tr('主题模式'),
               subtitle: themeModes[store.themeMode] ?? themeModes['system']!,
               onTap: () async {
                 final selection = await showOptionDialog(
                   context,
-                  title: '主题模式',
+                  title: tr('主题模式'),
                   options: themeModes,
                   selected: store.themeMode,
                 );
@@ -62,8 +92,8 @@ class AppearanceSettings extends StatelessWidget {
             ),
             const Divider(indent: 16, endIndent: 16),
             SwitchTile(
-              title: '纯黑深色模式',
-              subtitle: '深色时背景改为纯黑，适合 OLED 屏幕',
+              title: tr('纯黑深色模式'),
+              subtitle: tr('深色时背景改为纯黑，适合 OLED 屏幕'),
               value: store.pureBlack,
               onChanged: (value) =>
                   saveSetting(context, () => store.setPureBlack(value)),
@@ -73,11 +103,11 @@ class AppearanceSettings extends StatelessWidget {
               builder: (focusNode) => SwitchListTile(
                 focusNode: focusNode,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                title: const Text('跟随系统取色'),
+                title: Text(tr('跟随系统取色')),
                 subtitle: Text(
                   systemColorAvailable
-                      ? 'Android 12 及以上跟随壁纸，Windows 跟随系统强调色'
-                      : '本机不支持系统取色，使用预设色板',
+                      ? tr('Android 12 及以上跟随壁纸，Windows 跟随系统强调色')
+                      : tr('本机不支持系统取色，使用预设色板'),
                 ),
                 value: following,
                 onChanged: systemColorAvailable
@@ -101,9 +131,9 @@ class AppearanceSettings extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 2,
                       children: [
-                        Text('预设色板', style: text.titleMedium),
+                        Text(tr('预设色板'), style: text.titleMedium),
                         Text(
-                          following ? '关闭「跟随系统取色」后可选' : '选一个种子色生成整套配色',
+                          following ? tr('关闭「跟随系统取色」后可选') : tr('选一个种子色生成整套配色'),
                           style: text.bodyMedium?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -148,8 +178,8 @@ class AppearanceSettings extends StatelessWidget {
         GroupCard(
           children: [
             SwitchTile(
-              title: '发现页显示横幅卡片',
-              subtitle: '关闭后不显示发现页顶部的继续观看与今日推荐横幅',
+              title: tr('发现页显示横幅卡片'),
+              subtitle: tr('关闭后不显示发现页顶部的继续观看与今日推荐横幅'),
               value: store.exploreBanner,
               onChanged: (value) =>
                   saveSetting(context, () => store.setExploreBanner(value)),
@@ -157,16 +187,16 @@ class AppearanceSettings extends StatelessWidget {
             const Divider(indent: 16, endIndent: 16),
             if (!AppScope.of(context).television) ...[
               SwitchTile(
-                title: '在主页底栏显示历史',
-                subtitle: '关闭后仍可在「我的」里打开观看记录',
+                title: tr('在主页底栏显示历史'),
+                subtitle: tr('关闭后仍可在「我的」里打开观看记录'),
                 value: store.historyTab,
                 onChanged: (value) =>
                     saveSetting(context, () => store.setHistoryTab(value)),
               ),
               const Divider(indent: 16, endIndent: 16),
               SwitchTile(
-                title: '在主页显示模糊封面按钮',
-                subtitle: '发现页站源按钮左边显示眼睛按钮，点一下模糊封面，再点恢复',
+                title: tr('在主页显示模糊封面按钮'),
+                subtitle: tr('发现页站源按钮左边显示眼睛按钮，点一下模糊封面，再点恢复'),
                 value: store.blurCoversButton,
                 onChanged: (value) => saveSetting(
                   context,
@@ -175,10 +205,10 @@ class AppearanceSettings extends StatelessWidget {
               ),
               const Divider(indent: 16, endIndent: 16),
               SwitchTile(
-                title: '模糊所有界面的封面',
+                title: tr('模糊所有界面的封面'),
                 subtitle: store.blurCoversButton
-                    ? '关闭后只模糊发现页的封面'
-                    : '需先打开在主页显示模糊封面按钮',
+                    ? tr('关闭后只模糊发现页的封面')
+                    : tr('需先打开在主页显示模糊封面按钮'),
                 value: store.blurCoversButton && store.blurAllCovers,
                 onChanged: store.blurCoversButton
                     ? (value) => saveSetting(
@@ -189,16 +219,16 @@ class AppearanceSettings extends StatelessWidget {
               ),
               const Divider(indent: 16, endIndent: 16),
               SettingsTile(
-                title: '开屏自动模糊封面',
+                title: tr('开屏自动模糊封面'),
                 subtitle: store.blurCoversButton
                     ? coverBlurLaunchModes[store.blurCoversLaunch]!
-                    : '需先打开在主页显示模糊封面按钮',
+                    : tr('需先打开在主页显示模糊封面按钮'),
                 enabled: store.blurCoversButton,
                 onTap: store.blurCoversButton
                     ? () async {
                         final selection = await showOptionDialog(
                           context,
-                          title: '开屏自动模糊封面',
+                          title: tr('开屏自动模糊封面'),
                           options: coverBlurLaunchModes,
                           selected: store.blurCoversLaunch,
                         );
@@ -214,8 +244,8 @@ class AppearanceSettings extends StatelessWidget {
             ],
             if (AppScope.of(context).television)
               SwitchTile(
-                title: '搜索用字母键盘',
-                subtitle: '开启后按确认键弹出字母键盘，可按拼音首字母搜；关闭时使用系统输入法',
+                title: tr('搜索用字母键盘'),
+                subtitle: tr('开启后按确认键弹出字母键盘，可按拼音首字母搜；关闭时使用系统输入法'),
                 value: store.televisionKeyboard,
                 onChanged: (value) => saveSetting(
                   context,
@@ -227,12 +257,12 @@ class AppearanceSettings extends StatelessWidget {
         GroupCard(
           children: [
             SettingsTile(
-              title: '界面模式',
+              title: tr('界面模式'),
               subtitle: displayModes[platformDisplayMode(store.displayMode)]!,
               onTap: () async {
                 final selection = await showOptionDialog(
                   context,
-                  title: '界面模式',
+                  title: tr('界面模式'),
                   options: availableDisplayModes,
                   selected: platformDisplayMode(store.displayMode),
                 );

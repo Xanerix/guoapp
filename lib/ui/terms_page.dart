@@ -3,23 +3,31 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app_build.dart';
+import '../app_language.dart';
 import '../local_store.dart';
 import 'app_scope.dart';
 import 'widgets/focus_ring.dart';
 
 const termsVersion = 2;
-const _clauses = [
-  '$appName 是开源软件，框架与模块商店中的站源模块代码公开，仅供个人学习与技术研究，**不收费，不提供任何付费服务**。',
-  '$appName 与红果短剧及其他各站源的运营方**无任何关联**，未获得其授权或认可；文中提到的名称和商标归各自权利人所有。',
-  '$appName 本身**不存储、不上传、不分发任何影视内容**，所有内容均来自第三方站点，版权归原权利人所有；应用不解除源站 VIP 或其他授权限制。',
-  '除内置的红果外，站源以模块形式由你自行安装，模块会访问安装时列出的第三方站点；**从文件或地址安装的模块未经模块商店收录，请只安装可信来源的模块，由此产生的后果由你自行承担**。',
-  '通过本应用观看或下载的内容仅供试看和个人学习交流，**请于下载后 24 小时内删除**；如喜欢相关作品，请支持正版。',
-  '**不得在任何公开平台（如社交媒体、短视频平台、论坛、公开群组等）宣传、分享本应用及其安装包、下载链接或通过本应用获取的内容**。',
-  '站源内容（包括其中的广告、链接、二维码、联系方式等）均由第三方提供，**请自行鉴别真伪，切勿轻信其中的充值、投资、博彩、兼职等信息**；**由此造成的任何财产损失，作者不承担任何责任**。',
-  '观看记录、追剧和下载等数据只保存在本设备。开启「匿名使用统计」时，启动时发送随机编号、版本号和平台用于统计使用人数，可在设置 › 关于中关闭。',
-  '你应遵守所在地法律法规及各站点的服务条款，**不得将本应用用于违法或商业用途**；**因使用本应用产生的一切后果由你自行承担**。',
-  '本应用按「现状」提供，不对可用性、稳定性或适用性作任何保证，**作者不承担由此造成的任何直接或间接损失**。',
-  '如不同意本条款，**请立即停止使用并卸载本应用**。',
+List<String> get _clauses => [
+  tr('{0} 是开源软件，框架与模块商店中的站源模块代码公开，仅供个人学习与技术研究，**不收费，不提供任何付费服务**。', [appName]),
+  tr('{0} 与红果短剧及其他各站源的运营方**无任何关联**，未获得其授权或认可；文中提到的名称和商标归各自权利人所有。', [appName]),
+  tr(
+    '{0} 本身**不存储、不上传、不分发任何影视内容**，所有内容均来自第三方站点，版权归原权利人所有；应用不解除源站 VIP 或其他授权限制。',
+    [appName],
+  ),
+  tr(
+    '除内置的红果外，站源以模块形式由你自行安装，模块会访问安装时列出的第三方站点；**从文件或地址安装的模块未经模块商店收录，请只安装可信来源的模块，由此产生的后果由你自行承担**。',
+  ),
+  tr('通过本应用观看或下载的内容仅供试看和个人学习交流，**请于下载后 24 小时内删除**；如喜欢相关作品，请支持正版。'),
+  tr('**不得在任何公开平台（如社交媒体、短视频平台、论坛、公开群组等）宣传、分享本应用及其安装包、下载链接或通过本应用获取的内容**。'),
+  tr(
+    '站源内容（包括其中的广告、链接、二维码、联系方式等）均由第三方提供，**请自行鉴别真伪，切勿轻信其中的充值、投资、博彩、兼职等信息**；**由此造成的任何财产损失，作者不承担任何责任**。',
+  ),
+  tr('观看记录、追剧和下载等数据只保存在本设备。开启「匿名使用统计」时，启动时发送随机编号、版本号和平台用于统计使用人数，可在设置 › 关于中关闭。'),
+  tr('你应遵守所在地法律法规及各站点的服务条款，**不得将本应用用于违法或商业用途**；**因使用本应用产生的一切后果由你自行承担**。'),
+  tr('本应用按「现状」提供，不对可用性、稳定性或适用性作任何保证，**作者不承担由此造成的任何直接或间接损失**。'),
+  tr('如不同意本条款，**请立即停止使用并卸载本应用**。'),
 ];
 
 class TermsPage extends StatefulWidget {
@@ -66,7 +74,7 @@ class _TermsPageState extends State<TermsPage> {
       setState(() => _busy = false);
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('保存失败：$failure')));
+      ).showSnackBar(SnackBar(content: Text(tr('保存失败：{0}', [failure]))));
     }
   }
 
@@ -98,7 +106,7 @@ class _TermsPageState extends State<TermsPage> {
                   Semantics(
                     header: true,
                     child: Text(
-                      '$appName 使用条款',
+                      tr('{0} 使用条款', [appName]),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontSize: 22,
@@ -107,7 +115,7 @@ class _TermsPageState extends State<TermsPage> {
                     ),
                   ),
                   Text(
-                    '请逐条阅读并勾选，全部勾选后才能继续。',
+                    tr('请逐条阅读并勾选，全部勾选后才能继续。'),
                     textAlign: TextAlign.center,
                     style: body?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -181,7 +189,11 @@ class _TermsPageState extends State<TermsPage> {
                       onPressed: !_reading && _allChecked && !_busy
                           ? _accept
                           : null,
-                      child: Text(_reading ? '同意并继续（$_remaining 秒）' : '同意并继续'),
+                      child: Text(
+                        _reading
+                            ? tr('同意并继续（{0} 秒）', [_remaining])
+                            : tr('同意并继续'),
+                      ),
                     ),
                   ),
                 ],

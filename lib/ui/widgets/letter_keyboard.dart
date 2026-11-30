@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -93,7 +94,7 @@ class _LetterKeyboardState extends State<_LetterKeyboard> {
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: Text(
-                  _text.isEmpty ? '输入剧名拼音首字母，例如 BDZC' : _text,
+                  _text.isEmpty ? tr('输入剧名拼音首字母，例如 BDZC') : _text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -158,13 +159,13 @@ class _LetterKeyboardState extends State<_LetterKeyboard> {
               ),
             ),
             Expanded(
-              child: _Key(onPressed: () => _edit(''), child: const Text('清空')),
+              child: _Key(onPressed: () => _edit(''), child: Text(tr('清空'))),
             ),
             Expanded(
               child: _Key(
                 filled: true,
                 onPressed: () => Navigator.pop(context, _text.trim()),
-                child: const Text('确定'),
+                child: Text(tr('确定')),
               ),
             ),
           ],
@@ -184,7 +185,9 @@ class _LetterKeyboardState extends State<_LetterKeyboard> {
     if (_matches.isEmpty) {
       return Center(
         child: Text(
-          _text.trim().isEmpty ? '用左侧键盘输入' : '按「确定」搜索「${_text.trim()}」',
+          _text.trim().isEmpty
+              ? tr('用左侧键盘输入')
+              : tr('按「确定」搜索「{0}」', [_text.trim()]),
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,

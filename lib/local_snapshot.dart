@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
+
 class LocalSnapshot {
   LocalSnapshot(this.preferences) {
     reloadValues();
@@ -72,7 +74,7 @@ class LocalSnapshot {
     }
     final decoded = jsonDecode(raw) as Map;
     if (decoded['version'] != 1 || decoded['values'] is! Map) {
-      throw const FormatException('本地配置快照无效');
+      throw FormatException(tr('本地配置快照无效'));
     }
     final values = Map<String, Object>.from(decoded['values'] as Map)
       ..removeWhere(
@@ -80,7 +82,7 @@ class LocalSnapshot {
             _retiredKeys.contains(key) || _retiredLibraryKey.hasMatch(key),
       );
     if (!values.containsKey('profiles')) {
-      throw const FormatException('本地配置快照无效');
+      throw FormatException(tr('本地配置快照无效'));
     }
     _validate(values);
     _values = values;
@@ -96,7 +98,7 @@ class LocalSnapshot {
       }.contains(entry.key.split('.').last);
       if (!owns(entry.key) ||
           (boolean ? entry.value is! bool : entry.value is! String)) {
-        throw const FormatException('本地配置字段无效');
+        throw FormatException(tr('本地配置字段无效'));
       }
     }
   }

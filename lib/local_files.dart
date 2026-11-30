@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_language.dart';
+
 import 'package:path/path.dart' as path;
 
 class LocalFiles {
@@ -49,7 +51,7 @@ class LocalFiles {
         continue;
       }
     }
-    if (found) throw FormatException('$name 内容无法解析');
+    if (found) throw FormatException(tr('{0} 内容无法解析', [name]));
     return null;
   }
 

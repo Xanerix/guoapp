@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'bar_button.dart';
@@ -104,7 +105,7 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
         child: Builder(
           builder: (anchor) => BarButton(
             icon: Icons.grid_view_rounded,
-            tooltip: '全部分类',
+            tooltip: tr('全部分类'),
             onPressed: () => onShowAll(anchor),
           ),
         ),
