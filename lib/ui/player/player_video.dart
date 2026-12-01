@@ -40,48 +40,10 @@ class PlayerVideo extends StatelessWidget {
     final controller = handle.video(player);
     final Widget video;
     if (platform is AndroidExoPlayer) {
-      video = ListenableBuilder(
-        listenable: Listenable.merge([platform.textureId, platform.videoCrop]),
-        builder: (context, _) {
-          final textureId = platform.textureId.value;
-          if (textureId == null) return const ColoredBox(color: Colors.black);
-          final rotation = player.state.videoParams.rotate ?? 0;
-          final crop = platform.videoCrop.value;
-          final texture = Texture(
-            textureId: textureId,
-            filterQuality: FilterQuality.low,
-          );
-          Widget content = texture;
-          if (crop.left > 0 ||
-              crop.top > 0 ||
-              crop.right < 1 ||
-              crop.bottom < 1) {
-            final widthFactor = (crop.right - crop.left).clamp(0.01, 1.0);
-            final heightFactor = (crop.bottom - crop.top).clamp(0.01, 1.0);
-            content = ClipRect(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth / widthFactor;
-                  final height = constraints.maxHeight / heightFactor;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: -crop.left * width,
-                        top: -crop.top * height,
-                        width: width,
-                        height: height,
-                        child: texture,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            );
-          }
-          if (rotation % 360 == 0) return content;
-          return RotatedBox(quarterTurns: (rotation ~/ 90) % 4, child: content);
-        },
+      video = _ExoVideo(
+        session: handle.session,
+        player: player,
+        platform: platform,
       );
     } else if (controller != null) {
       video = Video(
@@ -131,6 +93,133 @@ class PlayerVideo extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+class _ExoVideo extends StatefulWidget {
+  const _ExoVideo({
+    required this.session,
+    required this.player,
+    required this.platform,
+  });
+
+  final PlaybackSession session;
+  final Player player;
+  final AndroidExoPlayer platform;
+
+  @override
+  State<_ExoVideo> createState() => _ExoVideoState();
+}
+
+class _ExoVideoState extends State<_ExoVideo> {
+  final _wakelock = Wakelock();
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_ExoVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player ||
+        oldWidget.session != widget.session) {
+      _unbind(oldWidget.session);
+      _bind();
+    }
+  }
+
+  @override
+  void dispose() {
+    _unbind(widget.session);
+    _wakelock.disable();
+    super.dispose();
+  }
+
+  void _bind() {
+    widget.session.addListener(_syncWakelock);
+    final stream = widget.player.stream;
+    _subscriptions.addAll([
+      stream.playing.listen((_) => _syncWakelock()),
+      stream.buffering.listen((_) => _syncWakelock()),
+      stream.completed.listen((_) => _syncWakelock()),
+    ]);
+    _syncWakelock();
+  }
+
+  void _unbind(PlaybackSession session) {
+    session.removeListener(_syncWakelock);
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _subscriptions.clear();
+  }
+
+  void _syncWakelock() {
+    final state = widget.player.state;
+    final session = widget.session;
+    final active =
+        state.playing ||
+        (widget.player == session.player &&
+            !session.paused &&
+            session.error == null &&
+            state.buffering &&
+            !state.completed);
+    if (active) {
+      _wakelock.enable();
+    } else {
+      _wakelock.disable();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final platform = widget.platform;
+    return ListenableBuilder(
+      listenable: Listenable.merge([platform.textureId, platform.videoCrop]),
+      builder: (context, _) {
+        final textureId = platform.textureId.value;
+        if (textureId == null) return const ColoredBox(color: Colors.black);
+        final rotation = widget.player.state.videoParams.rotate ?? 0;
+        final crop = platform.videoCrop.value;
+        final texture = Texture(
+          textureId: textureId,
+          filterQuality: FilterQuality.low,
+        );
+        Widget content = texture;
+        if (crop.left > 0 ||
+            crop.top > 0 ||
+            crop.right < 1 ||
+            crop.bottom < 1) {
+          final widthFactor = (crop.right - crop.left).clamp(0.01, 1.0);
+          final heightFactor = (crop.bottom - crop.top).clamp(0.01, 1.0);
+          content = ClipRect(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth / widthFactor;
+                final height = constraints.maxHeight / heightFactor;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: -crop.left * width,
+                      top: -crop.top * height,
+                      width: width,
+                      height: height,
+                      child: texture,
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        }
+        if (rotation % 360 == 0) return content;
+        return RotatedBox(quarterTurns: (rotation ~/ 90) % 4, child: content);
+      },
     );
   }
 }
