@@ -62,6 +62,7 @@ android {
         }
         release {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         getByName("profile") {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")

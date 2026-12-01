@@ -24,6 +24,7 @@ import '../theme/motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/pull_refresh.dart';
 import '../widgets/status_view.dart';
+import '../widgets/translated_text.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -966,6 +967,7 @@ class _DetailPageState extends State<DetailPage> {
             height: 1.3,
           ),
         ),
+        TranslatedText(drama.title, maxLines: 3, style: sub(m.meta)),
         Text(meta.join(' · '), style: sub(m.meta)),
         if (drama.score.isNotEmpty)
           Text(tr('评分 {0}', [drama.score]), style: sub(m.meta)),
@@ -1060,7 +1062,14 @@ class _DetailPageState extends State<DetailPage> {
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              child: Text(tag, style: TextStyle(fontSize: m.tag)),
+              child: TranslatedText(
+                tag,
+                builder: (translation) => Text(
+                  '$tag · $translation',
+                  style: TextStyle(fontSize: m.tag),
+                ),
+                placeholder: Text(tag, style: TextStyle(fontSize: m.tag)),
+              ),
             ),
           ),
       ],
@@ -1091,11 +1100,21 @@ class _DetailPageState extends State<DetailPage> {
               duration: Motion.of(context, Motion.long),
               curve: Motion.standard,
               alignment: Alignment.topCenter,
-              child: Text(
-                drama.description,
-                maxLines: _expanded ? null : 3,
-                overflow: _expanded ? null : TextOverflow.ellipsis,
-                style: style,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    drama.description,
+                    maxLines: _expanded ? null : 3,
+                    overflow: _expanded ? null : TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                  TranslatedText(
+                    drama.description,
+                    maxLines: _expanded ? null : 3,
+                    style: style.copyWith(fontStyle: FontStyle.italic),
+                  ),
+                ],
               ),
             ),
             if (overflows)
@@ -1789,9 +1808,23 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
         width: 560,
         child: SingleChildScrollView(
           controller: _scroll,
-          child: Text(
-            widget.drama.description,
-            style: const TextStyle(fontSize: 16, height: 1.7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Text(
+                widget.drama.description,
+                style: const TextStyle(fontSize: 16, height: 1.7),
+              ),
+              TranslatedText(
+                widget.drama.description,
+                style: const TextStyle(
+                  fontSize: 16,
+                  height: 1.7,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
           ),
         ),
       ),

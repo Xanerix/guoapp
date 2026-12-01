@@ -70,7 +70,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
       succeeded++;
       if (warning != null) notices.add(warning);
     } catch (failure) {
-      failures.add('${entry.name}：$failure');
+      failures.add(tr('{0}：{1}', [entry.name, failure]));
     }
   }
   final message = succeeded == 0 && failures.isNotEmpty

@@ -10,6 +10,7 @@ import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/translated_text.dart';
 
 const _shade = Color(0xFF161214);
 
@@ -138,6 +139,18 @@ class ExploreHero extends StatelessWidget {
     },
   );
 
+  Widget _title(String title, _HeroMetrics metrics, int lines) => Text(
+    title,
+    maxLines: lines,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      fontSize: metrics.title,
+      fontWeight: FontWeight.w800,
+      height: 1.3,
+      color: Colors.white,
+    ),
+  );
+
   Widget _hero(BuildContext context, _HeroMetrics metrics, double k) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
@@ -156,16 +169,27 @@ class ExploreHero extends StatelessWidget {
             color: muted,
           ),
         ),
-        Text(
+        TranslatedText(
           drama.title,
-          maxLines: metrics.detail ? 1 : 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: metrics.title,
-            fontWeight: FontWeight.w800,
-            height: 1.3,
-            color: Colors.white,
+          builder: (translation) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2 * k,
+            children: [
+              _title(drama.title, metrics, 1),
+              Text(
+                translation,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: metrics.meta,
+                  fontWeight: FontWeight.w600,
+                  height: 1.3,
+                  color: muted,
+                ),
+              ),
+            ],
           ),
+          placeholder: _title(drama.title, metrics, metrics.detail ? 1 : 2),
         ),
         Text(
           meta,

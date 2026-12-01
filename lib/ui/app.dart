@@ -10,6 +10,7 @@ import '../app_build.dart';
 import '../app_device.dart';
 import '../app_language.dart';
 import '../background_downloads.dart';
+import '../content_translation.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../theme_color.dart';
@@ -319,6 +320,15 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     if (store != null && language != _syncedLanguage) {
       _syncedLanguage = language;
       unawaited(BackgroundDownloads.syncLanguage(language));
+    }
+    final translating =
+        englishActive &&
+        ContentTranslation.supported &&
+        (store?.translateContent ?? false);
+    if (translating != contentTranslation.active.value) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => contentTranslation.active.value = translating,
+      );
     }
     _resetRoutes(store);
     final formFactor = switch (store?.displayMode) {
