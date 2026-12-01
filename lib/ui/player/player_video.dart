@@ -40,17 +40,47 @@ class PlayerVideo extends StatelessWidget {
     final controller = handle.video(player);
     final Widget video;
     if (platform is AndroidExoPlayer) {
-      video = ValueListenableBuilder<int?>(
-        valueListenable: platform.textureId,
-        builder: (context, textureId, _) {
+      video = ListenableBuilder(
+        listenable: Listenable.merge([platform.textureId, platform.videoCrop]),
+        builder: (context, _) {
+          final textureId = platform.textureId.value;
           if (textureId == null) return const ColoredBox(color: Colors.black);
           final rotation = player.state.videoParams.rotate ?? 0;
+          final crop = platform.videoCrop.value;
           final texture = Texture(
             textureId: textureId,
             filterQuality: FilterQuality.low,
           );
-          if (rotation % 360 == 0) return texture;
-          return RotatedBox(quarterTurns: (rotation ~/ 90) % 4, child: texture);
+          Widget content = texture;
+          if (crop.left > 0 ||
+              crop.top > 0 ||
+              crop.right < 1 ||
+              crop.bottom < 1) {
+            final widthFactor = (crop.right - crop.left).clamp(0.01, 1.0);
+            final heightFactor = (crop.bottom - crop.top).clamp(0.01, 1.0);
+            content = ClipRect(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth / widthFactor;
+                  final height = constraints.maxHeight / heightFactor;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: -crop.left * width,
+                        top: -crop.top * height,
+                        width: width,
+                        height: height,
+                        child: texture,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+          }
+          if (rotation % 360 == 0) return content;
+          return RotatedBox(quarterTurns: (rotation ~/ 90) % 4, child: content);
         },
       );
     } else if (controller != null) {

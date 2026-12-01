@@ -49,6 +49,9 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
   final bool software;
   final bool lowMemory;
   final ValueNotifier<int?> textureId = ValueNotifier<int?>(null);
+  final ValueNotifier<Rect> videoCrop = ValueNotifier<Rect>(
+    const Rect.fromLTRB(0, 0, 1, 1),
+  );
   final _transitionController =
       StreamController<({String tag, bool auto})>.broadcast();
 
@@ -173,6 +176,18 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
         final playing = event['playing'] == true;
         state = state.copyWith(playing: playing);
         playingController.add(playing);
+      case 'videoCrop':
+        final left = (event['left'] as num? ?? 0.0).toDouble().clamp(0.0, 0.99);
+        final top = (event['top'] as num? ?? 0.0).toDouble().clamp(0.0, 0.99);
+        final right = (event['right'] as num? ?? 1.0).toDouble().clamp(
+          left + 0.01,
+          1.0,
+        );
+        final bottom = (event['bottom'] as num? ?? 1.0).toDouble().clamp(
+          top + 0.01,
+          1.0,
+        );
+        videoCrop.value = Rect.fromLTRB(left, top, right, bottom);
       case 'videoSize':
         final width = (event['width'] as num? ?? 0).toInt();
         final height = (event['height'] as num? ?? 0).toInt();
@@ -405,6 +420,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
       } catch (_) {}
     }
     textureId.value = null;
+    videoCrop.value = const Rect.fromLTRB(0, 0, 1, 1);
     await _transitionController.close();
     await super.dispose();
   }

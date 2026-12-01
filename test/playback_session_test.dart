@@ -761,4 +761,54 @@ void main() {
       expect(player.state.playing, isFalse);
     },
   );
+
+  test(
+    'audio detection clears when a video track, video params, episode switch, or engine fallback arrives',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform();
+      final player = FakePlayer()..platform = platform;
+      final fallback = FakePlayer();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 3),
+        player: player,
+        nativeFallback: () => fallback,
+        index: 0,
+      );
+      addTearDown(() async {
+        session.dispose();
+        await pumpEventQueue();
+      });
+      await pumpEventQueue();
+
+      player.setTracks(hasAudio: true);
+      expect(session.audio, isTrue);
+
+      player.setTracks(hasVideo: true, hasAudio: true);
+      expect(session.audio, isFalse);
+
+      player.setTracks(hasAudio: true);
+      expect(session.audio, isTrue);
+
+      player.resize(1080, 1920);
+      expect(session.audio, isFalse);
+
+      player.setTracks(hasAudio: true);
+      expect(session.audio, isTrue);
+
+      await session.play(1);
+      expect(session.audio, isFalse);
+
+      player.setTracks(hasAudio: true);
+      expect(session.audio, isTrue);
+
+      player.fail('UNSUPPORTED_VIDEO_TRACK: video/hevc');
+      await pumpEventQueue();
+      expect(session.player, same(fallback));
+      expect(session.audio, isFalse);
+    },
+  );
 }

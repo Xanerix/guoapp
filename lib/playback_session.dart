@@ -35,13 +35,17 @@ Size? videoDisplaySize(VideoParams parameters) {
       : Size(width.toDouble(), height.toDouble());
 }
 
+bool _hasVideoTrack(Tracks tracks) => tracks.video.any(
+  (track) =>
+      track.id != 'auto' &&
+      track.id != 'no' &&
+      track.albumart != true &&
+      track.image != true,
+);
+
 bool audioOnly(Tracks tracks) {
   bool real(String id) => id != 'auto' && id != 'no';
-  return tracks.audio.any((track) => real(track.id)) &&
-      !tracks.video.any(
-        (track) =>
-            real(track.id) && track.albumart != true && track.image != true,
-      );
+  return tracks.audio.any((track) => real(track.id)) && !_hasVideoTrack(tracks);
 }
 
 final _diagnosticAddress = RegExp(r'[a-z]+://\S+', caseSensitive: false);
@@ -135,7 +139,7 @@ class PlaybackSession extends ChangeNotifier {
     _subscriptions.clear();
     final size = videoDisplaySize(player.state.videoParams);
     if (size != null) _videoSize = size;
-    if (audioOnly(player.state.tracks)) _audioDetected = true;
+    _audioDetected = audioOnly(player.state.tracks);
     _buffering(player.state.buffering);
     final stream = player.stream;
     final queue = _queuePlayer;
@@ -166,14 +170,20 @@ class PlaybackSession extends ChangeNotifier {
       for (final changes in [stream.duration, stream.buffer, stream.rate])
         changes.listen((_) => _sync()),
       stream.tracks.listen((tracks) {
-        if (_audioDetected || !audioOnly(tracks)) return;
-        _audioDetected = true;
+        final next = _hasVideoTrack(tracks)
+            ? false
+            : audioOnly(tracks)
+            ? true
+            : _audioDetected;
+        if (next == _audioDetected) return;
+        _audioDetected = next;
         _notify();
       }),
       stream.videoParams.listen((parameters) {
         final size = videoDisplaySize(parameters);
         if (size == null || _closed) return;
         _videoSize = size;
+        _audioDetected = false;
         _notify();
         unawaited(_logVideoOutput(parameters));
       }),
@@ -235,6 +245,7 @@ class PlaybackSession extends ChangeNotifier {
           'local=${plan?.local ?? false} '
           'video=${info['videoCodec']} audio=${info['audioCodec']} '
           'fps=${info['fps']} size=${info['width']}x${info['height']} '
+          'rendered=${info['renderedFrames']} '
           'dropped=${info['droppedFrames']}',
         );
       }
@@ -1008,6 +1019,7 @@ class PlaybackSession extends ChangeNotifier {
     _resumePosition = position;
     _openedAt = position;
     _index = index;
+    _audioDetected = false;
     _loading = true;
     _error = null;
     _localFailure = false;
@@ -1133,6 +1145,7 @@ class PlaybackSession extends ChangeNotifier {
     _resumePosition = 0;
     _openedAt = 0;
     _index = index;
+    _audioDetected = false;
     _error = null;
     _localFailure = false;
     _loginRequired = false;
@@ -1256,6 +1269,7 @@ class PlaybackSession extends ChangeNotifier {
     _openedAt = 0;
     _index = index;
     _openedIndex = index;
+    _audioDetected = false;
     _error = null;
     _localFailure = false;
     _loginRequired = false;

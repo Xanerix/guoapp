@@ -2,12 +2,19 @@ package com.guoapp
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.hardware.HardwareBuffer
+import android.media.ImageReader
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.SparseArray
+import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -21,6 +28,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -47,6 +55,18 @@ class ExoPlayerBridge(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val instances = SparseArray<ExoPlayerInstance>()
     private var nextId = 1
+    private var surfaceProducerHandlesCrop: Boolean? = null
+
+    private fun shouldUseImageReaderSurface(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val cached = surfaceProducerHandlesCrop
+        if (cached != null) return !cached
+        val probe = textures.createSurfaceProducer()
+        val handles = probe.handlesCropAndRotation()
+        probe.release()
+        surfaceProducerHandlesCrop = handles
+        return !handles
+    }
 
     init {
         channel.setMethodCallHandler(::onMethodCall)
@@ -65,6 +85,7 @@ class ExoPlayerBridge(
                     handler = mainHandler,
                     software = software,
                     lowMemory = lowMemory,
+                    useImageReader = shouldUseImageReaderSurface(),
                     emit = ::emitEvent,
                 )
                 instances.put(id, instance)
@@ -202,11 +223,25 @@ private class ExoPlayerInstance(
     private val handler: Handler,
     private val software: Boolean,
     private val lowMemory: Boolean,
+    useImageReader: Boolean,
     private val emit: (Int, Map<String, Any?>) -> Unit,
-) : Player.Listener, TextureRegistry.SurfaceProducer.Callback {
+) : Player.Listener {
 
-    private val surfaceProducer: TextureRegistry.SurfaceProducer = textures.createSurfaceProducer()
-    val textureId: Long = surfaceProducer.id()
+    private val surfaceHost: VideoSurfaceHost =
+        if (useImageReader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ImageReaderSurfaceHost(
+                textures = textures,
+                handler = handler,
+                onCropChanged = ::emitVideoCrop,
+            )
+        } else {
+            ProducerSurfaceHost(
+                textures = textures,
+                onAvailable = ::handleSurfaceAvailable,
+                onCleanup = ::handleSurfaceCleanup,
+            )
+        }
+    val textureId: Long = surfaceHost.textureId
 
     private val bytesTransferred = AtomicLong(0L)
     private var lastBytes = 0L
@@ -248,6 +283,30 @@ private class ExoPlayerInstance(
     private var lastVideoHeight = 0
     private var lastVideoRotation = 0
     private var currentTag: String? = null
+    private var hasPlayableVideoTrack = false
+    private var unsupportedVideoReported = false
+    private var videoFrameObserved = false
+    private var renderedCountersRef: DecoderCounters? = null
+    private var renderedFramesBaseline = 0
+    private var firstFrameWatchdogArmed = false
+
+    private val firstFrameWatchdog = Runnable {
+        firstFrameWatchdogArmed = false
+        if (disposed ||
+            videoFrameObserved ||
+            !hasPlayableVideoTrack ||
+            needsSurface ||
+            !player.isPlaying ||
+            player.playbackState != Player.STATE_READY
+        ) {
+            return@Runnable
+        }
+        if (hasNewRenderedFrame()) {
+            videoFrameObserved = true
+            return@Runnable
+        }
+        emit(id, mapOf("type" to "error", "message" to "NO_VIDEO_FRAME_RENDERED"))
+    }
 
     private val progressPoller = object : Runnable {
         override fun run() {
@@ -282,8 +341,7 @@ private class ExoPlayerInstance(
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
 
-        surfaceProducer.setCallback(this)
-        val surface = surfaceProducer.surface
+        val surface = surfaceHost.surface
         player.setVideoSurface(surface)
         needsSurface = surface == null
         player.addListener(this)
@@ -292,6 +350,8 @@ private class ExoPlayerInstance(
     fun open(url: String, headers: Map<String, String>, startMs: Long, play: Boolean, tag: String?) {
         if (disposed) return
         applyHeaders(headers)
+        resetVideoTrackState()
+        surfaceHost.resetCrop()
         lastPositionMs = -1L
         lastBufferedMs = -1L
         lastDurationMs = -1L
@@ -368,6 +428,7 @@ private class ExoPlayerInstance(
     fun stop() {
         if (disposed) return
         handler.removeCallbacks(progressPoller)
+        resetVideoTrackState()
         player.stop()
         player.clearMediaItems()
         currentTag = null
@@ -433,6 +494,7 @@ private class ExoPlayerInstance(
             "width" to lastVideoWidth,
             "height" to lastVideoHeight,
             "droppedFrames" to (decoder?.droppedBufferCount ?: 0),
+            "renderedFrames" to (decoder?.renderedOutputBufferCount ?: 0),
         )
     }
 
@@ -470,8 +532,69 @@ private class ExoPlayerInstance(
         handler.post(progressPoller)
     }
 
+    private fun hasNewRenderedFrame(): Boolean {
+        val counters = player.videoDecoderCounters ?: return false
+        return if (counters === renderedCountersRef) {
+            counters.renderedOutputBufferCount > renderedFramesBaseline
+        } else {
+            counters.renderedOutputBufferCount > 0
+        }
+    }
+
+    private fun cancelFirstFrameWatchdog() {
+        if (firstFrameWatchdogArmed) {
+            handler.removeCallbacks(firstFrameWatchdog)
+            firstFrameWatchdogArmed = false
+        }
+    }
+
+    private fun resetVideoTrackState() {
+        cancelFirstFrameWatchdog()
+        hasPlayableVideoTrack = false
+        unsupportedVideoReported = false
+        videoFrameObserved = false
+        val counters = player.videoDecoderCounters
+        renderedCountersRef = counters
+        renderedFramesBaseline = counters?.renderedOutputBufferCount ?: 0
+    }
+
+    private fun updateFirstFrameWatchdog() {
+        if (disposed ||
+            videoFrameObserved ||
+            !hasPlayableVideoTrack ||
+            needsSurface ||
+            !player.isPlaying ||
+            player.playbackState != Player.STATE_READY
+        ) {
+            cancelFirstFrameWatchdog()
+            return
+        }
+        if (hasNewRenderedFrame()) {
+            videoFrameObserved = true
+            cancelFirstFrameWatchdog()
+            return
+        }
+        if (!firstFrameWatchdogArmed) {
+            firstFrameWatchdogArmed = true
+            handler.postDelayed(firstFrameWatchdog, 4_000L)
+        }
+    }
+
+    private fun isVideoTrackGroup(group: Tracks.Group): Boolean {
+        if (group.type != C.TRACK_TYPE_VIDEO) return false
+        for (i in 0 until group.length) {
+            val mime = group.getTrackFormat(i).sampleMimeType
+            if (mime == null || !mime.startsWith("image/")) return true
+        }
+        return false
+    }
+
     private fun emitProgress(force: Boolean) {
         if (disposed) return
+        if (!videoFrameObserved && hasPlayableVideoTrack && hasNewRenderedFrame()) {
+            videoFrameObserved = true
+            cancelFirstFrameWatchdog()
+        }
         val positionMs = player.currentPosition.coerceAtLeast(0L)
         val bufferedMs = player.bufferedPosition.coerceAtLeast(positionMs)
         val rawDuration = player.duration
@@ -497,22 +620,38 @@ private class ExoPlayerInstance(
         )
     }
 
+    private fun emitVideoCrop(left: Double, top: Double, right: Double, bottom: Double) {
+        if (disposed) return
+        emit(
+            id,
+            mapOf(
+                "type" to "videoCrop",
+                "left" to left,
+                "top" to top,
+                "right" to right,
+                "bottom" to bottom,
+            ),
+        )
+    }
+
     private fun emitVideoSize(size: VideoSize) {
         if (disposed) return
-        var width = size.width
-        val height = size.height
-        if (width <= 0 || height <= 0) return
+        val rawWidth = size.width
+        val rawHeight = size.height
+        if (rawWidth <= 0 || rawHeight <= 0) return
+        var width = rawWidth
+        val height = rawHeight
         val par = size.pixelWidthHeightRatio
         if (par > 0f && par != 1f) {
             width = max(1, (width * par).roundToInt())
         }
-        val rotation = if (!surfaceProducer.handlesCropAndRotation()) {
+        val rotation = if (!surfaceHost.handlesCropAndRotation) {
             val raw = player.videoFormat?.rotationDegrees ?: 0
             if (raw == 0 || raw == 90 || raw == 180 || raw == 270) raw else 0
         } else {
             0
         }
-        surfaceProducer.setSize(width, height)
+        surfaceHost.setSize(rawWidth, rawHeight)
         if (width == lastVideoWidth && height == lastVideoHeight && rotation == lastVideoRotation) {
             return
         }
@@ -549,12 +688,20 @@ private class ExoPlayerInstance(
         } else {
             handler.removeCallbacks(progressPoller)
         }
+        updateFirstFrameWatchdog()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (disposed) return
         emit(id, mapOf("type" to "playing", "playing" to isPlaying))
         if (isPlaying) scheduleProgress()
+        updateFirstFrameWatchdog()
+    }
+
+    override fun onRenderedFirstFrame() {
+        if (disposed) return
+        videoFrameObserved = true
+        cancelFirstFrameWatchdog()
     }
 
     override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -563,24 +710,56 @@ private class ExoPlayerInstance(
 
     override fun onTracksChanged(tracks: Tracks) {
         if (disposed) return
-        var hasVideo = false
+        var hasAnyVideo = false
+        var hasPlayableVideo = false
         var hasAudio = false
+        val unsupportedVideoCodecs = LinkedHashSet<String>()
         for (group in tracks.groups) {
-            if (!group.isSupported) continue
             when (group.type) {
-                C.TRACK_TYPE_VIDEO -> hasVideo = true
-                C.TRACK_TYPE_AUDIO -> hasAudio = true
+                C.TRACK_TYPE_VIDEO -> {
+                    if (!isVideoTrackGroup(group)) continue
+                    hasAnyVideo = true
+                    if (group.isSelected || group.isSupported(true)) {
+                        hasPlayableVideo = true
+                    } else {
+                        for (i in 0 until group.length) {
+                            group.getTrackFormat(i).sampleMimeType
+                                ?.takeIf { it.isNotEmpty() }
+                                ?.let { unsupportedVideoCodecs.add(it) }
+                        }
+                    }
+                }
+                C.TRACK_TYPE_AUDIO -> {
+                    if (group.isSelected || group.isSupported(true)) {
+                        hasAudio = true
+                    }
+                }
             }
+        }
+        hasPlayableVideoTrack = hasPlayableVideo
+        if (hasAnyVideo && !hasPlayableVideo) {
+            cancelFirstFrameWatchdog()
+            if (!unsupportedVideoReported) {
+                unsupportedVideoReported = true
+                val detail = if (unsupportedVideoCodecs.isEmpty()) {
+                    "UNSUPPORTED_VIDEO_TRACK"
+                } else {
+                    "UNSUPPORTED_VIDEO_TRACK: ${unsupportedVideoCodecs.joinToString(",")}"
+                }
+                emit(id, mapOf("type" to "error", "message" to detail))
+            }
+            return
         }
         emit(
             id,
             mapOf(
                 "type" to "tracks",
-                "hasVideo" to hasVideo,
+                "hasVideo" to hasPlayableVideo,
                 "hasAudio" to hasAudio,
             ),
         )
         emitVideoSize(player.videoSize)
+        updateFirstFrameWatchdog()
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -591,6 +770,8 @@ private class ExoPlayerInstance(
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
         ) {
             currentTag = nextTag
+            resetVideoTrackState()
+            surfaceHost.resetCrop()
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex > 0) {
                 player.removeMediaItems(0, currentIndex)
@@ -632,15 +813,17 @@ private class ExoPlayerInstance(
         emit(id, mapOf("type" to "error", "message" to detail))
     }
 
-    override fun onSurfaceAvailable() {
+    private fun handleSurfaceAvailable() {
         if (!disposed && needsSurface) {
-            player.setVideoSurface(surfaceProducer.surface)
+            player.setVideoSurface(surfaceHost.surface)
             needsSurface = false
+            updateFirstFrameWatchdog()
         }
     }
 
-    override fun onSurfaceCleanup() {
+    private fun handleSurfaceCleanup() {
         if (!disposed) {
+            cancelFirstFrameWatchdog()
             player.setVideoSurface(null)
             needsSurface = true
         }
@@ -650,11 +833,190 @@ private class ExoPlayerInstance(
         if (disposed) return
         disposed = true
         handler.removeCallbacks(progressPoller)
+        cancelFirstFrameWatchdog()
         player.removeListener(this)
         player.setVideoSurface(null)
         player.release()
-        surfaceProducer.setCallback(null)
-        surfaceProducer.release()
+        surfaceHost.release()
+    }
+}
+
+private interface VideoSurfaceHost {
+    val textureId: Long
+    val surface: Surface?
+    val handlesCropAndRotation: Boolean
+    fun setSize(width: Int, height: Int)
+    fun resetCrop()
+    fun release()
+}
+
+private class ProducerSurfaceHost(
+    textures: TextureRegistry,
+    private val onAvailable: () -> Unit,
+    private val onCleanup: () -> Unit,
+) : VideoSurfaceHost, TextureRegistry.SurfaceProducer.Callback {
+    private val producer: TextureRegistry.SurfaceProducer = textures.createSurfaceProducer()
+
+    init {
+        producer.setCallback(this)
+    }
+
+    override val textureId: Long = producer.id()
+    override val surface: Surface?
+        get() = producer.surface
+    override val handlesCropAndRotation: Boolean = producer.handlesCropAndRotation()
+
+    override fun setSize(width: Int, height: Int) {
+        producer.setSize(width, height)
+    }
+
+    override fun resetCrop() {}
+
+    override fun onSurfaceAvailable() = onAvailable()
+
+    override fun onSurfaceCleanup() = onCleanup()
+
+    override fun release() {
+        producer.setCallback(null)
+        producer.release()
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private class ImageReaderSurfaceHost(
+    textures: TextureRegistry,
+    handler: Handler,
+    private val onCropChanged: (Double, Double, Double, Double) -> Unit,
+) : VideoSurfaceHost {
+    private val entry: TextureRegistry.ImageTextureEntry = textures.createImageTexture()
+    private val reader: ImageReader = createImageReader()
+    private val pushedImages = ArrayDeque<android.media.Image>()
+    private var released = false
+    private var cropDirty = true
+    private var expectedWidth = 0
+    private var expectedHeight = 0
+    private var lastImageWidth = 0
+    private var lastImageHeight = 0
+    private var lastCropRect: Rect? = null
+    private var lastLeft = 0.0
+    private var lastTop = 0.0
+    private var lastRight = 1.0
+    private var lastBottom = 1.0
+
+    init {
+        reader.setOnImageAvailableListener({ currentReader ->
+            val image = try {
+                currentReader.acquireLatestImage()
+            } catch (_: IllegalStateException) {
+                null
+            } ?: return@setOnImageAvailableListener
+            if (released) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            val crop = image.cropRect
+            if (cropDirty ||
+                image.width != lastImageWidth ||
+                image.height != lastImageHeight ||
+                crop != lastCropRect
+            ) {
+                cropDirty = false
+                lastImageWidth = image.width
+                lastImageHeight = image.height
+                lastCropRect = Rect(crop)
+                val buffer = image.hardwareBuffer
+                val bufferWidth = buffer?.width ?: image.width
+                val bufferHeight = buffer?.height ?: image.height
+                buffer?.close()
+                updateCrop(bufferWidth, bufferHeight, crop)
+            }
+            entry.pushImage(image)
+            pushedImages.addLast(image)
+            while (pushedImages.size > MAX_IN_FLIGHT_IMAGES) {
+                runCatching { pushedImages.removeFirst().close() }
+            }
+        }, handler)
+    }
+
+    override val textureId: Long = entry.id()
+    override val surface: Surface
+        get() = reader.surface
+    override val handlesCropAndRotation: Boolean = false
+
+    override fun setSize(width: Int, height: Int) {
+        if (expectedWidth == width && expectedHeight == height) return
+        expectedWidth = width
+        expectedHeight = height
+        cropDirty = true
+    }
+
+    override fun resetCrop() {
+        expectedWidth = 0
+        expectedHeight = 0
+        lastImageWidth = 0
+        lastImageHeight = 0
+        lastCropRect = null
+        cropDirty = true
+    }
+
+    private fun updateCrop(bufferWidth: Int, bufferHeight: Int, crop: Rect) {
+        if (bufferWidth <= 0 || bufferHeight <= 0) return
+        var leftPx = crop.left.coerceIn(0, bufferWidth - 1)
+        var topPx = crop.top.coerceIn(0, bufferHeight - 1)
+        var rightPx = crop.right.coerceIn(leftPx + 1, bufferWidth)
+        var bottomPx = crop.bottom.coerceIn(topPx + 1, bufferHeight)
+        if (leftPx == 0 && rightPx == bufferWidth && expectedWidth in 1 until bufferWidth) {
+            rightPx = expectedWidth
+        }
+        if (topPx == 0 && bottomPx == bufferHeight && expectedHeight in 1 until bufferHeight) {
+            bottomPx = expectedHeight
+        }
+        val left = if (leftPx > 0) ((leftPx + 1.0) / bufferWidth).coerceIn(0.0, 0.99) else 0.0
+        val top = if (topPx > 0) ((topPx + 1.0) / bufferHeight).coerceIn(0.0, 0.99) else 0.0
+        val right = if (rightPx < bufferWidth) ((rightPx - 1.0) / bufferWidth).coerceIn(left + 0.01, 1.0) else 1.0
+        val bottom = if (bottomPx < bufferHeight) ((bottomPx - 1.0) / bufferHeight).coerceIn(top + 0.01, 1.0) else 1.0
+        if (left == lastLeft && top == lastTop && right == lastRight && bottom == lastBottom) {
+            return
+        }
+        lastLeft = left
+        lastTop = top
+        lastRight = right
+        lastBottom = bottom
+        onCropChanged(left, top, right, bottom)
+    }
+
+    override fun release() {
+        if (released) return
+        released = true
+        reader.setOnImageAvailableListener(null, null)
+        entry.release()
+        while (pushedImages.isNotEmpty()) {
+            runCatching { pushedImages.removeFirst().close() }
+        }
+        reader.close()
+    }
+
+    private fun createImageReader(): ImageReader {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ImageReader.Builder(1, 1)
+                .setMaxImages(MAX_READER_IMAGES)
+                .setImageFormat(ImageFormat.PRIVATE)
+                .setUsage(HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+                .build()
+        } else {
+            ImageReader.newInstance(
+                1,
+                1,
+                ImageFormat.PRIVATE,
+                MAX_READER_IMAGES,
+                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
+            )
+        }
+    }
+
+    private companion object {
+        const val MAX_IN_FLIGHT_IMAGES = 4
+        const val MAX_READER_IMAGES = 8
     }
 }
 
