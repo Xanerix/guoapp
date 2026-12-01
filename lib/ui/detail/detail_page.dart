@@ -1083,52 +1083,69 @@ class _DetailPageState extends State<DetailPage> {
       height: m.bodyHeight,
       color: colors.onSurfaceVariant,
     );
+    final translationStyle = style.copyWith(fontStyle: FontStyle.italic);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final overflows = _exceeds(
-          drama.description,
-          style,
-          3,
-          constraints.maxWidth,
-        );
-        final label = Text(_expanded ? tr('收起简介') : tr('展开简介'));
-        void toggle() => setState(() => _expanded = !_expanded);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AnimatedSize(
-              duration: Motion.of(context, Motion.long),
-              curve: Motion.standard,
-              alignment: Alignment.topCenter,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    drama.description,
-                    maxLines: _expanded ? null : 3,
-                    overflow: _expanded ? null : TextOverflow.ellipsis,
-                    style: style,
-                  ),
-                  TranslatedText(
-                    drama.description,
-                    maxLines: _expanded ? null : 3,
-                    style: style.copyWith(fontStyle: FontStyle.italic),
-                  ),
-                ],
-              ),
-            ),
-            if (overflows)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: toggle,
-                  child: FadeSwitcher(
-                    duration: Motion.short,
-                    child: KeyedSubtree(key: ValueKey(_expanded), child: label),
-                  ),
+        Widget build(String? translation) {
+          final overflows =
+              _exceeds(drama.description, style, 3, constraints.maxWidth) ||
+              (translation != null &&
+                  _exceeds(
+                    translation,
+                    translationStyle,
+                    3,
+                    constraints.maxWidth,
+                  ));
+          final label = Text(_expanded ? tr('收起简介') : tr('展开简介'));
+          void toggle() => setState(() => _expanded = !_expanded);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AnimatedSize(
+                duration: Motion.of(context, Motion.long),
+                curve: Motion.standard,
+                alignment: Alignment.topCenter,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      drama.description,
+                      maxLines: _expanded ? null : 3,
+                      overflow: _expanded ? null : TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                    if (translation != null)
+                      Text(
+                        translation,
+                        maxLines: _expanded ? null : 3,
+                        overflow: _expanded ? null : TextOverflow.ellipsis,
+                        style: translationStyle,
+                      ),
+                  ],
                 ),
               ),
-          ],
+              if (overflows)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: toggle,
+                    child: FadeSwitcher(
+                      duration: Motion.short,
+                      child: KeyedSubtree(
+                        key: ValueKey(_expanded),
+                        child: label,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
+
+        return TranslatedText(
+          drama.description,
+          builder: build,
+          placeholder: build(null),
         );
       },
     );

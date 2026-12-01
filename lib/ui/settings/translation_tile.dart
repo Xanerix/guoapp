@@ -9,33 +9,46 @@ import '../../local_store.dart';
 import '../widgets/focus_ring.dart';
 import 'settings_rows.dart';
 
-class TranslationTile extends StatelessWidget {
+class TranslationTile extends StatefulWidget {
   const TranslationTile({super.key, required this.store});
   final LocalStore store;
 
+  @override
+  State<TranslationTile> createState() => _TranslationTileState();
+}
+
+class _TranslationTileState extends State<TranslationTile> {
+  bool _enabling = false;
+
   Future<void> _enable(BuildContext context) async {
-    if (await contentTranslation.modelReady()) {
-      await store.setTranslateContent(true);
-      return;
-    }
-    if (!context.mounted) return;
-    final download = contentTranslation.prepare();
-    _showProgress(context);
-    if (!await download) {
-      throw AppFailure(tr('翻译模型下载失败，请检查网络后重试'));
-    }
-    await store.setTranslateContent(true);
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(tr('翻译模型已就绪'))));
+    if (_enabling) return;
+    _enabling = true;
+    try {
+      if (await contentTranslation.modelReady()) {
+        await widget.store.setTranslateContent(true);
+        return;
+      }
+      if (!context.mounted) return;
+      final download = contentTranslation.prepare();
+      _showProgress(context, download);
+      if (!await download) {
+        throw AppFailure(tr('翻译模型下载失败，请检查网络后重试'));
+      }
+      await widget.store.setTranslateContent(true);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr('翻译模型已就绪'))));
+      }
+    } finally {
+      _enabling = false;
     }
   }
 
-  void _showProgress(BuildContext context) => unawaited(
+  void _showProgress(BuildContext context, Future<bool> download) => unawaited(
     showDialog<void>(
       context: context,
-      builder: (_) => _DownloadDialog(download: contentTranslation.prepare()),
+      builder: (_) => _DownloadDialog(download: download),
     ),
   );
 
@@ -50,12 +63,18 @@ class TranslationTile extends StatelessWidget {
         subtitle: started == null
             ? Text(tr('在标题和简介下方显示设备端翻译，首次开启需下载约 30 MB 翻译模型'))
             : _Elapsed(started: started, template: '正在下载翻译模型（约 30 MB），已用时 {0}'),
-        value: started != null || store.translateContent,
+        value: started != null || widget.store.translateContent,
         onChanged: (value) {
-          if (started != null) return _showProgress(context);
+          if (started != null) {
+            final download = contentTranslation.ongoingDownload;
+            if (download != null) _showProgress(context, download);
+            return;
+          }
           saveSetting(
             context,
-            () => value ? _enable(context) : store.setTranslateContent(false),
+            () => value
+                ? _enable(context)
+                : widget.store.setTranslateContent(false),
           );
         },
       ),

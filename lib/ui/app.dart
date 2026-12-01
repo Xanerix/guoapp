@@ -325,11 +325,16 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         englishActive &&
         ContentTranslation.supported &&
         (store?.translateContent ?? false);
-    if (translating != contentTranslation.active.value) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => contentTranslation.active.value = translating,
-      );
-    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => contentTranslation.sync(
+        translating,
+        onMissingModel: store == null
+            ? null
+            : () => unawaited(
+                store.setTranslateContent(false).catchError((_) {}),
+              ),
+      ),
+    );
     _resetRoutes(store);
     final formFactor = switch (store?.displayMode) {
       'television' => FormFactor.television,

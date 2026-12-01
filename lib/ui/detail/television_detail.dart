@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../content_translation.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -494,7 +495,11 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: _inset),
-        child: SizedBox(height: 225, child: _header()),
+        child: ValueListenableBuilder(
+          valueListenable: contentTranslation.active,
+          builder: (_, translating, _) =>
+              SizedBox(height: translating ? 264 : 225, child: _header()),
+        ),
       ),
       if (_seasoned)
         Padding(padding: const EdgeInsets.only(top: 26), child: _seasonTabs()),
@@ -562,20 +567,24 @@ class TelevisionDetailState extends State<TelevisionDetail> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 24,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x73000000),
-                blurRadius: 30,
-                offset: Offset(0, 10),
-              ),
-            ],
-          ),
-          child: SizedBox(
-            width: 150,
-            child: DramaCover(drama: drama, radius: 10, details: false),
+        Align(
+          alignment: Alignment.topLeft,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x73000000),
+                  blurRadius: 30,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: SizedBox(
+              width: 150,
+              height: 225,
+              child: DramaCover(drama: drama, radius: 10, details: false),
+            ),
           ),
         ),
         Expanded(

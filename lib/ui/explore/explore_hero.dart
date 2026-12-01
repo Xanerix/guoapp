@@ -139,12 +139,17 @@ class ExploreHero extends StatelessWidget {
     },
   );
 
-  Widget _title(String title, _HeroMetrics metrics, int lines) => Text(
+  Widget _title(
+    String title,
+    _HeroMetrics metrics,
+    int lines, {
+    double? size,
+  }) => Text(
     title,
     maxLines: lines,
     overflow: TextOverflow.ellipsis,
     style: TextStyle(
-      fontSize: metrics.title,
+      fontSize: size ?? metrics.title,
       fontWeight: FontWeight.w800,
       height: 1.3,
       color: Colors.white,
@@ -173,9 +178,9 @@ class ExploreHero extends StatelessWidget {
           drama.title,
           builder: (translation) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2 * k,
+            spacing: (television ? 1 : 2) * k,
             children: [
-              _title(drama.title, metrics, 1),
+              _title(drama.title, metrics, 1, size: television ? 22 * k : null),
               Text(
                 translation,
                 maxLines: 1,
@@ -183,7 +188,7 @@ class ExploreHero extends StatelessWidget {
                 style: TextStyle(
                   fontSize: metrics.meta,
                   fontWeight: FontWeight.w600,
-                  height: 1.3,
+                  height: television ? 1.2 : 1.3,
                   color: muted,
                 ),
               ),
