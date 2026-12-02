@@ -13,13 +13,14 @@ class ResourceSettings {
     this.catalogConcurrency = 3,
     this.downloadConcurrency = 2,
     this.downloadBySource = false,
+    this.filterHlsAds = true,
     this.warning = '',
     this.systemProxyStatus = '',
     this.sourceProxies = const {},
   });
   final String proxyMode, proxyUrl, warning, systemProxyStatus;
   final int catalogConcurrency, downloadConcurrency;
-  final bool downloadBySource;
+  final bool downloadBySource, filterHlsAds;
   final Map<String, SourceProxy> sourceProxies;
 
   factory ResourceSettings.fromJson(Map<String, dynamic> data) =>
@@ -29,6 +30,7 @@ class ResourceSettings {
         catalogConcurrency: intValue(data['catalogConcurrency']),
         downloadConcurrency: intValue(data['downloadConcurrency']),
         downloadBySource: data['downloadBySource'] == true,
+        filterHlsAds: data['filterHlsAds'] != false,
         warning: data['warning'] as String? ?? '',
         systemProxyStatus: data['systemProxyStatus'] as String? ?? '',
         sourceProxies: {
@@ -48,6 +50,7 @@ class ResourceSettings {
     int? catalogConcurrency,
     int? downloadConcurrency,
     bool? downloadBySource,
+    bool? filterHlsAds,
     Map<String, SourceProxy>? sourceProxies,
   }) => ResourceSettings(
     proxyMode: proxyMode ?? this.proxyMode,
@@ -55,6 +58,7 @@ class ResourceSettings {
     catalogConcurrency: catalogConcurrency ?? this.catalogConcurrency,
     downloadConcurrency: downloadConcurrency ?? this.downloadConcurrency,
     downloadBySource: downloadBySource ?? this.downloadBySource,
+    filterHlsAds: filterHlsAds ?? this.filterHlsAds,
     warning: warning,
     systemProxyStatus: systemProxyStatus,
     sourceProxies: sourceProxies ?? this.sourceProxies,
@@ -75,6 +79,7 @@ class ResourceSettings {
     'catalogConcurrency': catalogConcurrency,
     'downloadConcurrency': downloadConcurrency,
     'downloadBySource': downloadBySource,
+    'filterHlsAds': filterHlsAds,
     'sourceProxies': {
       for (final MapEntry(:key, :value) in sourceProxies.entries)
         key: {'mode': value.mode, if (value.mode == 'manual') 'url': value.url},

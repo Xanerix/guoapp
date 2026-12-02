@@ -20,6 +20,7 @@ type nativeResourceSettings struct {
 	CatalogConcurrency  int    `json:"catalogConcurrency"`
 	DownloadConcurrency int    `json:"downloadConcurrency"`
 	DownloadBySource    bool   `json:"downloadBySource"`
+	FilterHLSAds        bool   `json:"filterHlsAds"`
 	Warning             string `json:"warning,omitempty"`
 	SystemProxyStatus   string `json:"systemProxyStatus,omitempty"`
 
@@ -32,7 +33,12 @@ type nativeSourceProxy struct {
 }
 
 func defaultResourceSettings() nativeResourceSettings {
-	return nativeResourceSettings{ProxyMode: "auto", CatalogConcurrency: 3, DownloadConcurrency: 2}
+	return nativeResourceSettings{
+		ProxyMode:           "auto",
+		CatalogConcurrency:  3,
+		DownloadConcurrency: 2,
+		FilterHLSAds:        true,
+	}
 }
 
 func (settings nativeResourceSettings) validate() error {
@@ -140,7 +146,7 @@ func (engine *nativeEngine) loadResourceSettings() {
 	file := filepath.Join(engine.directory, "resource-settings.json")
 	info, err := os.Stat(file)
 	if err == nil {
-		var stored nativeResourceSettings
+		stored := defaultResourceSettings()
 		if info.Mode().IsRegular() && info.Size() <= 1<<20 {
 			if data, readErr := os.ReadFile(file); readErr == nil && json.Unmarshal(data, &stored) == nil && stored.validate() == nil {
 				settings = stored
@@ -192,6 +198,7 @@ func (engine *nativeEngine) applyResourceSettings(settings nativeResourceSetting
 	limiter.concurrency = settings.CatalogConcurrency
 	limiter.notifyLocked()
 	limiter.mu.Unlock()
+	engine.downloader.disableHLSAdFilter.Store(!settings.FilterHLSAds)
 	if engine.downloads != nil {
 		engine.downloads.mu.Lock()
 		engine.downloads.concurrency = settings.DownloadConcurrency

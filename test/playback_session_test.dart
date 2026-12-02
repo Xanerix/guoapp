@@ -877,4 +877,35 @@ void main() {
       expect(fallback.state.playing, isFalse);
     },
   );
+
+  test(
+    'unexpected position drop to near zero preserves resume position, saved progress, and relative seeks',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final (session, player) = await _open(repository, store);
+
+      player.progress(_seconds(120), duration: _seconds(600));
+      await session.saveProgress();
+      expect(session.currentPosition, 120);
+      expect(store.watched(_show.id)!.position, 120);
+
+      player.progress(_seconds(0.5), duration: _seconds(600));
+      await session.saveProgress();
+      expect(session.currentPosition, 120);
+      expect(store.watched(_show.id)!.position, 120);
+
+      final target = session.seekBy(10);
+      await pumpEventQueue();
+      expect(target, _seconds(130));
+      expect(player.seeks.last, _seconds(130));
+
+      player.progress(_seconds(130), duration: _seconds(600));
+      expect(await session.seekTo(_seconds(5)), isTrue);
+      player.progress(_seconds(5), duration: _seconds(600));
+      await session.saveProgress();
+      expect(session.currentPosition, 5);
+      expect(store.watched(_show.id)!.position, 5);
+    },
+  );
 }

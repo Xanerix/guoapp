@@ -144,6 +144,10 @@ func (manager *nativeDownloads) downloadBundle(ctx context.Context, media Provid
 		if !master && !strings.Contains(body, "#EXT-X-ENDLIST") {
 			return "", errors.New("播放列表没有结束标记，可能是直播或尚未结束，暂不支持下载")
 		}
+		if !master && (manager.engine == nil || manager.engine.downloader.filterHLSAdsEnabled()) {
+			body = FilterHLSAds(body, base)
+			lines = strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+		}
 		parsed, err := url.Parse(base)
 		if err != nil {
 			return "", errors.New("播放列表地址无效")

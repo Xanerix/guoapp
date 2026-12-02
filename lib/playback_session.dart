@@ -152,7 +152,9 @@ class PlaybackSession extends ChangeNotifier {
       stream.completed.listen(_completed),
       stream.position.listen((position) {
         if (!_closed && _openedIndex == _index && position > Duration.zero) {
-          _resumePosition = position.inMilliseconds / 1000;
+          if (!_isUnexpectedPositionDrop(position)) {
+            _resumePosition = position.inMilliseconds / 1000;
+          }
           if (position >= const Duration(seconds: 2)) {
             unawaited(_logVideoOutput(player.state.videoParams));
           }
@@ -371,6 +373,7 @@ class PlaybackSession extends ChangeNotifier {
   Size? _videoSize;
   VideoFit _videoFit = VideoFit.auto;
   double _resumePosition = 0;
+  DateTime? _seekAllowDropUntil;
   double _unmutedVolume = 100;
 
   Player get player => _player;
@@ -426,8 +429,24 @@ class PlaybackSession extends ChangeNotifier {
         : tr('自动');
   }
 
+  bool _isUnexpectedPositionDrop(Duration position) {
+    if (_openedIndex != _index || _resumePosition < 15) return false;
+    final allowUntil = _seekAllowDropUntil;
+    if (allowUntil != null && DateTime.now().isBefore(allowUntil)) {
+      return false;
+    }
+    return position.inMilliseconds / 1000 < _resumePosition - 10;
+  }
+
+  Duration _effectivePosition(Duration position) =>
+      _isUnexpectedPositionDrop(position)
+      ? Duration(milliseconds: (_resumePosition * 1000).round())
+      : position;
+
   double get currentPosition =>
-      _openedIndex == _index && player.state.position > Duration.zero
+      _openedIndex == _index &&
+          player.state.position > Duration.zero &&
+          !_isUnexpectedPositionDrop(player.state.position)
       ? player.state.position.inMilliseconds / 1000
       : _resumePosition;
 
@@ -1020,6 +1039,7 @@ class PlaybackSession extends ChangeNotifier {
       _playIntent = playWhenReady;
     }
     _resumePosition = position;
+    _seekAllowDropUntil = null;
     _openedAt = position;
     _index = index;
     _audioDetected = false;
@@ -1146,6 +1166,7 @@ class PlaybackSession extends ChangeNotifier {
     _recovery.reset();
     _playIntent = playWhenReady;
     _resumePosition = 0;
+    _seekAllowDropUntil = null;
     _openedAt = 0;
     _index = index;
     _audioDetected = false;
@@ -1269,6 +1290,7 @@ class PlaybackSession extends ChangeNotifier {
     _recovery.reset();
     _playIntent = playWhenReady;
     _resumePosition = 0;
+    _seekAllowDropUntil = null;
     _openedAt = 0;
     _index = index;
     _openedIndex = index;
@@ -1506,7 +1528,7 @@ class PlaybackSession extends ChangeNotifier {
     }
     if (_playIntent && _staleAudio) {
       _staleAudio = false;
-      final position = player.state.position;
+      final position = _effectivePosition(player.state.position);
       if (player.state.duration > Duration.zero && position > Duration.zero) {
         unawaited(
           player
@@ -1542,7 +1564,13 @@ class PlaybackSession extends ChangeNotifier {
     _resumeTimer = Timer(const Duration(seconds: 5), () {
       _resumeTimer = null;
       if (_closed || !_playIntent) return;
-      if (player.state.position > position) return;
+      final current = player.state.position;
+      if (current > position) return;
+      if (current != position &&
+          _isUnexpectedPositionDrop(current) &&
+          current > const Duration(seconds: 1)) {
+        return;
+      }
       DiaryService.add('[Play] 恢复后 5 秒没有进展，重新加载当前集');
       unawaited(_reviveCurrent());
     });
@@ -1558,6 +1586,8 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> _reopen(Duration target) async {
     final position = target.inMilliseconds / 1000;
+    _resumePosition = position;
+    _seekAllowDropUntil = null;
     final plan = _plan;
     if (plan == null || plan.local || plan.url.isEmpty) {
       if (!local) await play(_index, position: position);
@@ -1605,12 +1635,19 @@ class PlaybackSession extends ChangeNotifier {
     _cancelResumeWatchdog();
     final ticket = ++_seekSequence;
     final generation = _generation;
+    final previousResume = _resumePosition;
+    _resumePosition = target.inMilliseconds / 1000;
+    _seekAllowDropUntil = DateTime.now().add(const Duration(seconds: 3));
     danmaku.beginSeek();
     var succeeded = false;
     try {
       await player.seek(target);
       succeeded = true;
     } catch (error) {
+      if (!_closed && ticket == _seekSequence && generation == _generation) {
+        _resumePosition = previousResume;
+        _seekAllowDropUntil = null;
+      }
       DiaryService.add('[Play] 跳转失败 目标=${target.inSeconds}s：$error');
     } finally {
       if (!_closed && ticket == _seekSequence && generation == _generation) {
@@ -1654,9 +1691,12 @@ class PlaybackSession extends ChangeNotifier {
   Duration? seekBy(int seconds) {
     final duration = player.state.duration;
     if (!ready || duration <= Duration.zero) return null;
+    final base = _effectivePosition(player.state.position);
     final target = Duration(
-      milliseconds: (player.state.position.inMilliseconds + seconds * 1000)
-          .clamp(0, duration.inMilliseconds),
+      milliseconds: (base.inMilliseconds + seconds * 1000).clamp(
+        0,
+        duration.inMilliseconds,
+      ),
     );
     unawaited(seekTo(target));
     return target;
@@ -1927,7 +1967,8 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> saveProgress({bool quiet = false}) async {
     if (!_engaged || _openedIndex < 0 || store.profileEpoch != _epoch) return;
-    final position = player.state.position.inMilliseconds / 1000;
+    final position =
+        _effectivePosition(player.state.position).inMilliseconds / 1000;
     final duration = player.state.duration.inMilliseconds / 1000;
     if (position < .1) return;
     final key = '${detail.drama.id}:$_openedIndex:$position:$duration';

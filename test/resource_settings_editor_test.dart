@@ -54,4 +54,17 @@ void main() {
     expect(editor.settings?.downloadConcurrency, 2);
     expect(editor.saving, isFalse);
   });
+
+  test('filterHlsAds defaults to true for legacy json and persists false', () {
+    final legacy = ResourceSettings.fromJson({
+      'proxyMode': 'auto',
+      'catalogConcurrency': 3,
+      'downloadConcurrency': 2,
+    });
+    expect(legacy.filterHlsAds, isTrue);
+
+    final disabled = legacy.copyWith(filterHlsAds: false);
+    final roundTripped = ResourceSettings.fromJson(disabled.toJson());
+    expect(roundTripped.filterHlsAds, isFalse);
+  });
 }
