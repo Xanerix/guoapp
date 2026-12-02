@@ -1,9 +1,17 @@
 # iOS VideoToolbox 原始帧
 
-常规设备包通过 `python3 scripts/build_ios.py` 构建。需要 Xcode、Flutter、CocoaPods、
-Go、Meson、Ninja、CMake 和 pkgconf。脚本使用固定版本 libmpv-darwin-build v0.6.0
-构建 mpv 0.36.0，缓存位于 `native/build/ios/mpv/`。CocoaPods 在嵌入和签名前替换
-设备版 Mpv.framework 的可执行文件。模拟器沿用上游框架。
+常规设备包通过 `python3 scripts/build_ios.py` 构建，默认从仓库 `ios-native-deps`
+预发布下载校验后的预编译 `Mpv` 二进制并缓存在 `native/build/ios/mpv/`。CocoaPods
+在嵌入和签名前替换设备版 Mpv.framework 的可执行文件，模拟器沿用上游框架。
+
+需要从源码重新编译（需要 Xcode、Meson、Ninja、CMake 和 pkgconf）时，可运行：
+
+```sh
+python3 native/ios_mpv/build.py --from-source --package dist/ios-mpv/mpv-ios-arm64.tar.gz
+```
+
+也可在 GitHub Actions 手动运行 `Build iOS prebuilt libmpv` 工作流重编并上传到
+`ios-native-deps`，再同步更新 `native/ios_mpv/build.py` 中的文件名与 SHA256。
 
 iOS 的默认和硬解直通模式优先把 VideoToolbox 像素缓冲区交给 Flutter 纹理及
 AVSampleBufferDisplayLayer。兼容模式继续使用软件纹理。设备缺少自定义后端或初始化

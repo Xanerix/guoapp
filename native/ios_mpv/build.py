@@ -1,6 +1,9 @@
-"""Build and prepare the VideoToolbox frame backend for the iOS device slice."""
+"""Prepare the VideoToolbox frame backend for the iOS device slice."""
 
+import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,18 +11,200 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
+from urllib.request import Request, urlopen
 
 from stage_test_app import prepare_framework_binary
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+WORK = ROOT / 'native/build/ios/mpv'
 UPSTREAM = '4286f5557bdccc0747030e3c376ce5cd160a96a0'
 TARGET = 'build/intermediate/mpv_ios-arm64-video'
+PREBUILT_ASSET = 'mpv-ios-arm64-v0.6.0-20261130.tar.gz'
+PREBUILT_URL = (
+    'https://github.com/Xanerix/guoapp/releases/download/'
+    f'ios-native-deps/{PREBUILT_ASSET}'
+)
+PREBUILT_SHA256 = '69798fba745b968dec09ba21c14c7b2081d3f877b0004da9621694431abddd2d'
+USER_AGENT = 'guoapp-ios-mpv-builder'
+REQUIRED_DOWNLOADS = (
+    'dav1d',
+    'ffmpeg',
+    'freetype',
+    'fribidi',
+    'harfbuzz',
+    'libass',
+    'libxml2',
+    'mbedtls',
+    'mpv',
+    'uchardet',
+)
+DOWNLOAD_FALLBACKS = {
+    'dav1d': (
+        (
+            'https://downloads.videolan.org/pub/videolan/dav1d/1.2.1/dav1d-1.2.1.tar.xz',
+            '4e33eb61ec54c768a16da0cf8fa0928b4c4593f5f804a3c887d4a21c318340b2',
+        ),
+        (
+            'https://github.com/videolan/dav1d/archive/refs/tags/1.2.1.tar.gz',
+            '2dd85860d213479672b1c708e31593446e8c2b53ff41e2ca25a2eafb718424e2',
+        ),
+    ),
+}
 
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def archive_extension(url: str) -> str:
+    suffixes = Path(urlparse(url).path).suffixes
+    if len(suffixes) < 2:
+        raise RuntimeError(f'Unexpected archive URL: {url}')
+    return ''.join(suffixes[-2:])
+
+
+def retry_delay(error: HTTPError, attempt: int) -> float:
+    header = error.headers.get('Retry-After') if error.headers else None
+    if header and header.isdigit():
+        return min(float(header), 30.0)
+    return float(2 ** attempt)
+
+
+def download_verified(candidates: list[tuple[str, str, Path]]) -> Path:
+    last_error: Exception | None = None
+    for url, expected_sha256, target in candidates:
+        tmp = target.with_name(f'.{target.name}.tmp')
+        for attempt in range(3):
+            try:
+                request = Request(url, headers={'User-Agent': USER_AGENT})
+                with urlopen(request, timeout=60) as response, tmp.open('wb') as out:
+                    shutil.copyfileobj(response, out)
+                actual = sha256_file(tmp)
+                if actual != expected_sha256:
+                    tmp.unlink(missing_ok=True)
+                    raise RuntimeError(f'SHA256 mismatch for {url}: {actual} != {expected_sha256}')
+                os.replace(tmp, target)
+                return target
+            except HTTPError as error:
+                tmp.unlink(missing_ok=True)
+                last_error = error
+                if error.code in (429, 500, 502, 503, 504) and attempt < 2:
+                    time.sleep(retry_delay(error, attempt))
+                    continue
+                break
+            except (URLError, TimeoutError, OSError) as error:
+                tmp.unlink(missing_ok=True)
+                last_error = error
+                if attempt < 2:
+                    time.sleep(float(2 ** attempt))
+                    continue
+                break
+    raise RuntimeError(f'Failed to download {candidates[0][2].name}: {last_error}')
+
+
+def parse_downloads_lock(path: Path) -> dict[str, dict[str, str]]:
+    entries: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    for raw in path.read_text(encoding='utf-8').splitlines():
+        if not raw.strip() or raw.lstrip().startswith('#'):
+            continue
+        if not raw.startswith(' '):
+            current = raw.rstrip(':').strip()
+            entries[current] = {}
+        elif current is not None:
+            key, _, value = raw.strip().partition(':')
+            entries[current][key.strip()] = value.strip().strip('"\'')
+    return entries
+
+
+def prepare_downloads(source: Path) -> None:
+    lock_path = source / 'downloads.lock'
+    entries = parse_downloads_lock(lock_path)
+    downloads_dir = source / 'build/intermediate/downloads'
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+    for name in REQUIRED_DOWNLOADS:
+        entry = entries[name]
+        version = entry['version']
+        sources = [(entry['url'], entry['sha256']), *DOWNLOAD_FALLBACKS.get(name, ())]
+        candidates = [
+            (url, expected, downloads_dir / f'{name}-{version}{archive_extension(url)}')
+            for url, expected in sources
+        ]
+        if any(target.is_file() and sha256_file(target) == expected for _, expected, target in candidates):
+            continue
+        for stale in downloads_dir.glob(f'{name}-*.tar.*'):
+            stale.unlink()
+        download_verified(candidates)
+    touch = max(time.time(), lock_path.stat().st_mtime + 1.0)
+    os.utime(downloads_dir, (touch, touch))
+
+
+def fetch_prebuilt() -> Path:
+    WORK.mkdir(parents=True, exist_ok=True)
+    result = WORK / 'Mpv'
+    stamp = WORK / 'stamp'
+    expected_stamp = f'prebuilt:{PREBUILT_SHA256}'
+    if result.is_file() and stamp.is_file() and stamp.read_text() == expected_stamp:
+        return result
+
+    archive = WORK / PREBUILT_ASSET
+    if not (archive.is_file() and sha256_file(archive) == PREBUILT_SHA256):
+        download_verified([(PREBUILT_URL, PREBUILT_SHA256, archive)])
+
+    with tarfile.open(archive, 'r:gz') as tf:
+        member = next((m for m in tf.getmembers() if m.isfile() and Path(m.name).name == 'Mpv'), None)
+        if member is None:
+            raise RuntimeError(f'Missing Mpv binary in {archive.name}')
+        extracted = tf.extractfile(member)
+        if extracted is None:
+            raise RuntimeError(f'Cannot read Mpv binary from {archive.name}')
+        data = extracted.read()
+    if b'guoapp-ios-pixelbuffer' not in data:
+        raise RuntimeError(f'Prebuilt Mpv in {archive.name} lacks the pixel-buffer backend')
+
+    temporary = result.with_suffix('.tmp')
+    temporary.write_bytes(data)
+    temporary.chmod(0o755)
+    os.replace(temporary, result)
+    stamp.write_text(expected_stamp)
+    return result
+
+
+def package_binary(binary: Path, output: Path) -> str:
+    data = binary.read_bytes()
+    if b'guoapp-ios-pixelbuffer' not in data:
+        raise RuntimeError('The built Mpv binary lacks the pixel-buffer backend')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.PAX_FORMAT) as tf:
+        info = tarfile.TarInfo(name='Mpv')
+        info.size = len(data)
+        info.mode = 0o755
+        info.mtime = 0
+        info.uid = 0
+        info.gid = 0
+        info.uname = ''
+        info.gname = ''
+        tf.addfile(info, io.BytesIO(data))
+    temporary = output.with_suffix('.tmp')
+    with temporary.open('wb') as raw:
+        with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as gz:
+            gz.write(buf.getvalue())
+    os.replace(temporary, output)
+    return sha256_file(output)
 
 
 def edit(source, filename, before, after):
@@ -30,22 +215,23 @@ def edit(source, filename, before, after):
     path.write_text(text.replace(before, after, 1))
 
 
-def build() -> Path:
-    work = ROOT / 'native/build/ios/mpv'
-    result = work / 'Mpv'
-    work.mkdir(parents=True, exist_ok=True)
+def build_from_source() -> Path:
+    result = WORK / 'Mpv'
+    WORK.mkdir(parents=True, exist_ok=True)
     packages = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
     package = next(p for p in packages['packages'] if p['name'] == 'media_kit_libs_ios_video')
     uri = urlparse(package['rootUri'])
     package_root = Path(unquote(uri.path)) if uri.scheme == 'file' else ROOT / '.dart_tool' / unquote(uri.path)
     original = package_root / 'ios/Frameworks/Mpv.xcframework/ios-arm64/Mpv.framework/Mpv'
+    if not original.is_file():
+        run('make', cwd=package_root / 'ios')
     digest = hashlib.sha256()
     for path in (Path(__file__), HERE / 'apply.py', HERE / 'pixelbuffer.inc',
                  HERE / 'stage_test_app.py', original):
         digest.update(path.read_bytes())
     digest.update(subprocess.check_output(['xcodebuild', '-version']))
     key = digest.hexdigest()
-    stamp = work / 'stamp'
+    stamp = WORK / 'stamp'
     if result.is_file() and stamp.is_file() and stamp.read_text() == key:
         return result
 
@@ -54,7 +240,7 @@ def build() -> Path:
     if missing:
         raise SystemExit('缺少 iOS libmpv 构建工具：' + ', '.join(missing))
 
-    source = work / 'source'
+    source = WORK / 'source'
     if not source.exists():
         run('git', 'clone', '--depth', '1', '--branch', 'v0.6.0',
             'https://github.com/media-kit/libmpv-darwin-build.git', str(source))
@@ -106,7 +292,8 @@ def build() -> Path:
          'cd ${SRC_DIR}\nsed -i "" "s/sincosf (/__sincosf (/g" src/OT/glyf/VarCompositeGlyph.hh')
     edit(source, 'scripts/freetype/build.sh', '-Dpng=enabled', '-Dpng=disabled')
 
-    # Use the host executable with isolated target package metadata.
+    prepare_downloads(source)
+
     wrapper = source / 'guoapp-pkgconfig/bin/pkg-config'
     wrapper.parent.mkdir(parents=True, exist_ok=True)
     wrapper.write_text('#!/bin/sh\nexport PKG_CONFIG_LIBDIR=/nonexistent\nexec '
@@ -128,5 +315,18 @@ def build() -> Path:
     return result
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--from-source', action='store_true')
+    parser.add_argument('--package', type=Path)
+    options = parser.parse_args()
+    binary = build_from_source() if options.from_source else fetch_prebuilt()
+    if options.package is not None:
+        digest = package_binary(binary, options.package)
+        print(f'{options.package} {digest}')
+        return
+    print(binary)
+
+
 if __name__ == '__main__':
-    print(build())
+    main()

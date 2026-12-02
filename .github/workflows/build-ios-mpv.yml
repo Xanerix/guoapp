@@ -1,0 +1,77 @@
+name: Build iOS prebuilt libmpv
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 上传产物到 ios-native-deps 预发布
+        type: boolean
+        default: false
+      asset_tag:
+        description: 文件名后缀（留空默认当天日期 YYYYMMDD）
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          brew install meson ninja cmake pkgconf
+          flutter pub get --enforce-lockfile
+      - name: Build and package iOS libmpv
+        id: build
+        env:
+          ASSET_TAG: ${{ inputs.asset_tag }}
+        run: |
+          set -euo pipefail
+          tag="${ASSET_TAG:-$(date -u +%Y%m%d)}"
+          asset="mpv-ios-arm64-v0.6.0-${tag}.tar.gz"
+          output="dist/ios-mpv/${asset}"
+          line="$(python native/ios_mpv/build.py --from-source --package "${output}")"
+          sha256="${line##* }"
+          echo "asset=${asset}" >> "$GITHUB_OUTPUT"
+          echo "path=${output}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          echo "已打包 ${asset} (SHA256: ${sha256})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-prebuilt-libmpv
+          path: dist/ios-mpv/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload to ios-native-deps prerelease
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_NAME: ${{ steps.build.outputs.asset }}
+          ASSET_PATH: ${{ steps.build.outputs.path }}
+          ASSET_SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if gh release view ios-native-deps >/dev/null 2>&1; then
+            gh release upload ios-native-deps "${ASSET_PATH}" --clobber
+          else
+            gh release create ios-native-deps "${ASSET_PATH}" \
+              --prerelease \
+              --title "iOS 构建依赖镜像" \
+              --notes "iOS 构建用的原生依赖镜像，不是应用发布。"
+          fi
+          echo "已上传 ${ASSET_NAME} 到 ios-native-deps，更新 native/ios_mpv/build.py 中 PREBUILT_ASSET=${ASSET_NAME} 与 PREBUILT_SHA256=${ASSET_SHA256} 即可生效。"

@@ -215,15 +215,12 @@ jobs:
       - *setup-go
       - *setup-flutter
       - name: Check Xcode and CocoaPods
-        id: xcode
         shell: bash
         run: |
           set -euo pipefail
           xcode-select -p
           xcodebuild -version
-          sdk_path="$(xcrun --sdk iphoneos --show-sdk-path)"
-          echo "$sdk_path"
-          echo "sdk=$(basename "$sdk_path")" >> "$GITHUB_OUTPUT"
+          xcrun --sdk iphoneos --show-sdk-path
           xcrun --sdk iphoneos --find clang
           if ! command -v pod >/dev/null 2>&1; then
             brew install cocoapods
@@ -231,15 +228,7 @@ jobs:
           pod --version
           go version
           flutter --version
-          brew install meson ninja cmake pkgconf
           flutter precache --ios
-      - name: Cache iOS custom libmpv
-        uses: actions/cache@v4
-        with:
-          path: |
-            native/build/ios/mpv/Mpv
-            native/build/ios/mpv/stamp
-          key: ios-mpv-${{ runner.os }}-${{ steps.xcode.outputs.sdk }}-${{ hashFiles('native/ios_mpv/*', 'pubspec.lock') }}
       - name: Build unsigned iOS packages
         run: python scripts/build_ios.py
       - uses: actions/upload-artifact@v4
