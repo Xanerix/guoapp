@@ -415,6 +415,22 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                     )
                   : null,
             ),
+            FadePresence(
+              duration: Motion.medium,
+              child: _session.loading
+                  ? PlaybackLoading(session: _session)
+                  : null,
+            ),
+            FadePresence(
+              duration: Motion.medium,
+              child: switch (_session.error) {
+                final error? => PlaybackFailure(
+                  session: _session,
+                  error: error,
+                ),
+                null => null,
+              },
+            ),
             _pausedMark(_session.ready && _session.paused),
             FadePresence(
               scaleFrom: .9,
@@ -475,22 +491,6 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               ),
             _hint(),
             if (_session.saveWarning case final warning?) _saveWarning(warning),
-            FadePresence(
-              duration: Motion.medium,
-              child: _session.loading
-                  ? PlaybackLoading(session: _session)
-                  : null,
-            ),
-            FadePresence(
-              duration: Motion.medium,
-              child: switch (_session.error) {
-                final error? => PlaybackFailure(
-                  session: _session,
-                  error: error,
-                ),
-                null => null,
-              },
-            ),
             PlayerLockOverlay(
               locked: locked,
               alignments: [Alignment.centerLeft, Alignment.centerRight],
