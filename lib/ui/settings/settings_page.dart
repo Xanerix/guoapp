@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../app_update.dart';
 import '../../local_store.dart';
 import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
@@ -170,7 +171,9 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsGroup.proxy => tr('连接方式、代理地址'),
       SettingsGroup.users => tr('当前：{0}', [store.profile.name]),
       SettingsGroup.about =>
-        scope.version.isEmpty ? tr('版本未知') : tr('版本 {0}', [scope.version]),
+        scope.version.isEmpty
+            ? tr('版本未知')
+            : tr('版本 {0}', [formatDisplayVersion(scope.version)]),
       SettingsGroup.diagnostics => tr('播放调试日记'),
     };
   }

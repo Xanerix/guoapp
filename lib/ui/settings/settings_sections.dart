@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_build.dart';
 import '../../app_device.dart';
 import '../../app_language.dart';
+import '../../app_update.dart';
 import '../../core_bridge.dart';
 import '../../download_preferences.dart';
 import '../../local_store.dart';
@@ -743,7 +744,7 @@ class SettingsSection extends StatelessWidget {
   }
 
   List<Widget> _about(BuildContext context) {
-    final version = AppScope.of(context).version;
+    final version = formatDisplayVersion(AppScope.of(context).version);
     return [
       SettingsCard(
         children: [

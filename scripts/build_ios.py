@@ -121,6 +121,7 @@ def main():
     output = root / 'dist' / 'ios'
     output.mkdir(parents=True, exist_ok=True)
     version = re.search(r'^version:\s*(\S+)', (root / 'pubspec.yaml').read_text(), re.MULTILINE).group(1)
+    package_version = version + app.package_version_suffix
     artifacts = []
     if options.export_options:
         config = options.export_options.expanduser().resolve()
@@ -128,7 +129,7 @@ def main():
             raise SystemExit('ExportOptions.plist 不存在。')
         run([flutter, 'build', 'ipa', '--release', '--no-pub', '--export-options-plist', str(config), *app.flutter_arguments])
         for package in (root / 'build' / 'ios' / 'ipa').glob('*.ipa'):
-            destination = output / f'{app.slug}-{version}-ios.ipa'
+            destination = output / f'{app.slug}-{package_version}-ios.ipa'
             validate_package(package, 'Payload/Runner.app')
             shutil.copy2(package, destination)
             artifacts.append(destination)
@@ -145,7 +146,7 @@ def main():
             shutil.rmtree(payload)
         payload.mkdir(parents=True)
         shutil.copytree(application, payload / application.name, symlinks=True)
-        ipa = output / f'{app.slug}-{version}-ios-unsigned.ipa'
+        ipa = output / f'{app.slug}-{package_version}-ios-unsigned.ipa'
         if ipa.exists():
             ipa.unlink()
         run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', str(payload), str(ipa)])

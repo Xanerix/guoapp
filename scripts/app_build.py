@@ -6,7 +6,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLED_DIRECTORY = ROOT / 'native' / 'core' / 'bundled'
 MODULE_FILES = ('manifest.json', 'main.js')
-ENVIRONMENT_DEFINES = ['PROJECT_URL', 'TELEGRAM_GROUP_URL', 'TELEGRAM_CHANNEL_URL']
+ENVIRONMENT_DEFINES = [
+    'PROJECT_URL',
+    'TELEGRAM_GROUP_URL',
+    'TELEGRAM_CHANNEL_URL',
+    'BUILD_CHANNEL',
+]
 
 
 class AppBuild:
@@ -16,6 +21,10 @@ class AppBuild:
     @property
     def bundle_identifier(self):
         return os.environ.get('PACKAGE_NAME', '').strip() or 'com.guoapp.app'
+
+    @property
+    def package_version_suffix(self):
+        return os.environ.get('PACKAGE_VERSION_SUFFIX', '').strip()
 
     @property
     def flutter_arguments(self):

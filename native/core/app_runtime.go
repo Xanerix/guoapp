@@ -517,6 +517,12 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.nativeCast(ctx, input)
 	case "checkUpdate":
 		return engine.checkUpdate(ctx, input.Version)
+	case "resolveUpdateDownload":
+		resolved, err := engine.resolveUpdateDownload(ctx, input.URL)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"url": resolved}, nil
 	case "reportUsage":
 		return true, engine.reportUsage(ctx, input.Version)
 	default:

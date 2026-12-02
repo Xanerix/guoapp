@@ -1126,6 +1126,11 @@ const englishTexts = <String, String>{
   '不再提醒': 'Don\'t remind',
   '忽略此版本': 'Ignore this version',
   '忽略': 'Ignore',
+  '加速下载': 'Mirror download',
+  'GitHub 发布页': 'GitHub release',
+  '正在选择可用镜像…': 'Finding an available mirror…',
+  '镜像暂不可用，已改为打开 GitHub 发布页':
+      'Mirrors are temporarily unavailable; opening GitHub release instead',
   '正在验证…': 'Verifying…',
   '选择用户': 'Choose user',
   '本地记录已锁定': 'Local records locked',

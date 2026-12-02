@@ -346,6 +346,8 @@ jobs:
           Linux：
           - *-linux-x86_64.AppImage：适用于 x86_64 Linux 桌面（glibc 2.35 及以上），赋予执行权限（chmod +x）后运行
 
+          国内下载加速：在任意安装包直链前加上镜像前缀即可下载，例如 https://gh-proxy.org/、https://gh-proxy.com/、https://edgeone.gh-proxy.org/、https://ghfast.top/ 。
+
           Android 签名证书 SHA-256：${SIGNING_CERT_SHA256}
           EOF
           changes="$(awk -v heading="## ${VERSION}" '

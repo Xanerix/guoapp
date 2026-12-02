@@ -260,6 +260,7 @@ abstract class AppRepository {
     int quality = 0,
   }) => resolve(drama, episode, quality: quality);
   Future<AppUpdate?> checkUpdate(String version) async => null;
+  Future<String> resolveUpdateDownload(String url) async => url;
   Future<void> reportUsage(String version) async {}
   Future<bool> sourceDevices(String source, {bool register = false}) async =>
       true;
@@ -670,8 +671,15 @@ class NativeRepository extends AppRepository {
         ? AppUpdate(
             version: result['version'] as String,
             url: result['url'] as String,
+            downloadUrl: result['downloadUrl'] as String? ?? '',
           )
         : null;
+  }
+
+  @override
+  Future<String> resolveUpdateDownload(String url) async {
+    final result = await _call({'action': 'resolveUpdateDownload', 'url': url});
+    return result['url'] as String;
   }
 
   @override

@@ -8,4 +8,16 @@ void main() {
     expect(baseBuildNumber('4101'), 101);
     expect(baseBuildNumber(''), 0);
   });
+
+  test('展示版本号按需附加构建通道', () {
+    expect(formatDisplayVersion('2.0.7', channel: ''), '2.0.7');
+    expect(
+      formatDisplayVersion(
+        '2.0.7',
+        channel: 'pre-release · 20261203 · 70c0876',
+      ),
+      '2.0.7 (pre-release · 20261203 · 70c0876)',
+    );
+    expect(formatDisplayVersion('', channel: 'pre-release'), '');
+  });
 }
