@@ -18,6 +18,7 @@ const (
 	moduleInstanceLimit = 4
 	moduleCallTimeout   = 60 * time.Second
 	moduleQuickTimeout  = 5 * time.Second
+	moduleRedirectLimit = 512
 )
 
 var moduleInvoker = goja.MustCompile("module-invoker", `(function(exports) {
@@ -67,6 +68,7 @@ type jsFetchResponse struct {
 	Status    int                 `json:"status"`
 	Headers   map[string][]string `json:"headers"`
 	Body      any                 `json:"body"`
+	URL       string              `json:"url"`
 	Blocked   bool                `json:"blocked"`
 	Oversized bool                `json:"oversized"`
 }
@@ -376,7 +378,7 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 				body = instance.bytesOf(request.Body)
 			}
 			response, err := p.fetch(instance.ctx, request, body)
-			result := jsFetchResponse{Status: response.Status, Body: string(response.Body), Blocked: response.Blocked, Oversized: response.Oversized}
+			result := jsFetchResponse{Status: response.Status, Body: string(response.Body), URL: response.URL, Blocked: response.Blocked, Oversized: response.Oversized}
 			if err != nil {
 				instance.failResponse(err, result)
 			}
@@ -395,6 +397,45 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 		},
 		"parseUrl":      parseModuleURL,
 		"preferredSite": func() string { return p.host.PreferredSite(id) },
+		"resolveRedirects": func(urls goja.Value) goja.Value {
+			var list []string
+			if err := instance.decode(urls, &list); err != nil {
+				instance.fail(err, false)
+			}
+			if len(list) > moduleRedirectLimit {
+				instance.fail(fmt.Errorf("重定向解析数量超过上限 %d", moduleRedirectLimit), false)
+			}
+			for _, raw := range list {
+				if err := p.allowedAddress(raw); err != nil {
+					instance.fail(err, false)
+				}
+			}
+			resolved := make([]string, len(list))
+			copy(resolved, list)
+			if len(list) == 0 {
+				return instance.vm.ToValue(resolved)
+			}
+			var wait sync.WaitGroup
+			limit := make(chan struct{}, 8)
+			for index := range list {
+				select {
+				case limit <- struct{}{}:
+				case <-instance.ctx.Done():
+					wait.Wait()
+					instance.fail(instance.ctx.Err(), false)
+				}
+				wait.Add(1)
+				go func(index int) {
+					defer wait.Done()
+					defer func() { <-limit }()
+					if final, err := p.host.ResolveRedirect(instance.ctx, list[index]); err == nil && final != "" {
+						resolved[index] = final
+					}
+				}(index)
+			}
+			wait.Wait()
+			return instance.vm.ToValue(resolved)
+		},
 		"fetchPlaylist": func(request jsPlaylistRequest) (jsPlaylist, error) {
 			return p.fetchPlaylist(instance.ctx, request)
 		},

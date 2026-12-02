@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -51,8 +52,60 @@ type HTTPResponse struct {
 	Status    int
 	Header    map[string][]string
 	Body      []byte
+	URL       string
 	Blocked   bool
 	Oversized bool
+}
+
+func (d *Downloader) ResolveRedirect(ctx context.Context, raw string) (string, error) {
+	if !IsProviderHTTPMediaURL(raw) {
+		return "", errors.New("请求地址无效")
+	}
+	client := *d.directClient()
+	client.Timeout = 8 * time.Second
+	client.Jar = nil
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	current := raw
+	for hop := 0; hop < 5; hop++ {
+		request, err := http.NewRequestWithContext(ctx, http.MethodHead, current, nil)
+		if err != nil {
+			return "", err
+		}
+		request.Header.Set("User-Agent", UserAgent)
+		response, err := client.Do(request)
+		if err != nil {
+			if response != nil && response.Body != nil {
+				response.Body.Close()
+			}
+			return "", err
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		response.Body.Close()
+		switch response.StatusCode {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+			location := strings.TrimSpace(response.Header.Get("Location"))
+			if location == "" {
+				return "", errors.New("重定向缺少目标地址")
+			}
+			next, err := request.URL.Parse(location)
+			if err != nil || !IsProviderHTTPMediaURL(next.String()) {
+				return "", errors.New("重定向目标地址无效")
+			}
+			target := next.String()
+			if !strings.EqualFold(next.Host, request.URL.Host) {
+				return target, nil
+			}
+			current = target
+		default:
+			if response.StatusCode >= 200 && response.StatusCode < 300 {
+				return current, nil
+			}
+			return "", fmt.Errorf("HTTP %d", response.StatusCode)
+		}
+	}
+	return "", errors.New("重定向次数过多")
 }
 
 type PlaylistError struct{ Body []byte }
@@ -66,6 +119,7 @@ type Host interface {
 	Retries() int
 	MaxPages() int
 	Fetch(ctx context.Context, request HTTPRequest) (HTTPResponse, error)
+	ResolveRedirect(ctx context.Context, raw string) (string, error)
 	BaseURL(source string) string
 	PreferredSite(source string) string
 	RememberSite(source, site string)
@@ -182,7 +236,10 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 	data, readErr := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	oversized := readErr != nil || int64(len(data)) > limit
 	blocked := catalogResponseBlockReason(response, data) != ""
-	result := HTTPResponse{Status: response.StatusCode, Header: response.Header.Clone(), Blocked: blocked}
+	result := HTTPResponse{Status: response.StatusCode, Header: response.Header.Clone(), Blocked: blocked, URL: request.URL.String()}
+	if response.Request != nil && response.Request.URL != nil {
+		result.URL = response.Request.URL.String()
+	}
 	if !oversized {
 		result.Body = data
 	}
