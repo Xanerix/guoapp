@@ -77,12 +77,20 @@ func nativeDownloadsInUse(root string) bool {
 			return true
 		}
 	}
-	body, err := os.ReadFile(filepath.Join(root, "index.json"))
+	path := filepath.Join(root, "index.json")
+	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return false
 	}
-	var records []json.RawMessage
-	return err != nil || json.Unmarshal(body, &records) != nil || len(records) > 0
+	if err != nil || !info.Mode().IsRegular() || info.Size() > nativeDownloadIndexMaxSize {
+		return true
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	records, err := decodeNativeDownloadIndex(body)
+	return err != nil || len(records) > 0
 }
 
 func nativeDefaultDownloads(directory string) string {
