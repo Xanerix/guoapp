@@ -5,15 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_device.dart';
+import 'app_language.dart';
 import 'window_on_top.dart';
 
 typedef MiniWindowFrame = ({double left, double top, double extent});
 
 const desktopMinimumSize = Size(960, 640);
 const _miniExtent = 480.0;
+const _miniTrayHintKey = 'miniTrayHintShown';
 
 double _clampRatio(double aspectRatio) =>
     aspectRatio.isFinite && aspectRatio > 0
@@ -52,6 +55,7 @@ class PictureInPicture extends ChangeNotifier {
   bool _pending = false;
   bool _leaving = false;
   bool _window = false;
+  bool _windowPassthrough = false;
   double? _windowRatio;
   Timer? _timer;
   Map<String, Object>? _sent;
@@ -71,6 +75,7 @@ class PictureInPicture extends ChangeNotifier {
   bool get shown => _active || _pending || _window;
   bool get leaving => _leaving;
   bool get window => _window;
+  bool get windowPassthrough => _windowPassthrough;
 
   bool get active => _active || _ios && _pending;
   bool get systemWindowActive => _active;
@@ -109,6 +114,18 @@ class PictureInPicture extends ChangeNotifier {
         if (arguments case {'action': final String action}) {
           onAction?.call(action);
         }
+    }
+  }
+
+  void handleDesktopCall(MethodCall call) {
+    switch (call.method) {
+      case 'miniPassthroughChanged':
+        final enabled = call.arguments == true;
+        if (_windowPassthrough == enabled) return;
+        _windowPassthrough = enabled;
+        notifyListeners();
+      case 'miniWindowExitRequested':
+        if (_window) onAction?.call('exitMini');
     }
   }
 
@@ -225,26 +242,39 @@ class PictureInPicture extends ChangeNotifier {
     }
     final ratio = _clampRatio(aspectRatio);
     _window = true;
+    _windowPassthrough = false;
     _windowRatio = ratio;
     notifyListeners();
     await WidgetsBinding.instance.endOfFrame;
     try {
       if (defaultTargetPlatform == TargetPlatform.windows) {
+        final preferences = await SharedPreferences.getInstance();
+        final showHint = preferences.getBool(_miniTrayHintKey) != true;
         await AppDevice.channel.invokeMethod<void>('setMiniWindow', {
           'enabled': true,
           'aspect': ratio,
           'alwaysOnTop': miniWindowOnTop.value,
+          'passthroughLabel': tr('鼠标穿透'),
+          'exitLabel': tr('退出小窗'),
+          if (showHint) ...{
+            'trayHintTitle': tr('小窗播放'),
+            'trayHintBody': tr('可在右下角任务栏托盘图标中开关鼠标穿透或退出小窗'),
+          },
           if (frame != null) ...{
             'left': frame.left.round(),
             'top': frame.top.round(),
             'extent': frame.extent.round(),
           },
         });
+        if (showHint) {
+          await preferences.setBool(_miniTrayHintKey, true);
+        }
       } else {
         await _enterMac(ratio, frame);
       }
     } catch (_) {
       _window = false;
+      _windowPassthrough = false;
       notifyListeners();
     }
   }
@@ -355,6 +385,7 @@ class PictureInPicture extends ChangeNotifier {
     await applyWindowOnTop();
     await WidgetsBinding.instance.endOfFrame;
     _window = false;
+    _windowPassthrough = false;
     _windowRatio = null;
     notifyListeners();
     return frame;

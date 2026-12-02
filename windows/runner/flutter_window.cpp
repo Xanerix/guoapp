@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -9,9 +10,11 @@
 #include <string>
 #include <flutter/standard_method_codec.h>
 
+#include "app_branding.h"
 #include "flutter/generated_plugin_registrant.h"
 
 #include "mini_edge_snap.h"
+#include "resource.h"
 
 namespace {
 
@@ -19,6 +22,30 @@ constexpr double kMiniExtent = 480;
 constexpr double kMiniMinExtent = 200;
 constexpr double kMiniMargin = 24;
 constexpr int kBossKeyId = 1;
+constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayCallbackMessage = WM_APP + 0x48;
+constexpr UINT kTrayMenuPassthrough = 1;
+constexpr UINT kTrayMenuExitMini = 2;
+
+std::wstring Utf16FromUtf8(const std::string& text) {
+  if (text.empty()) return {};
+  const int length = MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+  if (length <= 0) return {};
+  std::wstring result(length, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                      result.data(), length);
+  return result;
+}
+
+std::optional<std::string> StringArgument(const flutter::EncodableMap& args,
+                                          const char* key) {
+  const auto found = args.find(flutter::EncodableValue(key));
+  if (found == args.end()) return std::nullopt;
+  const auto* value = std::get_if<std::string>(&found->second);
+  if (!value || value->empty()) return std::nullopt;
+  return *value;
+}
 
 std::optional<int> IntArgument(const flutter::EncodableMap& args,
                                const char* key) {
@@ -189,6 +216,7 @@ bool FlutterWindow::OnCreate() {
       FAILED(taskbar_->HrInit())) {
     taskbar_.Reset();
   }
+  taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
   edge_snap_.Init(GetHandle(), [this](bool hidden) {
     if (device_channel_) {
       device_channel_->InvokeMethod(
@@ -256,6 +284,14 @@ void FlutterWindow::EnterMiniWindow(double aspect,
   const double scale = WindowScale(window);
   mini_aspect_ = aspect;
   edge_snap_.SetScale(scale);
+  if (const auto label = StringArgument(args, "passthroughLabel")) {
+    const std::wstring wide = Utf16FromUtf8(*label);
+    if (!wide.empty()) tray_passthrough_label_ = wide;
+  }
+  if (const auto label = StringArgument(args, "exitLabel")) {
+    const std::wstring wide = Utf16FromUtf8(*label);
+    if (!wide.empty()) tray_exit_label_ = wide;
+  }
   if (mini_) {
     edge_snap_.Reset();
     RECT frame;
@@ -305,11 +341,20 @@ void FlutterWindow::EnterMiniWindow(double aspect,
   const bool* on_top_value = on_top_arg == args.end()
                                  ? nullptr
                                  : std::get_if<bool>(&on_top_arg->second);
-  const bool always_on_top = !on_top_value || *on_top_value;
-  SetWindowPos(window, always_on_top ? HWND_TOPMOST : HWND_NOTOPMOST,
+  mini_always_on_top_ = !on_top_value || *on_top_value;
+  SetWindowPos(window, mini_always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST,
                target.left, target.top, target.right - target.left,
                target.bottom - target.top, SWP_FRAMECHANGED);
   edge_snap_.SetMiniActive(true);
+  std::wstring hint_title;
+  std::wstring hint_body;
+  if (const auto title = StringArgument(args, "trayHintTitle")) {
+    hint_title = Utf16FromUtf8(*title);
+  }
+  if (const auto body = StringArgument(args, "trayHintBody")) {
+    hint_body = Utf16FromUtf8(*body);
+  }
+  AddTrayIcon(hint_title, hint_body);
 }
 
 flutter::EncodableValue FlutterWindow::ExitMiniWindow() {
@@ -317,6 +362,8 @@ flutter::EncodableValue FlutterWindow::ExitMiniWindow() {
     return flutter::EncodableValue();
   }
   HWND window = GetHandle();
+  SetMiniPassthrough(false);
+  RemoveTrayIcon();
   edge_snap_.SetMiniActive(false);
   edge_snap_.Reset();
   RECT frame;
@@ -329,6 +376,7 @@ flutter::EncodableValue FlutterWindow::ExitMiniWindow() {
   if (fullscreen_before_mini_) {
     SetFullScreen(true);
   }
+  SetForegroundWindow(window);
   flutter::EncodableMap values;
   values[flutter::EncodableValue("left")] =
       flutter::EncodableValue(static_cast<int32_t>(frame.left));
@@ -338,6 +386,132 @@ flutter::EncodableValue FlutterWindow::ExitMiniWindow() {
       static_cast<int32_t>(std::max(frame.right - frame.left,
                                     frame.bottom - frame.top)));
   return flutter::EncodableValue(values);
+}
+
+void FlutterWindow::SetMiniPassthrough(bool enabled) {
+  if (enabled == mini_passthrough_) return;
+  if (enabled && !mini_) return;
+  HWND window = GetHandle();
+  mini_passthrough_ = enabled;
+  LONG ex_style = GetWindowLong(window, GWL_EXSTYLE);
+  if (enabled) {
+    edge_snap_.SetMiniActive(false);
+    mini_had_layered_ = (ex_style & WS_EX_LAYERED) != 0;
+    SetWindowLong(window, GWL_EXSTYLE,
+                  ex_style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    if (!mini_had_layered_) {
+      SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+    }
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (taskbar_) {
+      taskbar_->DeleteTab(window);
+      mini_taskbar_hidden_ = true;
+    }
+  } else {
+    ex_style &= ~WS_EX_TRANSPARENT;
+    if (!mini_had_layered_) {
+      ex_style &= ~WS_EX_LAYERED;
+    }
+    mini_had_layered_ = false;
+    SetWindowLong(window, GWL_EXSTYLE, ex_style);
+    if (mini_taskbar_hidden_ && taskbar_) {
+      taskbar_->AddTab(window);
+    }
+    mini_taskbar_hidden_ = false;
+    if (mini_) {
+      SetWindowPos(window,
+                   mini_always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0,
+                   0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+      edge_snap_.SetMiniActive(true);
+    }
+  }
+  if (device_channel_) {
+    device_channel_->InvokeMethod(
+        "miniPassthroughChanged",
+        std::make_unique<flutter::EncodableValue>(enabled));
+  }
+}
+
+void FlutterWindow::AddTrayIcon(const std::wstring& hint_title,
+                                const std::wstring& hint_body) {
+  if (tray_added_) return;
+  HWND window = GetHandle();
+  HICON icon = static_cast<HICON>(LoadImageW(
+      GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+      LR_DEFAULTCOLOR | LR_SHARED));
+  if (!icon) {
+    icon = LoadIconW(nullptr, IDI_APPLICATION);
+  }
+  NOTIFYICONDATAW data{};
+  data.cbSize = sizeof(data);
+  data.hWnd = window;
+  data.uID = kTrayIconId;
+  data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+  data.uCallbackMessage = kTrayCallbackMessage;
+  data.hIcon = icon;
+  wcsncpy_s(data.szTip, APP_WINDOW_TITLE, _TRUNCATE);
+  if (!hint_body.empty()) {
+    HICON balloon_icon = static_cast<HICON>(LoadImageW(
+        GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+        LR_DEFAULTCOLOR | LR_SHARED));
+    data.uFlags |= NIF_INFO;
+    data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND;
+    data.hBalloonIcon = balloon_icon ? balloon_icon : icon;
+    wcsncpy_s(data.szInfoTitle,
+              hint_title.empty() ? APP_WINDOW_TITLE : hint_title.c_str(),
+              _TRUNCATE);
+    wcsncpy_s(data.szInfo, hint_body.c_str(), _TRUNCATE);
+  }
+  tray_added_ = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
+}
+
+void FlutterWindow::RemoveTrayIcon() {
+  if (!tray_added_) return;
+  NOTIFYICONDATAW data{};
+  data.cbSize = sizeof(data);
+  data.hWnd = GetHandle();
+  data.uID = kTrayIconId;
+  Shell_NotifyIconW(NIM_DELETE, &data);
+  tray_added_ = false;
+}
+
+void FlutterWindow::ShowTrayMenu() {
+  if (!mini_ || tray_menu_open_) return;
+  tray_menu_open_ = true;
+  HMENU menu = CreatePopupMenu();
+  if (!menu) {
+    tray_menu_open_ = false;
+    return;
+  }
+  AppendMenuW(menu,
+              MF_STRING | (mini_passthrough_ ? MF_CHECKED : MF_UNCHECKED),
+              kTrayMenuPassthrough, tray_passthrough_label_.c_str());
+  AppendMenuW(menu, MF_STRING, kTrayMenuExitMini, tray_exit_label_.c_str());
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  HWND window = GetHandle();
+  SetForegroundWindow(window);
+  const UINT flags = TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY |
+                     (GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0
+                          ? TPM_RIGHTALIGN
+                          : TPM_LEFTALIGN);
+  const UINT command =
+      TrackPopupMenu(menu, flags, cursor.x, cursor.y, 0, window, nullptr);
+  PostMessage(window, WM_NULL, 0, 0);
+  DestroyMenu(menu);
+  tray_menu_open_ = false;
+  if (!mini_) return;
+  if (command == kTrayMenuPassthrough) {
+    SetMiniPassthrough(!mini_passthrough_);
+  } else if (command == kTrayMenuExitMini) {
+    if (device_channel_) {
+      device_channel_->InvokeMethod("miniWindowExitRequested", nullptr);
+    }
+  }
 }
 
 flutter::EncodableValue FlutterWindow::WindowFrame() {
@@ -428,11 +602,23 @@ void FlutterWindow::ToggleHidden() {
   HWND window = GetHandle();
   if (IsWindowVisible(window)) {
     if (device_channel_) device_channel_->InvokeMethod("bossKeyHidden", nullptr);
+    RemoveTrayIcon();
     ShowWindow(window, SW_HIDE);
+    return;
+  }
+  if (mini_ && mini_passthrough_) {
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    if (mini_taskbar_hidden_ && taskbar_) {
+      taskbar_->DeleteTab(window);
+    }
+    AddTrayIcon();
     return;
   }
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window);
+  if (mini_) {
+    AddTrayIcon();
+  }
 }
 
 void FlutterWindow::KeepMiniAspect(WPARAM edge, RECT* frame) {
@@ -466,6 +652,7 @@ void FlutterWindow::OnDestroy() {
   GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, L"libffmpegkit.dll",
                      &ffmpeg_runtime);
   UnregisterHotKey(GetHandle(), kBossKeyId);
+  RemoveTrayIcon();
   media_controls_.reset();
   device_channel_.reset();
   taskbar_.Reset();
@@ -499,7 +686,24 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
+  if (taskbar_created_message_ != 0 && message == taskbar_created_message_) {
+    if (mini_ && IsWindowVisible(hwnd)) {
+      tray_added_ = false;
+      AddTrayIcon();
+      if (mini_taskbar_hidden_ && taskbar_) {
+        taskbar_->DeleteTab(hwnd);
+      }
+    }
+    return 0;
+  }
+
   switch (message) {
+    case kTrayCallbackMessage:
+      if (lparam == WM_LBUTTONUP || lparam == WM_RBUTTONUP) {
+        ShowTrayMenu();
+        return 0;
+      }
+      break;
     case WM_NCCALCSIZE:
       if ((fullscreen_ || mini_) && wparam) {
         return 0;

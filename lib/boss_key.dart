@@ -10,6 +10,7 @@ import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'media_controls.dart';
 import 'mini_edge_snap.dart';
+import 'picture_in_picture.dart';
 
 const _preferenceKey = 'bossKey';
 const _enabledPreferenceKey = 'bossKeyEnabled';
@@ -104,6 +105,7 @@ Future<bool> _register(BossKey? value) async {
 Future<void> _handle(MethodCall call) async {
   if (call.method == 'bossKeyHidden') MediaControls.instance.pause();
   handleMiniEdgeCall(call);
+  PictureInPicture.instance.handleDesktopCall(call);
 }
 
 Future<void> restoreBossKey() async {

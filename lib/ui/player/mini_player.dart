@@ -82,6 +82,7 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   );
   bool _hover = false;
   double? _seekValue;
+  bool _passthrough = PictureInPicture.instance.windowPassthrough;
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -89,12 +90,24 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_key);
+    PictureInPicture.instance.addListener(_pipChanged);
   }
 
   @override
   void dispose() {
+    PictureInPicture.instance.removeListener(_pipChanged);
     HardwareKeyboard.instance.removeHandler(_key);
     super.dispose();
+  }
+
+  void _pipChanged() {
+    final passthrough = PictureInPicture.instance.windowPassthrough;
+    if (passthrough == _passthrough) return;
+    setState(() {
+      _passthrough = passthrough;
+      _hover = false;
+      _seekValue = null;
+    });
   }
 
   bool _key(KeyEvent event) {
@@ -131,8 +144,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
       if (!didPop) widget.onRestore();
     },
     child: MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+      onEnter: _passthrough ? null : (_) => setState(() => _hover = true),
+      onExit: _passthrough ? null : (_) => setState(() => _hover = false),
       child: ListenableBuilder(
         listenable: _session,
         builder: (context, _) => StreamBuilder<bool>(
@@ -154,18 +167,20 @@ class _MiniWindowViewState extends State<MiniWindowView> {
 
   Widget _bodyContent(BuildContext context, {required bool playing}) {
     final session = _session;
-    final visible = _hover || session.paused || _seekValue != null;
+    final visible =
+        !_passthrough && (_hover || session.paused || _seekValue != null);
     return Material(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
           _video(widget.handle),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onPanStart: (_) => unawaited(windowManager.startDragging()),
-            onDoubleTap: widget.onRestore,
-          ),
+          if (!_passthrough)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) => unawaited(windowManager.startDragging()),
+              onDoubleTap: widget.onRestore,
+            ),
           if (session.loading || session.ready && session.stalled) _spinner,
           if (session.error != null)
             IgnorePointer(
@@ -176,15 +191,17 @@ class _MiniWindowViewState extends State<MiniWindowView> {
                 ),
               ),
             ),
-          IgnorePointer(
-            ignoring: !visible,
-            child: AnimatedOpacity(
-              opacity: visible ? 1 : 0,
-              duration: const Duration(milliseconds: 150),
-              child: _controls(context, playing: playing),
+          if (!_passthrough)
+            IgnorePointer(
+              ignoring: !visible,
+              child: AnimatedOpacity(
+                opacity: visible ? 1 : 0,
+                duration: const Duration(milliseconds: 150),
+                child: _controls(context, playing: playing),
+              ),
             ),
-          ),
-          if (defaultTargetPlatform == TargetPlatform.windows) ..._edges(),
+          if (!_passthrough && defaultTargetPlatform == TargetPlatform.windows)
+            ..._edges(),
         ],
       ),
     );

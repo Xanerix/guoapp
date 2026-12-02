@@ -169,6 +169,8 @@ class _PlaybackPageState extends State<PlaybackPage> {
         unawaited(_session.previous());
       case 'next':
         unawaited(_session.next());
+      case 'exitMini':
+        unawaited(_restore());
     }
   }
 

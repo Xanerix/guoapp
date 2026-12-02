@@ -963,6 +963,10 @@ const englishTexts = <String, String>{
   '窗口始终显示在其他窗口上方，重启应用后仍然生效':
       'Keeps the window above others, even after restarting the app',
   '小窗置顶': 'Mini player always on top',
+  '鼠标穿透': 'Click-through',
+  '退出小窗': 'Exit mini player',
+  '可在右下角任务栏托盘图标中开关鼠标穿透或退出小窗':
+      'Toggle click-through or exit the mini player from the taskbar tray icon',
   '进入小窗播放时自动置顶窗口，关闭后小窗不再强制置顶':
       'Keeps the mini player above other windows; when off, the mini player is not forced on top',
   '小窗贴边隐藏': 'Hide mini player at edges',
