@@ -9,6 +9,7 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -31,7 +32,14 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  class ChildResizeDeferScope;
+
   void SetFullScreen(bool enabled);
+  void SyncChildSize();
+  bool ResizeChildView(int left, int top, int width, int height);
+  void ScheduleResizeRecovery();
+  void CancelResizeRecovery();
+  void RecoverStaleSurface();
   void EnterMiniWindow(double aspect, const flutter::EncodableMap& args);
   flutter::EncodableValue ExitMiniWindow();
   void SetMiniPassthrough(bool enabled);
@@ -55,6 +63,13 @@ class FlutterWindow : public Win32Window {
   Microsoft::WRL::ComPtr<ITaskbarList2> taskbar_;
   bool fullscreen_ = false;
   bool restore_maximized_ = false;
+  int child_resize_defer_depth_ = 0;
+  bool deferred_child_resize_ = false;
+  bool in_size_move_ = false;
+  bool has_resize_timeout_ = false;
+  std::chrono::steady_clock::time_point last_resize_timeout_{};
+  bool resize_recovery_pending_ = false;
+  int resize_recovery_attempts_ = 0;
   WINDOWPLACEMENT placement_before_fullscreen_{};
   bool mini_ = false;
   bool mini_always_on_top_ = true;

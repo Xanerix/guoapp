@@ -76,6 +76,11 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   Timer? _closeTimer;
   Timer? _tapTimer;
   Timer? _streakTimer;
+  int? _primaryPointer;
+  Offset? _primaryDown;
+  int? _secondaryPointer;
+  Offset? _secondaryDown;
+  Offset? _lastDesktopTap;
   int _streak = 0;
   int _streakTaps = 0;
   bool _holding = false;
@@ -275,6 +280,82 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     widget.onPointerDown?.call(event);
   }
 
+  void _desktopPointerDown(PointerDownEvent event) {
+    _pointerDown(event);
+    if (event.buttons == kPrimaryMouseButton) {
+      _primaryPointer = event.pointer;
+      _primaryDown = event.position;
+    } else if (event.buttons == kSecondaryMouseButton) {
+      _secondaryPointer = event.pointer;
+      _secondaryDown = event.position;
+    }
+  }
+
+  void _desktopPointerMove(PointerMoveEvent event) {
+    if (event.pointer == _primaryPointer &&
+        _primaryDown != null &&
+        (event.position - _primaryDown!).distance > kTouchSlop) {
+      _primaryPointer = null;
+      _primaryDown = null;
+    }
+    if (event.pointer == _secondaryPointer &&
+        _secondaryDown != null &&
+        (event.position - _secondaryDown!).distance > kTouchSlop) {
+      _secondaryPointer = null;
+      _secondaryDown = null;
+    }
+  }
+
+  void _desktopPointerUp(PointerUpEvent event) {
+    if (event.pointer == _primaryPointer) {
+      final down = _primaryDown;
+      _primaryPointer = null;
+      _primaryDown = null;
+      if (down == null || (event.position - down).distance > kTouchSlop) {
+        return;
+      }
+      if ((_tapTimer?.isActive ?? false) &&
+          _lastDesktopTap != null &&
+          (event.position - _lastDesktopTap!).distance <= kDoubleTapSlop) {
+        _tapTimer!.cancel();
+        _lastDesktopTap = null;
+        widget.onFullscreen();
+        return;
+      }
+      _lastDesktopTap = event.position;
+      _tapTimer?.cancel();
+      _tapTimer = Timer(kDoubleTapTimeout, () {
+        _lastDesktopTap = null;
+        if (!mounted) return;
+        widget.onSurface();
+        _session.togglePlayback();
+      });
+      return;
+    }
+    if (event.pointer == _secondaryPointer) {
+      final down = _secondaryDown;
+      _secondaryPointer = null;
+      _secondaryDown = null;
+      if (down == null ||
+          widget.fullscreen ||
+          (event.position - down).distance > kTouchSlop) {
+        return;
+      }
+      widget.onWide();
+    }
+  }
+
+  void _desktopPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == _primaryPointer) {
+      _primaryPointer = null;
+      _primaryDown = null;
+    }
+    if (event.pointer == _secondaryPointer) {
+      _secondaryPointer = null;
+      _secondaryDown = null;
+    }
+  }
+
   void _startStreak(int side) {
     final duration = _session.player.state.duration;
     if (!_session.ready || duration <= Duration.zero) return;
@@ -395,17 +476,12 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               )
             else
               Listener(
+                behavior: HitTestBehavior.opaque,
                 onPointerSignal: _wheel,
-                onPointerDown: _pointerDown,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    widget.onSurface();
-                    _session.togglePlayback();
-                  },
-                  onDoubleTap: widget.onFullscreen,
-                  onSecondaryTap: widget.fullscreen ? null : widget.onWide,
-                ),
+                onPointerDown: _desktopPointerDown,
+                onPointerMove: _desktopPointerMove,
+                onPointerUp: _desktopPointerUp,
+                onPointerCancel: _desktopPointerCancel,
               ),
             FadePresence(
               duration: Motion.medium,
