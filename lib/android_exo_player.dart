@@ -58,6 +58,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
   int? _id;
   bool _disposed = false;
   bool _ready = false;
+  Object? _initError;
 
   @override
   Stream<({String tag, bool auto})> get onQueueTransition =>
@@ -92,6 +93,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
       if (!completer.isCompleted) completer.complete();
       configuration.ready?.call();
     } catch (error, stack) {
+      _initError = error;
       if (!completer.isCompleted) completer.completeError(error, stack);
       if (!_disposed) {
         errorController.add(tr('ExoPlayer 初始化失败: {0}', [error]));
@@ -259,7 +261,10 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
   @override
   Future<void> open(Playable playable, {bool play = true}) async {
     final id = await _requireId();
-    if (id == null) return;
+    if (id == null) {
+      if (_disposed) return;
+      throw _initError ?? StateError(tr('无法初始化 ExoPlayer'));
+    }
     final Media media;
     if (playable is Media) {
       media = playable;

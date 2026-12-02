@@ -118,7 +118,10 @@ class PlaybackSession extends ChangeNotifier {
       if (_closed || !_acceptErrors || _loading || _error != null) return;
       if (_health.stalled(
         position: player.state.position,
-        playing: player.state.playing && _playIntent,
+        playing:
+            (player.state.playing || player.state.buffering) &&
+            _playIntent &&
+            !player.state.completed,
         foreground: _foreground,
         now: DateTime.now(),
       )) {
@@ -1386,6 +1389,7 @@ class PlaybackSession extends ChangeNotifier {
     if (_closed || _engineFellBack || create == null || _queuePlayer == null) {
       return;
     }
+    final ticket = ++_generation;
     _engineFellBack = true;
     _acceptErrors = false;
     _pendingError = false;
@@ -1400,38 +1404,44 @@ class PlaybackSession extends ChangeNotifier {
     _player = next;
     _bind();
     _notify();
+    var failed = false;
     try {
       await next.setVolume(_unmutedVolume);
+      if (!_current(ticket)) return;
       if (plan != null) {
         await _configure(next, plan);
+        if (!_current(ticket)) return;
         await _limitCache(next, !_engaged);
-        if (!_closed && _playIntent) {
-          await next.open(
-            Media(
-              _mediaUrl(next, plan),
-              httpHeaders: plan.headers,
-              start: position > 0
-                  ? Duration(milliseconds: (position * 1000).round())
-                  : null,
-            ),
-            play: _foreground,
-          );
-          _openedIndex = _index;
-          _health.reset();
-          await _setRate(_rate);
-          danmaku.setPlan(plan);
-          _syncDanmaku();
-        }
+        if (!_current(ticket)) return;
+        await next.open(
+          Media(
+            _mediaUrl(next, plan),
+            httpHeaders: plan.headers,
+            start: position > 0
+                ? Duration(milliseconds: (position * 1000).round())
+                : null,
+          ),
+          play: _foreground && _playIntent,
+        );
+        if (!_current(ticket)) return;
+        _openedIndex = _index;
+        _health.reset();
+        await _setRate(_rate);
+        if (!_current(ticket)) return;
+        _loading = false;
+        danmaku.setPlan(plan);
+        _syncDanmaku();
       }
     } catch (_) {
-      if (!_closed) {
+      failed = true;
+      if (_current(ticket)) {
         _acceptErrors = true;
         _queueRecovery('engine_fallback');
       }
     } finally {
       unawaited(previous.dispose().catchError((Object _) {}));
     }
-    if (_closed) return;
+    if (failed || !_current(ticket)) return;
     _acceptErrors = true;
     _notify();
   }

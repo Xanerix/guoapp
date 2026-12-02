@@ -85,7 +85,7 @@ class ExoPlayerBridge(
                     handler = mainHandler,
                     software = software,
                     lowMemory = lowMemory,
-                    useImageReader = shouldUseImageReaderSurface(),
+                    useImageReader = software && shouldUseImageReaderSurface(),
                     emit = ::emitEvent,
                 )
                 instances.put(id, instance)
@@ -233,6 +233,7 @@ private class ExoPlayerInstance(
                 textures = textures,
                 handler = handler,
                 onCropChanged = ::emitVideoCrop,
+                onFrameDelivered = ::handleSurfaceFrameDelivered,
             )
         } else {
             ProducerSurfaceHost(
@@ -533,6 +534,7 @@ private class ExoPlayerInstance(
     }
 
     private fun hasNewRenderedFrame(): Boolean {
+        if (surfaceHost.tracksFrameDelivery) return false
         val counters = player.videoDecoderCounters ?: return false
         return if (counters === renderedCountersRef) {
             counters.renderedOutputBufferCount > renderedFramesBaseline
@@ -699,6 +701,12 @@ private class ExoPlayerInstance(
     }
 
     override fun onRenderedFirstFrame() {
+        if (disposed || surfaceHost.tracksFrameDelivery) return
+        videoFrameObserved = true
+        cancelFirstFrameWatchdog()
+    }
+
+    private fun handleSurfaceFrameDelivered() {
         if (disposed) return
         videoFrameObserved = true
         cancelFirstFrameWatchdog()
@@ -845,6 +853,7 @@ private interface VideoSurfaceHost {
     val textureId: Long
     val surface: Surface?
     val handlesCropAndRotation: Boolean
+    val tracksFrameDelivery: Boolean
     fun setSize(width: Int, height: Int)
     fun resetCrop()
     fun release()
@@ -865,6 +874,7 @@ private class ProducerSurfaceHost(
     override val surface: Surface?
         get() = producer.surface
     override val handlesCropAndRotation: Boolean = producer.handlesCropAndRotation()
+    override val tracksFrameDelivery: Boolean = false
 
     override fun setSize(width: Int, height: Int) {
         producer.setSize(width, height)
@@ -887,6 +897,7 @@ private class ImageReaderSurfaceHost(
     textures: TextureRegistry,
     handler: Handler,
     private val onCropChanged: (Double, Double, Double, Double) -> Unit,
+    private val onFrameDelivered: () -> Unit,
 ) : VideoSurfaceHost {
     private val entry: TextureRegistry.ImageTextureEntry = textures.createImageTexture()
     private val reader: ImageReader = createImageReader()
@@ -931,6 +942,7 @@ private class ImageReaderSurfaceHost(
                 updateCrop(bufferWidth, bufferHeight, crop)
             }
             entry.pushImage(image)
+            onFrameDelivered()
             pushedImages.addLast(image)
             while (pushedImages.size > MAX_IN_FLIGHT_IMAGES) {
                 runCatching { pushedImages.removeFirst().close() }
@@ -942,6 +954,7 @@ private class ImageReaderSurfaceHost(
     override val surface: Surface
         get() = reader.surface
     override val handlesCropAndRotation: Boolean = false
+    override val tracksFrameDelivery: Boolean = true
 
     override fun setSize(width: Int, height: Int) {
         if (expectedWidth == width && expectedHeight == height) return

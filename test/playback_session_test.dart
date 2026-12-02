@@ -811,4 +811,70 @@ void main() {
       expect(session.audio, isFalse);
     },
   );
+
+  test(
+    'open exception on seamless queue player falls back and clears loading',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform();
+      final player = FakePlayer()
+        ..platform = platform
+        ..openError = StateError('ExoPlayer unavailable');
+      final fallback = FakePlayer();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        nativeFallback: () => fallback,
+        index: 0,
+      );
+      addTearDown(() async {
+        session.dispose();
+        await pumpEventQueue();
+      });
+      await pumpEventQueue();
+
+      expect(session.player, same(fallback));
+      expect(session.loading, isFalse);
+      expect(session.ready, isTrue);
+      expect(session.error, isNull);
+      expect(fallback.opened, hasLength(1));
+      expect(fallback.opened.single.uri, 'https://media.test/1.m3u8');
+      expect(player.disposed, isTrue);
+    },
+  );
+
+  test(
+    'fallback opens the current episode even when autoplay is disabled',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform();
+      final player = FakePlayer()
+        ..platform = platform
+        ..openError = StateError('ExoPlayer unavailable');
+      final fallback = FakePlayer();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        nativeFallback: () => fallback,
+        index: 0,
+        autoplay: false,
+      );
+      addTearDown(() async {
+        session.dispose();
+        await pumpEventQueue();
+      });
+      await pumpEventQueue();
+
+      expect(session.player, same(fallback));
+      expect(session.ready, isTrue);
+      expect(fallback.opened, hasLength(1));
+      expect(fallback.state.playing, isFalse);
+    },
+  );
 }

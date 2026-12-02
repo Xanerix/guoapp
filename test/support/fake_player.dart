@@ -70,6 +70,7 @@ class FakePlayer implements Player {
   final seeks = <Duration>[];
   var stops = 0;
   var disposed = false;
+  Object? openError;
   final _playing = StreamController<bool>.broadcast(sync: true);
   final _completed = StreamController<bool>.broadcast(sync: true);
   final _position = StreamController<Duration>.broadcast(sync: true);
@@ -159,6 +160,7 @@ class FakePlayer implements Player {
 
   @override
   Future<void> open(Playable playable, {bool play = true}) async {
+    if (openError != null) throw openError!;
     opened.add(playable as Media);
     state = state.copyWith(
       playing: play,
