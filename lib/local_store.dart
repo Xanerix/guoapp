@@ -1004,13 +1004,27 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
-  Future<void> markUpdatesRead(String id) {
+  Future<void> markUpdatesRead(String id) => markUpdatesReadBatch([id]);
+
+  Future<void> markUpdatesReadBatch(Iterable<String> ids) {
     final epoch = _epoch;
+    final targets = ids.toSet();
     return _queue(() async {
-      if (!isFavorite(id) || epoch != _epoch) return;
-      await _saveStates(
-        Map.of(_followStates)..[id] = _followStates[id]!.markRead(),
-      );
+      if (locked || epoch != _epoch || targets.isEmpty) return;
+      final states = Map.of(_followStates);
+      var changed = false;
+      for (final id in targets) {
+        if (!isFavorite(id)) continue;
+        final current = states[id];
+        if (current == null) continue;
+        final marked = current.markRead();
+        if (jsonEncode(marked) != jsonEncode(current)) {
+          states[id] = marked;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      await _saveStates(states);
       _notify();
       _notifySync(immediate: true);
     });
@@ -1030,11 +1044,21 @@ class LocalStore extends ChangeNotifier {
     final copied = Map<String, List<DramaSeason>>.of(batches);
     return _queue(() async {
       if (locked || epoch != _epoch) return;
+      final expanded = Map<String, List<DramaSeason>>.of(copied);
+      for (final list in copied.values) {
+        if (list.length < 2) continue;
+        for (final season in list) {
+          final id = season.drama.id;
+          if (_favorites.containsKey(id) && !expanded.containsKey(id)) {
+            expanded[id] = list;
+          }
+        }
+      }
       final states = Map.of(_followStates);
       final favoriteIds = _favorites.keys.toSet();
       final watchedIds = _history.keys.toSet();
       var changed = false;
-      for (final entry in copied.entries) {
+      for (final entry in expanded.entries) {
         final favorite = _favorites[entry.key];
         final current = states[entry.key];
         if (favorite == null ||
@@ -1047,7 +1071,7 @@ class LocalStore extends ChangeNotifier {
           seasons: entry.value,
           favoriteIds: favoriteIds,
           watchedIds: watchedIds,
-          baseline: baseline,
+          baseline: copied.containsKey(entry.key) ? baseline : null,
         );
         if (!identical(updated, current)) {
           states[entry.key] = updated;

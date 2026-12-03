@@ -741,11 +741,18 @@ FollowState _mergeFollowState(FollowState a, FollowState b) {
       );
     }
   }
+  final catalog = normalizeSeriesCatalog([
+    ...a.seriesCatalog,
+    ...b.seriesCatalog,
+  ]);
   return FollowState(
     knownEpisodes: known,
     readEpisodes: read,
     seriesSeasons: seasons,
+    seriesCatalog: catalog.length >= 2 ? catalog : const [],
     seasonsSeeded: a.seasonsSeeded || b.seasonsSeeded,
+    seasonsCataloged:
+        a.seasonsCataloged || b.seasonsCataloged || catalog.length >= 2,
   );
 }
 

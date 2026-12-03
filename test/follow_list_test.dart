@@ -217,4 +217,190 @@ void main() {
     expect(decoded.seasonsCheckedAt?.millisecondsSinceEpoch, 2000);
     expect(decoded.seasonFailures, 2);
   });
+
+  test('groups multi-season follows by latest follow time and picks active season', () {
+    final s1 = drama('s1', title: '长安风云 第一季', episodes: 60);
+    final s2 = drama('s2', title: '长安风云 第二季', episodes: 50);
+    final s3 = Drama(
+      id: 'hongguo:s3',
+      source: 'hongguo',
+      title: '长安风云 第三季',
+      episodes: 0,
+      onlineDate: '2099-01-01',
+    );
+    final other = drama('other', title: '独立短剧', episodes: 40);
+    final catalog = [
+      SeriesSeasonEntry(id: s1.id, season: 1, title: s1.title),
+      SeriesSeasonEntry(id: s2.id, season: 2, title: s2.title),
+      SeriesSeasonEntry(id: s3.id, season: 3, title: s3.title),
+    ];
+
+    // follows 顺序为最近追剧在前：先追 s1，再追 other，最后追 s3
+    final follows = [s3, other, s1];
+    final states = {
+      // 仅 s1 有 seriesCatalog，也能将 s3 合并到同一系列
+      s1.id: FollowState(
+        knownEpisodes: 62,
+        readEpisodes: 60,
+        seriesCatalog: catalog,
+        seasonsSeeded: true,
+        seasonsCataloged: true,
+      ),
+      s3.id: const FollowState(knownEpisodes: 10, readEpisodes: 8),
+      other.id: FollowState.initial(other),
+    };
+    final watches = {
+      s1.id: WatchEntry(
+        drama: s1,
+        episode: 60,
+        position: 99,
+        duration: 100,
+        updatedAt: DateTime(2026, 11, 1),
+      ),
+      // s2 未单独追剧，但最近观看了它
+      s2.id: WatchEntry(
+        drama: s2,
+        episode: 12,
+        position: 30,
+        duration: 100,
+        updatedAt: DateTime(2026, 11, 5),
+      ),
+    };
+
+    final grouped = groupFollowedDramas(
+      follows,
+      stateOf: (id) => states[id],
+      watchOf: (id) => watches[id],
+    );
+    expect(grouped.length, 2);
+    // 系列按最近一次追剧(s3)排在第 1 位
+    final series = grouped.first;
+    expect(series.isSeries, isTrue);
+    expect(series.key, 'series:${s1.id}');
+    expect(series.seasonCount, 3);
+    expect(series.watchingSeason, 2);
+    expect(series.displayDrama.id, s2.id);
+    expect(series.followedIds, {s1.id, s3.id});
+    expect(series.hasUpdates, isTrue);
+    expect(series.updateBadge, '4 集更新');
+    expect(matchesFollowEntry(series, '第三季'), isTrue);
+    expect(matchesFollowEntry(series, 'CAFY'), isTrue);
+
+    final single = grouped[1];
+    expect(single.isSeries, isFalse);
+    expect(single.key, other.id);
+    expect(single.watchingSeason, isNull);
+    expect(single.seasonCount, 0);
+  });
+
+  test('unwatched series picks lowest followed season and single-followed series still shows badge info', () {
+    final s1 = drama('s1', title: '系列一', episodes: 60);
+    final s2 = drama('s2', title: '系列二', episodes: 50);
+    final s3 = drama('s3', title: '系列三', episodes: 40);
+    final catalog = [
+      SeriesSeasonEntry(id: s1.id, season: 1, title: s1.title),
+      SeriesSeasonEntry(id: s2.id, season: 2, title: s2.title),
+      SeriesSeasonEntry(id: s3.id, season: 3, title: s3.title),
+    ];
+
+    // 追了第3季和第2季，均未观看 -> 代表季应为季号最小的第2季
+    final twoFollowed = groupFollowedDramas(
+      [s3, s2],
+      stateOf: (id) => id == s3.id
+          ? FollowState(seriesCatalog: catalog, seasonsCataloged: true)
+          : FollowState.initial(s2),
+      watchOf: (_) => null,
+    );
+    expect(twoFollowed.single.displayDrama.id, s2.id);
+    expect(twoFollowed.single.watchingSeason, isNull);
+    expect(twoFollowed.single.seasonCount, 3);
+
+    // 仅追了第1季但系列共有3季 -> 仍是系列卡片
+    final oneFollowed = groupFollowedDramas(
+      [s1],
+      stateOf: (_) => FollowState(seriesCatalog: catalog, seasonsCataloged: true),
+      watchOf: (_) => null,
+    );
+    expect(oneFollowed.single.isSeries, isTrue);
+    expect(oneFollowed.single.seasonCount, 3);
+    expect(oneFollowed.single.watchingSeason, isNull);
+  });
+
+  test('FollowUpdater backfills legacy follows missing seriesCatalog and deduplicates same-series requests', () async {
+    final store = await openStore();
+    final repository = FakeRepository();
+    var now = DateTime(2026, 11, 10, 12);
+    final s1 = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '测试系列 第1季',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    final s2 = Drama(
+      id: 'hongguo:s2',
+      source: 'hongguo',
+      title: '测试系列 第2季',
+      episodes: 50,
+      releaseStatus: 'finished',
+    );
+    final single = Drama(
+      id: 'hongguo:solo',
+      source: 'hongguo',
+      title: '单季剧',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(s2);
+    await store.toggleFavorite(single);
+
+    // 模拟老版本：刚在 1 小时前检查过 seasonsCheckedAt，但尚无 seriesCatalog / seasonsCataloged
+    await store.saveFollowChecks({
+      s1.id: FollowCheck(now, seasonsCheckedAt: now.subtract(const Duration(hours: 1))),
+      s2.id: FollowCheck(now, seasonsCheckedAt: now.subtract(const Duration(hours: 1))),
+      single.id: FollowCheck(now, seasonsCheckedAt: now.subtract(const Duration(hours: 1))),
+    }, epoch: store.profileEpoch);
+    repository.seasonLists[s1.id] = [
+      DramaSeason(number: 1, drama: s1),
+      DramaSeason(number: 2, drama: s2),
+    ];
+    repository.seasonLists[s2.id] = repository.seasonLists[s1.id]!;
+
+    final updater = FollowUpdater(repository, store, clock: () => now);
+    addTearDown(updater.dispose);
+    await updater.run();
+
+    // s1 和 s2 共享一次请求 + single 一次请求 = 2 次（不是 3 次）
+    expect(repository.seasonRequests, 2);
+    expect(store.following(s1.id)?.seasonsCataloged, isTrue);
+    expect(store.following(s1.id)?.seriesCatalog.length, 2);
+    expect(store.following(s2.id)?.seasonsCataloged, isTrue);
+    expect(store.following(s2.id)?.seriesCatalog.length, 2);
+    expect(store.following(single.id)?.seasonsCataloged, isTrue);
+    expect(store.following(single.id)?.seriesCatalog, isEmpty);
+
+    // 1 小时后再运行，所有剧都已完成目录化，不应再发请求
+    now = now.add(const Duration(hours: 1));
+    await updater.run();
+    expect(repository.seasonRequests, 2);
+  });
+
+  test('markUpdatesReadBatch clears updates across all followed seasons in one call', () async {
+    final store = await openStore();
+    final s1 = drama('s1', episodes: 60);
+    final s2 = drama('s2', episodes: 50);
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(s2);
+    await store.refreshDramas([
+      drama('s1', episodes: 65),
+      drama('s2', episodes: 55),
+    ]);
+    expect(store.following(s1.id)?.hasUpdates, isTrue);
+    expect(store.following(s2.id)?.hasUpdates, isTrue);
+
+    await store.markUpdatesReadBatch([s1.id, s2.id]);
+    expect(store.following(s1.id)?.hasUpdates, isFalse);
+    expect(store.following(s2.id)?.hasUpdates, isFalse);
+  });
 }

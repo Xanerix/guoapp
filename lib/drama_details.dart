@@ -105,16 +105,23 @@ class DramaDetails extends ChangeNotifier {
   }
 
   void _seedFollowSeasons() {
-    if (_seasons.isEmpty ||
-        !allowed ||
-        !store.isFavorite(_drama.id) ||
-        store.following(_drama.id)?.seasonsSeeded == true) {
-      return;
+    if (_seasons.isEmpty || !allowed) return;
+    final catalog = catalogFromDramaSeasons(_seasons);
+    final targets = <String, List<DramaSeason>>{};
+    for (final season in _seasons) {
+      final id = season.drama.id;
+      if (!store.isFavorite(id)) continue;
+      final state = store.following(id);
+      if (state == null) continue;
+      if (!state.seasonsSeeded ||
+          !state.seasonsCataloged ||
+          !sameSeriesCatalog(state.seriesCatalog, catalog)) {
+        targets[id] = _seasons;
+      }
     }
+    if (targets.isEmpty) return;
     unawaited(
-      store
-          .observeFollowSeasons(_drama.id, _seasons, baseline: true)
-          .catchError((Object _) {}),
+      store.observeFollowSeasonsBatch(targets).catchError((Object _) {}),
     );
   }
 
