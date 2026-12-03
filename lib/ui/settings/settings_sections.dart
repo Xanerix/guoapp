@@ -29,6 +29,7 @@ import 'appearance_settings.dart';
 import 'backup_actions.dart';
 import 'boss_key_tile.dart';
 import 'diary_view.dart';
+import 'mcp_card.dart';
 import 'settings_rows.dart';
 import 'player_bindings_settings.dart';
 import 'storage_view.dart';
@@ -809,6 +810,7 @@ class SettingsSection extends StatelessWidget {
         ),
       ],
     ),
+    const McpCard(),
   ];
 }
 

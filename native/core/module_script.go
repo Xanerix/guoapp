@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -523,8 +524,16 @@ func (p *jsProvider) allowedAddress(raw string) error {
 	if err != nil || address.Scheme != "https" && address.Scheme != "http" || address.Hostname() == "" {
 		return errors.New("请求地址无效")
 	}
-	if !p.module.allowsHost(address.Hostname()) {
-		return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+	host := strings.ToLower(address.Hostname())
+	if !p.module.allowsHost(host) {
+		if !p.module.draft {
+			return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+		}
+		p.module.recordHost(host)
+		return nil
+	}
+	if p.module.draft {
+		p.module.recordHost(host)
 	}
 	return nil
 }
@@ -545,7 +554,7 @@ func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTe
 			mirrors = append(mirrors, mirror)
 		}
 	}
-	response, err := p.host.FetchText(ctx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
+	response, err := p.host.FetchText(ctx, TextRequest{Source: p.module.manifest.ID, URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
 		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
 	return jsTextResponse{Body: response.Body, URL: response.URL}, err
 }
@@ -558,7 +567,7 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
 	}
 	return p.host.Fetch(ctx, HTTPRequest{
-		Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
+		Source: p.module.manifest.ID, Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
 		Body: body, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, Limit: request.Limit,
 		FollowRedirects: request.FollowRedirects, AnyStatus: request.AnyStatus, AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket,
 		Direct: request.Direct,

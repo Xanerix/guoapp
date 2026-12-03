@@ -199,6 +199,34 @@ abstract class AppRepository {
       throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
       throw AppFailure(tr('当前环境不支持卸载模块'));
+  Future<Map<String, dynamic>> moduleProbe({
+    String source = '',
+    String manifest = '',
+    String script = '',
+    String command = '',
+    int page = 1,
+    String category = '',
+    String query = '',
+    String item = '',
+    String episode = '',
+  }) async => const {};
+  Future<void> reloadModules(String id) async {}
+  Future<Map<String, dynamic>> siteFetch({
+    String url = '',
+    String method = 'GET',
+    Map<String, String> headers = const {},
+    String body = '',
+    int maxBytes = 0,
+    int timeoutMs = 0,
+    bool followRedirects = true,
+    bool direct = false,
+  }) async => const {};
+  Future<Map<String, dynamic>> siteInspect({
+    String url = '',
+    int maxBytes = 0,
+    int timeoutMs = 0,
+  }) async => const {};
+  Future<T> runTrusted<T>(Future<T> Function() action) => action();
   Future<bool> updateBundledModules() async => false;
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
@@ -305,10 +333,22 @@ class NativeRepository extends AppRepository {
   LocalStore? access;
   final _readOwner = DateTime.now().microsecondsSinceEpoch.toString();
   int _readSequence = 0;
+  int _trusted = 0;
   final _activeReads = <String, int>{};
 
+  @override
+  Future<T> runTrusted<T>(Future<T> Function() action) async {
+    _trusted++;
+    try {
+      return await action();
+    } finally {
+      _trusted--;
+    }
+  }
+
   void _adminPermission() {
-    if (access != null && (access!.locked || !access!.profile.admin)) {
+    if (access != null &&
+        ((access!.locked && _trusted == 0) || !access!.profile.admin)) {
       throw AppFailure(tr('仅管理员可修改本机资源设置'));
     }
   }
@@ -861,7 +901,7 @@ class NativeRepository extends AppRepository {
                 'disconnect',
               }.contains(input['command']);
       final epoch = access?.profileEpoch;
-      if (!unrestricted && access?.locked == true) {
+      if (!unrestricted && access?.locked == true && _trusted == 0) {
         throw AppFailure(tr('请先解锁当前用户'));
       }
       if ({
@@ -1057,6 +1097,71 @@ class NativeRepository extends AppRepository {
     final result = await _call({'action': 'uninstallModule', 'source': id});
     _installSources(result['sources']);
   }
+
+  @override
+  Future<Map<String, dynamic>> moduleProbe({
+    String source = '',
+    String manifest = '',
+    String script = '',
+    String command = '',
+    int page = 1,
+    String category = '',
+    String query = '',
+    String item = '',
+    String episode = '',
+  }) => _call({
+    'action': 'moduleProbe',
+    'source': source,
+    'manifest': manifest,
+    'script': script,
+    'command': command,
+    'page': page,
+    'category': category,
+    'query': query,
+    'item': item,
+    'episode': episode,
+  });
+
+  @override
+  Future<void> reloadModules(String id) async {
+    _adminPermission();
+    final result = await _call({'action': 'reloadModules', 'source': id});
+    _installSources(result['sources']);
+  }
+
+  @override
+  Future<Map<String, dynamic>> siteFetch({
+    String url = '',
+    String method = 'GET',
+    Map<String, String> headers = const {},
+    String body = '',
+    int maxBytes = 0,
+    int timeoutMs = 0,
+    bool followRedirects = true,
+    bool direct = false,
+  }) => _call({
+    'action': 'siteFetch',
+    'url': url,
+    'method': method,
+    'headers': headers,
+    'body': body,
+    'maxBytes': maxBytes,
+    'timeoutMs': timeoutMs,
+    'noRedirect': !followRedirects,
+    'direct': direct,
+  });
+
+  @override
+  Future<Map<String, dynamic>> siteInspect({
+    String url = '',
+    int maxBytes = 0,
+    int timeoutMs = 0,
+  }) => _call({
+    'action': 'siteInspect',
+    'url': url,
+    'maxBytes': maxBytes,
+    'timeoutMs': timeoutMs,
+  });
 
   @override
   Future<bool> updateBundledModules() async {
