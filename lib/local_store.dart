@@ -97,6 +97,7 @@ class LocalStore extends ChangeNotifier {
   String? _configurationError;
   int _epoch = 0;
   int _failures = 0;
+  int _trusted = 0;
   DateTime _retryAfter = DateTime(2000);
 
   Future<void> _initialize() async {
@@ -1294,8 +1295,21 @@ class LocalStore extends ChangeNotifier {
     return applied;
   }
 
+  bool get trusted => _trusted > 0;
+
+  Future<T> runTrusted<T>(Future<T> Function() action) async {
+    _trusted++;
+    try {
+      return await action();
+    } finally {
+      _trusted--;
+    }
+  }
+
   void _requireAdmin() {
-    if (locked || !profile.admin) throw StateError(tr('仅管理员可以修改此设置'));
+    if ((locked && !trusted) || !profile.admin) {
+      throw StateError(tr('仅管理员可以修改此设置'));
+    }
   }
 
   Future<void> _checkPin(LocalProfile target, String pin) async {

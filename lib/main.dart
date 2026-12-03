@@ -15,6 +15,7 @@ import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_files.dart';
 import 'local_store.dart';
+import 'mcp/mcp_settings.dart';
 import 'mini_edge_snap.dart';
 import 'picture_in_picture.dart';
 import 'portable_data.dart';
@@ -151,6 +152,13 @@ class _AppBootstrapState extends State<AppBootstrap>
         store = local;
         repository.access = local;
       });
+      unawaited(
+        McpSettings.instance.attach(
+          repository: repository,
+          store: local,
+          version: device.version,
+        ),
+      );
     } catch (failure) {
       if (mounted) setState(() => error = failure);
     }
