@@ -22,7 +22,7 @@ typedef _View = ({
   List<Drama> follows,
   List<SourceSite> sources,
   String source,
-  List<Drama> shown,
+  List<FollowEntry> shown,
   Set<String>? selection,
 });
 
@@ -83,24 +83,37 @@ class _FollowPageState extends State<FollowPage> {
     _selection = selection;
   });
 
-  void _open(Drama drama) {
-    if (widget.store.following(drama.id)?.hasUpdates ?? false) {
-      saveSetting(context, () => widget.store.markUpdatesRead(drama.id));
+  void _open(FollowEntry entry) {
+    if (entry.hasUpdates) {
+      saveSetting(
+        context,
+        () => widget.store.markUpdatesReadBatch(entry.followedIds),
+      );
     }
     openPage<void>(
       context,
-      (_) => DetailPage(store: widget.store, drama: drama),
+      (_) => DetailPage(store: widget.store, drama: entry.displayDrama),
     );
   }
 
-  Future<void> _unfollow(Set<String> ids) async {
+  Future<void> _unfollow(List<FollowEntry> selected) async {
+    final ids = {for (final entry in selected) ...entry.followedIds};
     if (ids.isEmpty) return;
+    final hasSeries = ids.length > selected.length;
+    final title = !hasSeries
+        ? tr('取消追剧 {0} 部？', [ids.length])
+        : selected.length == 1
+        ? tr('取消追剧该系列（共 {0} 季）？', [ids.length])
+        : tr('取消追剧 {0} 项（共 {1} 季）？', [selected.length, ids.length]);
+    final content = hasSeries
+        ? tr('将取消所选系列中全部已追季，观看记录会保留。')
+        : tr('观看记录会保留。');
     final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(tr('取消追剧 {0} 部？', [ids.length])),
-        content: Text(tr('观看记录会保留。')),
+        title: Text(title),
+        content: Text(content),
         actions: [
           FocusRing(
             radius: 20,
@@ -138,11 +151,16 @@ class _FollowPageState extends State<FollowPage> {
       final follows = widget.store.favorites;
       final sources = followedSources(follows);
       final source = sources.any((site) => site.id == _source) ? _source : '';
+      final entries = groupFollowedDramas(
+        follows,
+        stateOf: widget.store.following,
+        watchOf: widget.store.watched,
+      );
       final shown = [
-        for (final drama in follows)
-          if ((source.isEmpty || drama.source == source) &&
-              matchesFollowTitle(drama, _query.text))
-            drama,
+        for (final entry in entries)
+          if ((source.isEmpty || entry.source == source) &&
+              matchesFollowEntry(entry, _query.text))
+            entry,
       ];
       final view = (
         follows: follows,
@@ -150,7 +168,7 @@ class _FollowPageState extends State<FollowPage> {
         source: source,
         shown: shown,
         selection: _selection?.intersection({
-          for (final drama in shown) drama.id,
+          for (final entry in shown) entry.key,
         }),
       );
       return PopScope(
@@ -167,7 +185,7 @@ class _FollowPageState extends State<FollowPage> {
     },
   );
 
-  Set<String> _ids(_View view) => {for (final drama in view.shown) drama.id};
+  Set<String> _ids(_View view) => {for (final entry in view.shown) entry.key};
 
   Widget _search({FocusNode? focusNode}) => SearchField(
     hint: tr('搜索追剧'),
@@ -175,10 +193,17 @@ class _FollowPageState extends State<FollowPage> {
     focusNode: focusNode,
     onSubmitted: (_) {},
     letterKeyboard: widget.store.televisionKeyboard,
-    matches: (query) async => {
-      for (final drama in widget.store.favorites)
-        if (matchesFollowTitle(drama, query)) drama.title,
-    }.toList(),
+    matches: (query) async {
+      final entries = groupFollowedDramas(
+        widget.store.favorites,
+        stateOf: widget.store.following,
+        watchOf: widget.store.watched,
+      );
+      return {
+        for (final entry in entries)
+          if (matchesFollowEntry(entry, query)) entry.displayDrama.title,
+      }.toList();
+    },
   );
 
   Widget _textButton(
@@ -221,6 +246,10 @@ class _FollowPageState extends State<FollowPage> {
   Widget _unfollowButton(_View view) {
     final colors = Theme.of(context).colorScheme;
     final selection = view.selection!;
+    final selected = [
+      for (final entry in view.shown)
+        if (selection.contains(entry.key)) entry,
+    ];
     return FocusRing(
       radius: 20,
       child: FilledButton.icon(
@@ -228,7 +257,7 @@ class _FollowPageState extends State<FollowPage> {
           backgroundColor: colors.error,
           foregroundColor: colors.onError,
         ),
-        onPressed: selection.isEmpty ? null : () => _unfollow(selection),
+        onPressed: selected.isEmpty ? null : () => _unfollow(selected),
         icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
         label: Text(tr('取消追剧')),
       ),
@@ -482,14 +511,14 @@ class _FollowPageState extends State<FollowPage> {
       final (columns, gap, runGap) = _grid(context, width);
       final tile = (width - gap * (columns - 1)) / columns;
       final updated = [
-        for (final drama in view.shown)
-          if (widget.store.following(drama.id)?.hasUpdates ?? false) drama,
+        for (final entry in view.shown)
+          if (entry.hasUpdates) entry,
       ];
       final rest = [
-        for (final drama in view.shown)
-          if (!updated.contains(drama)) drama,
+        for (final entry in view.shown)
+          if (!entry.hasUpdates) entry,
       ];
-      final sections = <(String?, List<Drama>)>[
+      final sections = <(String?, List<FollowEntry>)>[
         if (updated.isNotEmpty) (tr('有更新'), updated),
         if (rest.isNotEmpty) (updated.isEmpty ? null : tr('其他追剧'), rest),
       ];
@@ -573,23 +602,23 @@ class _FollowPageState extends State<FollowPage> {
                   ),
                   itemCount: dramas.length,
                   itemBuilder: (context, index) {
-                    final drama = dramas[index];
+                    final entry = dramas[index];
                     return Focus(
-                      key: ValueKey(drama.id),
+                      key: ValueKey(entry.key),
                       canRequestFocus: false,
                       skipTraversal: true,
                       onKeyEvent: (_, event) =>
                           wrapGridRow(index, columns, dramas.length, event),
                       child: EnterOnce(
-                        id: drama.id,
+                        id: entry.key,
                         played: _entered,
                         index: index,
                         child: _poster(
                           context,
-                          drama,
+                          entry,
                           tile,
                           view.selection,
-                          focusNode: drama == first ? widget.entryFocus : null,
+                          focusNode: entry == first ? widget.entryFocus : null,
                         ),
                       ),
                     );
@@ -610,13 +639,13 @@ class _FollowPageState extends State<FollowPage> {
 
   Widget _poster(
     BuildContext context,
-    Drama drama,
+    FollowEntry entry,
     double width,
     Set<String>? selection, {
     FocusNode? focusNode,
   }) {
+    final drama = entry.displayDrama;
     final watch = widget.store.watched(drama.id);
-    final state = widget.store.following(drama.id);
     final total = drama.episodes;
     final String caption;
     if (watch == null) {
@@ -629,6 +658,14 @@ class _FollowPageState extends State<FollowPage> {
           ? long
           : tr('看到第 {0} 集', [watch.episode]);
     }
+    final cornerBadge = entry.isSeries
+        ? (
+            entry.watchingSeason != null
+                ? tr('在看第{0}季', [entry.watchingSeason!])
+                : tr('未观看'),
+            tr('共{0}季', [entry.seasonCount]),
+          )
+        : null;
     return ProgressPoster(
       drama: drama,
       width: width,
@@ -636,11 +673,14 @@ class _FollowPageState extends State<FollowPage> {
       progress: watch != null && total > 0 ? watch.episode / total : 0,
       caption: caption,
       tag: SourceSite.byId(drama.source).name,
-      badge: state?.updateBadge,
-      selected: selection?.contains(drama.id),
-      onTap: selection == null ? () => _open(drama) : () => _toggle(drama.id),
+      badge: entry.updateBadge,
+      cornerBadge: cornerBadge,
+      selected: selection?.contains(entry.key),
+      onTap: selection == null
+          ? () => _open(entry)
+          : () => _toggle(entry.key),
       onMore: selection == null
-          ? () => setState(() => _selection = {drama.id})
+          ? () => setState(() => _selection = {entry.key})
           : null,
     );
   }

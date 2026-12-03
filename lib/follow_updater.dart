@@ -68,6 +68,15 @@ class FollowUpdater {
     if (!SourceSite.byId(drama.source).seasons) return false;
     final checkedAt = check?.seasonsCheckedAt;
     if (checkedAt == null) return true;
+    final state = store.following(drama.id);
+    if (state != null && !state.seasonsCataloged) {
+      if (check!.seasonFailures == 0) return true;
+      return !now.isBefore(
+        checkedAt.add(
+          recheck * (1 << min(check.seasonFailures, _maxBackoffShift)),
+        ),
+      );
+    }
     return !now.isBefore(
       checkedAt.add(
         seasonRecheck * (1 << min(check!.seasonFailures, _maxBackoffShift)),
@@ -116,6 +125,7 @@ class FollowUpdater {
       final checks = store.followChecks;
       final updates = <Drama>[];
       final seasons = <String, List<DramaSeason>>{};
+      final coveredSeasons = <String, List<DramaSeason>>{};
       final never = DateTime.fromMillisecondsSinceEpoch(_never);
       for (final task in _due(checks)) {
         if (!_valid) return;
@@ -131,14 +141,26 @@ class FollowUpdater {
         }
         if (!_valid) return;
         if (task.seasons) {
-          try {
-            seasons[drama.id] = await repository.followSeasons(drama);
+          final cached = coveredSeasons[drama.id];
+          if (cached != null) {
+            seasons[drama.id] = cached;
             check = check.withSeasons(_clock());
-          } catch (_) {
-            check = check.withSeasons(
-              _clock(),
-              failures: check.seasonFailures + 1,
-            );
+          } else {
+            try {
+              final fetched = await repository.followSeasons(drama);
+              seasons[drama.id] = fetched;
+              for (final item in fetched) {
+                if (item.drama.id.isNotEmpty) {
+                  coveredSeasons[item.drama.id] = fetched;
+                }
+              }
+              check = check.withSeasons(_clock());
+            } catch (_) {
+              check = check.withSeasons(
+                _clock(),
+                failures: check.seasonFailures + 1,
+              );
+            }
           }
         }
         checks[drama.id] = check;

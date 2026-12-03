@@ -299,6 +299,56 @@ void main() {
       expect(state.seriesSeasons[season2.id]?.read, isTrue);
     });
 
+    test('merges and round-trips FollowState seriesCatalog across sync snapshots', () {
+      final s1 = drama('s1', title: '系列 第一季');
+      final s2 = drama('s2', title: '系列 第二季');
+      final s3 = drama('s3', title: '系列 第三季');
+      final local = SyncSnapshot(
+        history: const [],
+        favorites: [s1],
+        followStates: {
+          s1.id: FollowState(
+            knownEpisodes: 60,
+            readEpisodes: 60,
+            seasonsSeeded: true,
+            seasonsCataloged: true,
+            seriesCatalog: [
+              SeriesSeasonEntry(id: s1.id, season: 1, title: s1.title),
+              SeriesSeasonEntry(id: s2.id, season: 2, title: s2.title),
+            ],
+          ),
+        },
+      );
+      final remote = SyncSnapshot(
+        history: const [],
+        favorites: [s1],
+        followStates: {
+          s1.id: FollowState(
+            knownEpisodes: 60,
+            readEpisodes: 60,
+            seasonsSeeded: true,
+            seasonsCataloged: true,
+            seriesCatalog: [
+              SeriesSeasonEntry(id: s1.id, season: 1, title: s1.title),
+              SeriesSeasonEntry(id: s2.id, season: 2, title: s2.title),
+              SeriesSeasonEntry(id: s3.id, season: 3, title: s3.title),
+            ],
+          ),
+        },
+      );
+
+      final merged = mergeSyncSnapshots(local, remote, now: now).merged;
+      final decoded = SyncSnapshot.decode(merged.encode());
+      final state = decoded.followStates[s1.id]!;
+      expect(state.seasonsCataloged, isTrue);
+      expect(state.seriesCatalog.map((e) => e.id).toList(), [
+        s1.id,
+        s2.id,
+        s3.id,
+      ]);
+      expect(state.seriesCatalog.map((e) => e.season).toList(), [1, 2, 3]);
+    });
+
     test('SyncSnapshot round-trips through encode and decode', () {
       final item = drama('1', episodes: 30);
       final snapshot = SyncSnapshot(
