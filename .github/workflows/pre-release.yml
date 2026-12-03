@@ -42,6 +42,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       short_sha: ${{ steps.plan.outputs.short_sha }}
       build_date: ${{ steps.plan.outputs.build_date }}
+      ios_build_number: ${{ steps.plan.outputs.ios_build_number }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,9 +67,19 @@ jobs:
             echo "should_build=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          base_build=${version#*+}
+          case "$base_build" in
+            ''|*[!0-9]*)
+              echo "pubspec.yaml 的 version 缺少数字构建号（如 2.0.7+119）。" >&2
+              exit 1
+              ;;
+          esac
+          day_of_year=$(TZ=Asia/Shanghai date +%j)
+          ios_build_number=$((base_build * 1000 + 10#$day_of_year))
           echo "should_build=true" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "suffix=-pre.${build_date}.${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "ios_build_number=$ios_build_number" >> "$GITHUB_OUTPUT"
           echo "channel=pre-release · ${build_date} · ${short_sha}" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
@@ -247,6 +258,7 @@ jobs:
     timeout-minutes: 60
     env:
       PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      PACKAGE_BUILD_NUMBER: ${{ needs.prepare.outputs.ios_build_number }}
       BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
@@ -404,6 +416,7 @@ jobs:
 
           iOS：
           - *-ios-unsigned.ipa：未签名 IPA，可用相关工具安装
+          - AltStore / SideStore 更新源：https://github.com/${GITHUB_REPOSITORY}/releases/download/app-pre-release/altstore.json
 
           Windows：
           - *-windows-x64-setup.exe：安装包，默认安装到当前用户，无需管理员权限；安装时可改为所有用户
@@ -433,6 +446,14 @@ jobs:
             } > notes.tmp
             mv notes.tmp notes.md
           fi
+
+          python scripts/altstore_source.py \
+            --channel nightly \
+            --ipa release \
+            --tag app-pre-release \
+            --repository "$GITHUB_REPOSITORY" \
+            --output release/altstore.json \
+            --description "每夜测试版，版本基线 ${VERSION}，日期 ${BUILD_DATE}，提交 ${SHORT_SHA}。"
 
           git tag -f app-pre-release "$SHA"
           git push origin refs/tags/app-pre-release --force

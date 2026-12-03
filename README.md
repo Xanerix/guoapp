@@ -74,7 +74,7 @@ Flutter 多端独立影视应用，手机、平板、电脑和电视分别适配
 | --- | --- |
 | Android 7.0+ | arm64-v8a / armeabi-v7a / x86_64 三种 APK，按设备架构选择（大多数手机选 arm64-v8a）；同一签名可覆盖升级，旧证书版本需卸载重装 |
 | Windows 10/11 x64 | 安装包 `*-setup.exe`，默认安装到当前用户、无需管理员权限；或便携 ZIP，解压后运行 `guoapp.exe`，保留所有 DLL 与 `data` 目录；便携版的设置、记录、缓存和默认下载都存在程序旁的 `userdata` 目录，删掉该目录则改回存到系统用户目录 |
-| iOS 15.5+ | 未签名 IPA，需自行签名或用 iloader 等工具侧载 |
+| iOS 15.5+ | 未签名 IPA，需自行签名或用 iloader 等工具侧载；AltStore / SideStore 用户可添加下方更新源自动检测更新 |
 | macOS 12+ | 通用 dmg（Apple 芯片与 Intel），打开后拖入「应用程序」；未经公证，首次打开前需解除隔离（见下方） |
 
 > [!TIP]
@@ -86,6 +86,15 @@ Flutter 多端独立影视应用，手机、平板、电脑和电视分别适配
 > ```sh
 > xattr -dr com.apple.quarantine /Applications/小果影视.app
 > ```
+
+### iOS 侧载更新源
+
+AltStore / SideStore 在「Sources」里添加以下地址后，应用内会直接提示新版本：
+
+- 正式版：`https://github.com/Xanerix/guoapp/releases/latest/download/altstore.json`
+- 每夜测试版：`https://github.com/Xanerix/guoapp/releases/download/app-pre-release/altstore.json`
+
+源里提供的是未签名 IPA，由 AltStore / SideStore 用你自己的签名安装。只有在同一个工具里安装的版本才能直接覆盖升级；换用其他工具或签名会提示签名不匹配，需要先卸载再安装。每夜测试版的构建号高于同版本正式版，从每夜版切回正式版前也需要先卸载。
 
 ## 使用说明
 

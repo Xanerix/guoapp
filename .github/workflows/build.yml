@@ -335,6 +335,7 @@ jobs:
 
           iOS：
           - *-ios-unsigned.ipa：未签名 IPA，可用相关工具安装
+          - AltStore / SideStore 更新源：https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/altstore.json
 
           Windows：
           - *-windows-x64-setup.exe：安装包，默认安装到当前用户，无需管理员权限；安装时可改为所有用户
@@ -361,6 +362,13 @@ jobs:
             { printf '更新内容：\n\n%s\n\n' "$changes"; cat notes.md; } > notes.tmp
             mv notes.tmp notes.md
           fi
+          python scripts/altstore_source.py \
+            --channel stable \
+            --ipa release \
+            --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output release/altstore.json \
+            --notes-file changes.md
           gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "小果影视 ${VERSION}" --notes-file notes.md
       - name: 推送到 Telegram 频道
         continue-on-error: true
