@@ -42,9 +42,38 @@ void main() {
     expect(result['protocolVersion'], '2024-11-05');
     expect(
       (result['capabilities'] as Map).keys,
-      containsAll(['tools', 'resources']),
+      containsAll(['tools', 'resources', 'prompts']),
     );
     expect((result['serverInfo'] as Map)['name'], 'guoapp');
+  });
+
+  test('prompts/list 返回站源开发与修复提示词', () async {
+    final response = await _endpoint().handle({
+      'jsonrpc': '2.0',
+      'id': 21,
+      'method': 'prompts/list',
+    });
+    final prompts = ((response as Map)['result'] as Map)['prompts'] as List;
+    expect(
+      prompts.map((prompt) => (prompt as Map)['name']),
+      containsAll(['develop_source', 'repair_source', 'manage_modules']),
+    );
+  });
+
+  test('prompts/get 生成带站点地址的开发流程', () async {
+    final response = await _endpoint().handle({
+      'jsonrpc': '2.0',
+      'id': 22,
+      'method': 'prompts/get',
+      'params': {
+        'name': 'develop_source',
+        'arguments': {'url': 'https://example.com'},
+      },
+    });
+    final messages = ((response as Map)['result'] as Map)['messages'] as List;
+    final content = (messages.first as Map)['content'] as Map;
+    expect(content['text'], contains('https://example.com'));
+    expect(content['text'], contains('module_probe'));
   });
 
   test('tools/list 返回工具描述与入参 schema', () async {
@@ -154,12 +183,14 @@ void main() {
     Future<HttpClientResponse> post(
       String body, {
       String? token,
+      String? queryToken,
       String? path,
     }) async {
+      final query = queryToken == null
+          ? ''
+          : '?token=${Uri.encodeQueryComponent(queryToken)}';
       final request = await client.postUrl(
-        Uri.parse(
-          'http://127.0.0.1:${server.port}${path ?? '/mcp'}?token=${token == null ? '' : Uri.encodeQueryComponent(token)}',
-        ),
+        Uri.parse('http://127.0.0.1:${server.port}${path ?? '/mcp'}$query'),
       );
       if (token != null) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -170,6 +201,12 @@ void main() {
 
     final unauthorized = await post('{}');
     expect(unauthorized.statusCode, HttpStatus.unauthorized);
+
+    final queryOnly = await post(
+      jsonEncode({'jsonrpc': '2.0', 'id': 0, 'method': 'ping'}),
+      queryToken: 'secret-token',
+    );
+    expect(queryOnly.statusCode, HttpStatus.unauthorized);
 
     final response = await post(
       jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}),

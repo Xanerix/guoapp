@@ -42,13 +42,13 @@ manifest.json 必填字段：
 
 main.js 是一个 CommonJS 函数体，可使用 module.exports 导出 categories / catalog / detail / search / resolveMedia 等函数，host 对象提供 fetch、fetchText、log、loadState、saveState 等能力。
 
-调试流程：
+开发流程：
 
-1. module_get 读取当前源码
-2. module_validate 校验新包（返回 token，不安装）
-3. module_save 安装（或用 token 安装已校验的包）
-4. module_search 真实搜索一次
-5. network_log_list 查看 module.request / module_load 事件
+1. site_fetch / site_inspect 探查站点页面与接口
+2. module_scaffold 生成骨架，改好 manifest + main.js
+3. module_probe 传 manifest + script 草稿探测 categories / catalog / detail / playback（action=verify 一次跑完）
+4. 看 module_probe 的 trace 或 network_log_list 定位请求与解析问题
+5. module_save 安装，module_search 复验，module_reload 热重载
 
 约束：zip 不超过 8 MB，main.js 不超过 4 MB。''';
 
@@ -111,7 +111,8 @@ main.js 是一个 CommonJS 函数体，可使用 module.exports 导出 categorie
         },
         'resources/templates/list' => const {'resourceTemplates': <Object?>[]},
         'resources/read' => _readResource(params),
-        'prompts/list' => const {'prompts': <Object?>[]},
+        'prompts/list' => _prompts(),
+        'prompts/get' => _prompt(params),
         _ => throw McpRpcError(-32601, '未知方法 $method'),
       };
 
@@ -124,9 +125,10 @@ main.js 是一个 CommonJS 函数体，可使用 module.exports 导出 categorie
       'capabilities': {
         'tools': <String, Object?>{},
         'resources': <String, Object?>{},
+        'prompts': <String, Object?>{},
       },
       'serverInfo': {'name': 'guoapp', 'version': version},
-      'instructions': 'guoapp 站源模块调试通道：读取日志、查看与安装模块、跑一次真实搜索。',
+      'instructions': 'guoapp 站源开发与修复通道：可以从站点 URL 探查页面、生成并草稿探测模块、读取日志、管理已安装模块。',
     };
   }
 
@@ -170,6 +172,92 @@ main.js 是一个 CommonJS 函数体，可使用 module.exports 导出 categorie
       };
     }
   }
+
+  Map<String, Object?> _prompts() => {
+    'prompts': [
+      {
+        'name': 'develop_source',
+        'description': '只给站点地址，从探查页面到安装验证，开发一个新站源模块',
+        'arguments': [
+          {'name': 'url', 'description': '站点地址', 'required': true},
+          {'name': 'name', 'description': '模块名称', 'required': false},
+        ],
+      },
+      {
+        'name': 'repair_source',
+        'description': '诊断并修复已安装的失效站源模块',
+        'arguments': [
+          {'name': 'source', 'description': '模块 id', 'required': true},
+        ],
+      },
+      {
+        'name': 'manage_modules',
+        'description': '查看、导出、安装、启停或卸载已安装模块',
+        'arguments': <Object?>[],
+      },
+    ],
+  };
+
+  Map<String, Object?> _prompt(Map<String, Object?> params) {
+    final name = params['name'];
+    final arguments = params['arguments'] is Map
+        ? Map<String, Object?>.from(params['arguments'] as Map)
+        : const <String, Object?>{};
+    final url = '${arguments['url'] ?? ''}'.trim();
+    final source = '${arguments['source'] ?? ''}'.trim();
+    final title = '${arguments['name'] ?? ''}'.trim();
+    final text = switch (name) {
+      'develop_source' when url.isNotEmpty => _developPrompt(url, title),
+      'repair_source' when source.isNotEmpty => _repairPrompt(source),
+      'manage_modules' => _managePrompt,
+      _ => '',
+    };
+    if (text.isEmpty) {
+      throw McpRpcError(-32602, '提示词参数不完整');
+    }
+    return {
+      'description': 'guoapp 站源模块工作流',
+      'messages': [
+        {
+          'role': 'user',
+          'content': {'type': 'text', 'text': text},
+        },
+      ],
+    };
+  }
+
+  String _developPrompt(String url, String name) =>
+      '''
+请用 guoapp 的 MCP 工具为下面的站点开发一个可用的站源模块，直到能播放。
+
+站点：$url
+模块名称：${name.isEmpty ? '按站点命名' : name}
+
+要求：
+1. 先用 site_fetch 和 site_inspect 查看首页、分类页、列表页、详情页和播放页，记录请求地址、分页规则、列表/详情选择器和取流位置。
+2. 用 module_scaffold 生成 manifest.json 与 main.js，只能请求 hosts 里声明的域名，缺少的域名要补进 hosts。
+3. 用 module_probe 传 manifest + script 做草稿探测，依次验证 categories、catalog、detail、playback；也可以 action=verify 一次跑完。
+4. 失败时读取 module_probe 返回的 trace 或调用 network_log_list，定位状态码、重定向、空响应和解析问题，然后修改脚本重试。
+5. 全部通过后再用 module_save 安装，并用 module_search 复验，最后用 module_list 确认没有加载错误。
+6. 每一步给出简短结论，不要跳过播放验证。
+7. 详情必须尽量带封面、简介、分类、标签和分集数，列表项尽量带封面和分类；这些信息用户在第一眼就要看到。
+8. 错误信息要包含步骤、URL、HTTP 状态、响应字节数、关键元素计数和页面片段；用 host.fetch({ anyStatus: true }) 区分 403/404 和解析为空，空列表用 warning 返回而不是静默。''';
+
+  String _repairPrompt(String source) =>
+      '''
+请诊断并修复这个已安装的站源模块：$source
+
+1. module_list 查看版本与加载错误，module_get 拉回 manifest.json 与 main.js。
+2. module_probe 用 action=verify 复现问题，必要时分别跑 categories、catalog、detail、playback。
+3. 结合 trace 与 network_log_list 判断是域名、请求头、选择器、分页还是取流问题。
+4. 修改后用 module_validate 校验，再 module_save 覆盖安装并递增版本号，然后 module_reload。
+5. 用 module_search 与 module_probe(verify) 复验，确认后给出修复摘要。''';
+
+  static const _managePrompt = '''
+请帮我管理已安装的站源模块。
+
+可用工具：module_list、module_get、module_export、module_save、module_set_enabled、module_remove、module_reload、module_search。
+先列出当前模块与加载错误，再按我的要求操作；安装或卸载前说明将影响哪些模块 id。''';
 
   Map<String, Object?> _readResource(Map<String, Object?> params) {
     final uri = params['uri'];
@@ -307,8 +395,6 @@ class McpServer {
     if (header.toLowerCase().startsWith('bearer ')) {
       return _sameSecret(header.substring(7).trim());
     }
-    final token = request.uri.queryParameters['token'];
-    if (token != null && token.isNotEmpty) return _sameSecret(token);
     return _sameSecret(request.headers.value('x-mcp-token') ?? '');
   }
 

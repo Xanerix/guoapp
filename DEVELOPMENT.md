@@ -118,6 +118,19 @@ Flutter 界面 + Go 原生核心。站源请求、解析、签名、缓存、下
 - 并发：同一个模块会有多个互不共享变量的实例同时执行，跨调用的数据放进状态或缓存；读改写的过程用 `host.exclusive` 包起来，它不可重入，嵌套调用会抛错。
 - 调试：在 `native` 下执行 `go run ./cmd/moduletool <模块目录> <请求 JSON>`，在临时数据目录里加载该模块并依次执行请求，例如 `{"action":"catalog","source":"jsexample","page":1}`。
 - 运行环境不是浏览器也不是 Node：没有 `fetch`、`URL`、`Buffer`、`atob`、`TextEncoder` 这些全局对象。
+
+### MCP 开发通道
+
+设置 › 诊断 打开「MCP 调试服务」后，局域网内的 MCP 客户端可用令牌连接：
+
+- 探查：`site_fetch`、`site_inspect`（抓页面、汇总标题 / 链接 / 图片 / 脚本 / m3u8 线索）
+- 生成与校验：`module_scaffold`、`module_validate`
+- 草稿探测：`module_probe` 传 `manifest + script`，临时加载、不安装，`action=verify` 一次跑完分类 / 列表 / 详情 / 播放；草稿未声明域名会放行，并返回 `hostsUsed` 与 `suggestedManifest`，`module_validate` / `module_save` 传 `hosts_used` 会自动合并（正式模块仍严格校验 `hosts`）
+- 安装与复验：`module_save`、`module_search`、`module_reload`
+- 管理：`module_list`、`module_get`、`module_export`、`module_set_enabled`、`module_remove`
+- 日志：`log_list`、`network_log_list`，草稿探测返回本次请求 trace
+
+提示词 `develop_source`、`repair_source`、`manage_modules` 提供从 URL 开发新模块、修复失效模块和管理已装模块的完整步骤。
 - 剧和分集的 ID 会写进用户的追剧、记录和下载，发布后不能改格式。
 
 ## 发布

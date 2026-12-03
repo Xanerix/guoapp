@@ -14,6 +14,9 @@ const diagnosticLogBytes = 10 * 1024 * 1024
 
 type diagnosticEvent struct {
 	HTTPStatus   int       `json:"httpStatus,omitempty"`
+	DurationMS   int64     `json:"durationMs,omitempty"`
+	Bytes        int       `json:"bytes,omitempty"`
+	Query        string    `json:"query,omitempty"`
 	Client       string    `json:"client,omitempty"`
 	Protocol     string    `json:"protocol,omitempty"`
 	CFRay        string    `json:"cfRay,omitempty"`

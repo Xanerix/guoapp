@@ -53,6 +53,42 @@ String _text(Map<String, Object?> arguments, String key) =>
       _ => '',
     };
 
+String mergeManifestHosts(String manifest, Iterable<String> hosts) {
+  if (manifest.trim().isEmpty || hosts.isEmpty) return manifest;
+  try {
+    final data = jsonDecode(manifest);
+    if (data is! Map) return manifest;
+    final merged = <String>[];
+    void add(Object? value) {
+      if (value is! String) return;
+      final host = value.trim().toLowerCase();
+      if (host.isNotEmpty && !merged.contains(host)) merged.add(host);
+    }
+
+    final existing = data['hosts'];
+    if (existing is List) {
+      existing.forEach(add);
+    }
+    hosts.forEach(add);
+    data['hosts'] = merged;
+    return const JsonEncoder.withIndent('  ').convert(data);
+  } catch (_) {
+    return manifest;
+  }
+}
+
+Map<String, String> _stringMap(Object? value) {
+  final map = <String, String>{};
+  if (value is Map) {
+    for (final entry in value.entries) {
+      if (entry.key is String && entry.value is String) {
+        map[entry.key as String] = entry.value as String;
+      }
+    }
+  }
+  return map;
+}
+
 int _count(
   Map<String, Object?> arguments,
   String key, {
@@ -148,14 +184,14 @@ class McpTools {
     McpTool(
       name: 'module_validate',
       description:
-          '校验模块包但不安装：可传 url，或 zip_base64，或 manifest + script 由服务端打包。返回解析出的清单信息与一次性 token。',
+          '校验模块包但不安装：可传 url，或 zip_base64，或 manifest + script 由服务端打包；hosts_used 会合并进 manifest.hosts。返回解析出的清单信息与一次性 token。',
       schema: _moduleSourceSchema(),
       run: _moduleValidate,
     ),
     McpTool(
       name: 'module_save',
       description:
-          '安装或更新模块：可传 url、zip_base64、manifest + script，或复用 module_validate 返回的 token。默认安装后立即启用站源。',
+          '安装或更新模块：可传 url、zip_base64、manifest + script，或复用 module_validate 返回的 token；hosts_used 会合并进 manifest.hosts。默认安装后立即启用站源。',
       schema: _moduleSourceSchema(install: true),
       run: _moduleSave,
     ),
@@ -197,6 +233,110 @@ class McpTools {
       run: _moduleLogs,
     ),
     McpTool(
+      name: 'site_fetch',
+      description: '用应用同一套网络栈抓取任意地址，返回状态码、最终地址、响应头与正文，用于探查站点页面和接口。',
+      schema: _object({
+        'url': {'type': 'string'},
+        'method': {'type': 'string', 'default': 'GET'},
+        'headers': {
+          'type': 'object',
+          'additionalProperties': {'type': 'string'},
+        },
+        'body': {'type': 'string'},
+        'max_bytes': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 33554432,
+          'description': '默认 4MB',
+        },
+        'timeout_ms': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 60000,
+          'description': '默认 15 秒',
+        },
+        'follow_redirects': {'type': 'boolean', 'default': true},
+        'direct': {'type': 'boolean', 'default': false},
+      }),
+      run: _siteFetch,
+    ),
+    McpTool(
+      name: 'site_inspect',
+      description: '抓取页面并汇总标题、meta、链接、图片、脚本与 m3u8/mp4 线索，用于快速判断站点结构和选择器。',
+      schema: _object({
+        'url': {'type': 'string'},
+        'max_bytes': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 33554432,
+          'description': '默认 4MB',
+        },
+        'timeout_ms': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 60000,
+          'description': '默认 15 秒',
+        },
+      }),
+      run: _siteInspect,
+    ),
+    McpTool(
+      name: 'module_scaffold',
+      description:
+          '按站点地址生成 manifest.json 与 main.js 骨架，改完后可直接交给 module_validate / module_probe。',
+      schema: _object({
+        'url': {'type': 'string'},
+        'id': {'type': 'string'},
+        'name': {'type': 'string'},
+        'adult': {'type': 'boolean', 'default': true},
+      }),
+      run: _moduleScaffold,
+    ),
+    McpTool(
+      name: 'module_probe',
+      description:
+          '对已安装模块或草稿执行 categories、catalog、search、detail、cover、playback、verify，返回结果和本次请求追踪；草稿只临时加载，不安装，未声明域名会放行并返回 hostsUsed / suggestedManifest。',
+      schema: _object({
+        'source': {'type': 'string'},
+        'manifest': {'type': 'string', 'description': '草稿 manifest.json'},
+        'script': {'type': 'string', 'description': '草稿 main.js'},
+        'action': {
+          'type': 'string',
+          'enum': [
+            'categories',
+            'catalog',
+            'search',
+            'detail',
+            'cover',
+            'playback',
+            'verify',
+          ],
+        },
+        'page': {'type': 'integer', 'minimum': 1, 'maximum': 100},
+        'category': {'type': 'string'},
+        'query': {'type': 'string'},
+        'item': {'type': 'string'},
+        'episode': {'type': 'string'},
+      }),
+      run: _moduleProbe,
+    ),
+    McpTool(
+      name: 'module_reload',
+      description: '从磁盘重新加载指定模块或全部模块，改完 main.js 后立即生效。',
+      schema: _object({
+        'id': {'type': 'string', 'description': '留空重载全部'},
+      }),
+      run: _moduleReload,
+    ),
+    McpTool(
+      name: 'module_export',
+      description: '把已安装模块导出为 zip 的 base64 内容，便于备份或迁移。',
+      schema: _object({
+        'id': {'type': 'string'},
+      }),
+      run: _moduleExport,
+    ),
+    McpTool(
       name: 'source_list',
       description: '列出所有站源：id、名称、分组、限制级、是否可用、站源开关、当前用户是否有权限。',
       schema: _object(const {}),
@@ -208,7 +348,9 @@ class McpTools {
     name: tool.name,
     description: tool.description,
     schema: tool.schema,
-    run: (arguments) => store.runTrusted(() => tool.run(arguments)),
+    run: (arguments) => store.runTrusted(
+      () => repository.runTrusted(() => tool.run(arguments)),
+    ),
   );
 
   McpTool? byName(String name) {
@@ -226,6 +368,12 @@ class McpTools {
       'description': 'manifest.json 内容，与 script 同时提供时由服务端打包',
     },
     'script': {'type': 'string', 'description': 'main.js 内容'},
+    'indexed': {'type': 'string', 'description': '模块商店索引里的模块 id'},
+    'hosts_used': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description': '草稿探测实际用到的域名，会合并进 manifest.hosts',
+    },
     if (install)
       'token': {'type': 'string', 'description': 'module_validate 返回的 token'},
     if (install) 'enabled': {'type': 'boolean', 'default': true},
@@ -421,17 +569,31 @@ class McpTools {
     final zipBase64 = _text(arguments, 'zip_base64');
     final manifest = _text(arguments, 'manifest');
     final script = _text(arguments, 'script');
-    if (url.isEmpty && zipBase64.isEmpty && manifest.isEmpty) {
-      throw const McpToolFailure('需要 url、zip_base64 或 manifest + script');
+    final indexed = _text(arguments, 'indexed');
+    final hostsUsed = [
+      for (final host in (arguments['hosts_used'] as List? ?? const []))
+        if (host is String) host,
+    ];
+    if (hostsUsed.isNotEmpty && (url.isNotEmpty || zipBase64.isNotEmpty)) {
+      throw const McpToolFailure('hosts_used 只支持与 manifest + script 一起使用');
+    }
+    final mergedManifest = mergeManifestHosts(manifest, hostsUsed);
+    if (url.isEmpty &&
+        zipBase64.isEmpty &&
+        manifest.isEmpty &&
+        indexed.isEmpty) {
+      throw const McpToolFailure(
+        '需要 url、zip_base64、manifest + script 或 indexed',
+      );
     }
     String file = '';
     File? temporary;
     try {
-      if (url.isEmpty) {
+      if (url.isEmpty && indexed.isEmpty) {
         final bytes = zipBase64.isNotEmpty
             ? _decodeZip(zipBase64)
             : zipStore({
-                'manifest.json': utf8.encode(manifest),
+                'manifest.json': utf8.encode(mergedManifest),
                 'main.js': utf8.encode(script),
               });
         if (bytes.length > 8 * 1024 * 1024) {
@@ -449,7 +611,11 @@ class McpTools {
       }
       final SourceModule prepared;
       try {
-        prepared = await repository.prepareModule(file: file, url: url);
+        prepared = await repository.prepareModule(
+          file: file,
+          url: url,
+          indexed: indexed,
+        );
       } catch (failure) {
         throw McpToolFailure('$failure');
       }
@@ -546,6 +712,312 @@ class McpTools {
     }
   }
 
+  Future<Object?> _siteFetch(Map<String, Object?> arguments) async {
+    final url = _text(arguments, 'url');
+    if (url.isEmpty) throw const McpToolFailure('需要 url');
+    try {
+      return await repository.siteFetch(
+        url: url,
+        method: _text(arguments, 'method').isEmpty
+            ? 'GET'
+            : _text(arguments, 'method'),
+        headers: _stringMap(arguments['headers']),
+        body: _text(arguments, 'body'),
+        maxBytes: _count(
+          arguments,
+          'max_bytes',
+          fallback: 0,
+          min: 0,
+          max: 32 << 20,
+        ),
+        timeoutMs: _count(
+          arguments,
+          'timeout_ms',
+          fallback: 0,
+          min: 0,
+          max: 60000,
+        ),
+        followRedirects: arguments['follow_redirects'] != false,
+        direct: arguments['direct'] == true,
+      );
+    } on AppFailure catch (failure) {
+      throw McpToolFailure(failure.message);
+    } catch (failure) {
+      throw McpToolFailure('$failure');
+    }
+  }
+
+  Future<Object?> _siteInspect(Map<String, Object?> arguments) async {
+    final url = _text(arguments, 'url');
+    if (url.isEmpty) throw const McpToolFailure('需要 url');
+    try {
+      return await repository.siteInspect(
+        url: url,
+        maxBytes: _count(
+          arguments,
+          'max_bytes',
+          fallback: 0,
+          min: 0,
+          max: 32 << 20,
+        ),
+        timeoutMs: _count(
+          arguments,
+          'timeout_ms',
+          fallback: 0,
+          min: 0,
+          max: 60000,
+        ),
+      );
+    } on AppFailure catch (failure) {
+      throw McpToolFailure(failure.message);
+    } catch (failure) {
+      throw McpToolFailure('$failure');
+    }
+  }
+
+  Future<Object?> _moduleScaffold(Map<String, Object?> arguments) async {
+    final url = _text(arguments, 'url');
+    if (url.isEmpty) throw const McpToolFailure('需要 url');
+    final parsed = Uri.tryParse(url);
+    final host = parsed?.host ?? '';
+    final id = _text(arguments, 'id').isNotEmpty
+        ? _text(arguments, 'id')
+        : _scaffoldID(host);
+    final name = _text(arguments, 'name').isNotEmpty
+        ? _text(arguments, 'name')
+        : (host.isEmpty ? id : host);
+    final adult = arguments['adult'] != false;
+    final origin = parsed != null && host.isNotEmpty
+        ? '${parsed.scheme}://$host${parsed.hasPort ? ':${parsed.port}' : ''}'
+        : url;
+    final manifest = const JsonEncoder.withIndent('  ').convert({
+      'id': id,
+      'name': name,
+      'version': '0.1.0',
+      'description': '$name 站源模块骨架',
+      'runtime': 'js',
+      'api': 1,
+      'adult': adult,
+      'hosts': [if (host.isNotEmpty) host, if (host.isNotEmpty) '*.$host'],
+      'capabilities': ['search'],
+      'allowEmptyCatalog': true,
+    });
+    return {
+      'id': id,
+      'name': name,
+      'manifest': manifest,
+      'script': _scaffoldScript(origin, name),
+    };
+  }
+
+  String _scaffoldID(String host) {
+    final slug = host
+        .toLowerCase()
+        .replaceAll(RegExp(r'^www\.'), '')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (slug.isEmpty) return 'site';
+    return slug.length <= 32 ? slug : slug.substring(0, 32);
+  }
+
+  String _scaffoldScript(String origin, String name) {
+    final site = origin.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+    final title = name.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+    return """
+const SITE = '$site';
+const LIST_URL = SITE + '/';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const CATEGORIES = [{ id: 'all', name: '全部' }];
+
+function all(node, predicate, out) {
+  out = out || [];
+  if (!node) return out;
+  if (predicate(node)) out.push(node);
+  for (const child of node.children || []) all(child, predicate, out);
+  return out;
+}
+
+function attr(node, key) {
+  return node && node.attrs && node.attrs[key] ? node.attrs[key] : '';
+}
+
+function text(node) {
+  if (!node) return '';
+  if (node.text) return node.text;
+  let value = '';
+  for (const child of node.children || []) value += text(child);
+  return value;
+}
+
+function clean(value) {
+  return String(value || '').replace(/\\s+/g, ' ').trim();
+}
+
+function get(url) {
+  const response = host.fetch({
+    method: 'GET',
+    url,
+    headers: { 'User-Agent': UA, Referer: SITE + '/' },
+  });
+  if (response.status >= 400) throw new Error('请求失败：HTTP ' + response.status);
+  return response.body;
+}
+
+function listUrl(page, category) {
+  return LIST_URL;
+}
+
+function parseList(url) {
+  const doc = host.parseHtml(get(url));
+  const nodes = all(doc, (node) => node.tag === 'a' && String(attr(node, 'class')).indexOf('video-item') >= 0);
+  const items = [];
+  for (const node of nodes) {
+    const href = host.resolveUrl(SITE + '/', attr(node, 'href'));
+    const title = clean(attr(node, 'title') || text(node));
+    if (!href || !title) continue;
+    items.push({
+      id: host.dramaId(href),
+      sourceId: href,
+      source: host.source,
+      title,
+      name: title,
+      cover: '',
+      episodes: 0,
+    });
+  }
+  return items;
+}
+
+module.exports = {
+  validCategory(category) {
+    return category === '' || CATEGORIES.some((entry) => entry.id === category);
+  },
+  categories() {
+    return CATEGORIES;
+  },
+  catalogPage(page, category) {
+    const items = parseList(listUrl(page, category));
+    return { items, hasMore: items.length > 0 };
+  },
+  search(page, query) {
+    if (!query) return { items: [], hasMore: false };
+    const items = parseList(LIST_URL + '?q=' + encodeURIComponent(query));
+    return { items, hasMore: false };
+  },
+  detail(sourceId) {
+    const doc = host.parseHtml(get(sourceId));
+    const titleNode = all(doc, (node) => node.tag === 'h1')[0];
+    const title = clean(text(titleNode)) || '$title';
+    return {
+      drama: {
+        id: host.dramaId(sourceId),
+        source: host.source,
+        sourceId,
+        title,
+        name: title,
+      },
+      chapters: [{
+        id: host.chapterId(sourceId, '1'),
+        source: host.source,
+        title: '播放',
+        currentEpisode: 1,
+        videoUrl: sourceId,
+      }],
+    };
+  },
+  resolveMedia(task) {
+    const page = task.chapter && task.chapter.videoUrl;
+    if (!page) throw new Error('没有播放页地址');
+    const match = get(page).match(/https?:\\/\\/[^"'\\s]+\\.m3u8[^"'\\s]*/);
+    if (!match) throw new Error('页面里没有找到 m3u8 地址');
+    return { url: match[0] };
+  },
+};
+""";
+  }
+
+  Future<Object?> _moduleProbe(Map<String, Object?> arguments) async {
+    final source = _text(arguments, 'source');
+    final manifest = _text(arguments, 'manifest');
+    final script = _text(arguments, 'script');
+    final action = _text(arguments, 'action');
+    if (source.isEmpty && manifest.isEmpty && script.isEmpty) {
+      throw const McpToolFailure('需要 source，或 manifest + script');
+    }
+    if (action.isEmpty) throw const McpToolFailure('需要 action');
+    final started = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+    Map<String, dynamic> result = const {};
+    String? error;
+    try {
+      result = await repository.moduleProbe(
+        source: source,
+        manifest: manifest,
+        script: script,
+        command: action,
+        page: _count(arguments, 'page', fallback: 1, max: 100),
+        category: _text(arguments, 'category'),
+        query: _text(arguments, 'query'),
+        item: _text(arguments, 'item'),
+        episode: _text(arguments, 'episode'),
+      );
+    } on AppFailure catch (failure) {
+      error = failure.message;
+    } catch (failure) {
+      error = '$failure';
+    }
+    final hostsUsed = [
+      for (final host in (result['hostsUsed'] as List? ?? const []))
+        if (host is String) host,
+    ];
+    final suggested = manifest.isEmpty
+        ? ''
+        : mergeManifestHosts(manifest, hostsUsed);
+    return {
+      'source': source,
+      'draft': source.isEmpty,
+      'action': action,
+      'result': result,
+      'hostsUsed': hostsUsed,
+      'suggestedManifest': suggested.isEmpty ? null : suggested,
+      'error': ?error,
+      'trace': await _moduleEvents(source: source, since: started),
+    };
+  }
+
+  Future<Object?> _moduleReload(Map<String, Object?> arguments) async {
+    final id = _text(arguments, 'id');
+    if (id.isNotEmpty && !_moduleID.hasMatch(id)) {
+      throw const McpToolFailure('模块 id 无效');
+    }
+    try {
+      await repository.reloadModules(id);
+    } on AppFailure catch (failure) {
+      throw McpToolFailure(failure.message);
+    }
+    return {
+      'reloaded': id.isEmpty ? 'all' : id,
+      'modules': (await _modules()).length,
+    };
+  }
+
+  Future<Object?> _moduleExport(Map<String, Object?> arguments) async {
+    final id = _text(arguments, 'id');
+    if (!_moduleID.hasMatch(id)) throw const McpToolFailure('模块 id 无效');
+    final directory = Directory(
+      path.join(await _supportDirectory(), 'modules', id),
+    );
+    final manifest = File(path.join(directory.path, 'manifest.json'));
+    final script = File(path.join(directory.path, 'main.js'));
+    if (!await manifest.exists() || !await script.exists()) {
+      throw McpToolFailure('模块 $id 未安装');
+    }
+    final bytes = zipStore({
+      'manifest.json': await manifest.readAsBytes(),
+      'main.js': await script.readAsBytes(),
+    });
+    return {'id': id, 'zip_base64': base64Encode(bytes), 'bytes': bytes.length};
+  }
+
   Future<Object?> _sourceList(Map<String, Object?> arguments) async => {
     'items': [
       for (final site in SourceSite.allValues)
@@ -585,7 +1057,7 @@ class McpTools {
         continue;
       }
       if (decoded is! Map) continue;
-      if ('${decoded['source'] ?? ''}' != source) continue;
+      if (source.isNotEmpty && '${decoded['source'] ?? ''}' != source) continue;
       final event = '${decoded['event'] ?? ''}';
       if (!event.startsWith('module') && event != 'cover_failed') continue;
       if (since != null) {
@@ -597,6 +1069,9 @@ class McpTools {
         'level': decoded['level'],
         'event': event,
         'status': decoded['httpStatus'],
+        'durationMs': decoded['durationMs'],
+        'bytes': decoded['bytes'],
+        'query': decoded['query'],
         'message': decoded['message'],
       });
     }

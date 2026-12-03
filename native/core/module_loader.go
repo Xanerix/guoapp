@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -83,6 +84,33 @@ type jsModule struct {
 	program      *goja.Program
 	capabilities map[reflect.Type]bool
 	active       atomic.Pointer[jsProvider]
+	draft        bool
+	hostsMu      sync.Mutex
+	hostsUsed    map[string]bool
+}
+
+func (module *jsModule) recordHost(host string) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return
+	}
+	module.hostsMu.Lock()
+	if module.hostsUsed == nil {
+		module.hostsUsed = map[string]bool{}
+	}
+	module.hostsUsed[host] = true
+	module.hostsMu.Unlock()
+}
+
+func (module *jsModule) UsedHosts() []string {
+	module.hostsMu.Lock()
+	defer module.hostsMu.Unlock()
+	hosts := make([]string, 0, len(module.hostsUsed))
+	for host := range module.hostsUsed {
+		hosts = append(hosts, host)
+	}
+	sort.Strings(hosts)
+	return hosts
 }
 
 var loadedModules = struct {

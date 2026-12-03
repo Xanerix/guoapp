@@ -25,19 +25,19 @@ type Config struct {
 }
 
 type Downloader struct {
-	rankings          rankingCache
-	cfg               Config
-	client            *http.Client
-	reserveMu         sync.Mutex
-	reserveNext       uint64
-	reservations      map[uint64]func()
-	providerMu        sync.Mutex
-	providerHosts     map[string]string
-	providersMu       sync.Mutex
-	providers         map[string]Provider
-	providerRevisions map[string]uint64
-	limiter           *requestLimiter
-	proxyRouter       *proxyRouter
+	rankings           rankingCache
+	cfg                Config
+	client             *http.Client
+	reserveMu          sync.Mutex
+	reserveNext        uint64
+	reservations       map[uint64]func()
+	providerMu         sync.Mutex
+	providerHosts      map[string]string
+	providersMu        sync.Mutex
+	providers          map[string]Provider
+	providerRevisions  map[string]uint64
+	limiter            *requestLimiter
+	proxyRouter        *proxyRouter
 	directOnce         sync.Once
 	direct             *http.Client
 	diagnostics        *diagnosticLog
@@ -105,6 +105,17 @@ type nativeInput struct {
 	File            string                  `json:"file"`
 	URL             string                  `json:"url"`
 	Token           string                  `json:"token"`
+	Item            string                  `json:"item"`
+	Episode         string                  `json:"episode"`
+	Manifest        string                  `json:"manifest"`
+	Script          string                  `json:"script"`
+	Method          string                  `json:"method"`
+	Headers         map[string]string       `json:"headers"`
+	Body            string                  `json:"body"`
+	MaxBytes        int64                   `json:"maxBytes"`
+	TimeoutMS       int64                   `json:"timeoutMs"`
+	NoRedirect      bool                    `json:"noRedirect"`
+	Direct          bool                    `json:"direct"`
 }
 
 type nativeCatalogResult struct {
@@ -525,6 +536,14 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]string{"url": resolved}, nil
 	case "reportUsage":
 		return true, engine.reportUsage(ctx, input.Version)
+	case "moduleProbe":
+		return engine.moduleProbe(input)
+	case "reloadModules":
+		return engine.reloadModules(input.Source)
+	case "siteFetch":
+		return engine.siteFetch(input)
+	case "siteInspect":
+		return engine.siteInspect(input)
 	default:
 		return nil, errors.New("不支持的应用操作")
 	}
