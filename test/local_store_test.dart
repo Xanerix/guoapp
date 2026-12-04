@@ -320,12 +320,11 @@ void main() {
       final store = await _open();
       await store.toggleFavorite(first);
       final favorites = _file(store, 'users/default/favorites.json');
-      final states = _file(store, 'users/default/followStates.json');
-      final before = (favorites.lastModifiedSync(), states.lastModifiedSync());
+      final before = favorites.lastModifiedSync();
 
       await store.saveWatch(watching(first, position: 15));
       await store.saveWatch(watching(first, position: 20));
-      expect((favorites.lastModifiedSync(), states.lastModifiedSync()), before);
+      expect(favorites.lastModifiedSync(), before);
       expect(store.watched(first.id)?.position, 20);
     });
   });
@@ -364,6 +363,35 @@ void main() {
         expect((await restartStore(store)).favorites, hasLength(2));
       });
     }
+
+    test(
+      'failed removal preserves unread episodes from legacy split files',
+      () async {
+        final files = _FailingFiles(temporaryFiles().root);
+        final store = await launch(files);
+        await files.write('users/default/favorites.json', [first.toJson()]);
+        await files.write('users/default/followStates.json', {
+          first.id: {'knownEpisodes': 90, 'readEpisodes': 80},
+        });
+        await store.reload();
+        for (final remove in [
+          () => store.toggleFavorite(first),
+          () => store.removeFavorites({first.id}),
+        ]) {
+          files.failure = 'after';
+          await expectLater(remove(), throwsStateError);
+          files.failure = '';
+          for (final current in [store, await restartStore(store)]) {
+            expect(current.isFavorite(first.id), isTrue);
+            expect(current.following(first.id)?.newEpisodes, 10);
+          }
+        }
+        await store.markUpdatesRead(first.id);
+        expect((await restartStore(store)).following(first.id)?.newEpisodes, 0);
+        await store.removeFavorites({first.id});
+        expect((await restartStore(store)).favorites, isEmpty);
+      },
+    );
 
     test('a failed backup import keeps every old record', () async {
       final files = _FailingFiles(temporaryFiles().root);
@@ -645,7 +673,8 @@ void main() {
       final dump = jsonEncode(await store.files.dump());
       expect(dump, isNot(contains('lanRecords')));
       expect(dump, isNot(contains('lanSettings')));
-      final states = _read(store, 'users/default/followStates.json') as Map;
+      final collection = _read(store, 'users/default/favorites.json') as Map;
+      final states = collection['followStates'] as Map;
       expect(states[first.id], {'knownEpisodes': 90, 'readEpisodes': 90});
       expect(
         (await restartStore(store)).following(first.id)?.hasUpdates,

@@ -43,7 +43,7 @@ func TestConversionRetryReusesRecordedOutput(t *testing.T) {
 	if err := os.Mkdir(index, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.finishConversion(id, "done"); err == nil || record.Output != "" {
+	if err := manager.finishConversion(id, "done", 0); err == nil || record.Output != "" {
 		t.Fatal("failed reservation must leave output unassigned")
 	}
 	if _, err := os.Stat(filepath.Join(root, "剧")); !os.IsNotExist(err) {
@@ -68,7 +68,7 @@ func TestConversionRetryReusesRecordedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager.converting[id] = true
-	if err := manager.finishConversion(id, "done"); err == nil || record.State != "converting" {
+	if err := manager.finishConversion(id, "done", 0); err == nil || record.State != "converting" {
 		t.Fatal("expected final index write failure")
 	}
 	if err := os.Remove(index); err != nil {
@@ -82,7 +82,7 @@ func TestConversionRetryReusesRecordedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(temporary)
-	if err := restarted.finishConversion(id, "done"); err != nil {
+	if err := restarted.finishConversion(id, "done", 0); err != nil {
 		t.Fatal(err)
 	}
 	outputs, err := filepath.Glob(filepath.Join(root, "*", "*.mp4"))
