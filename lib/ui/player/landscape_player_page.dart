@@ -80,6 +80,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   bool _selecting = false;
   bool _holding = false;
   bool _dragging = false;
+  bool _wasPinned = true;
+  int _sheets = 0;
+  bool? _immersive;
   double? _seekValue;
   double? _seekTarget;
   int _streak = 0;
@@ -119,11 +122,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     _panel = null;
     _visible = true;
     _scheduleHide();
-    unawaited(
-      SystemChrome.setEnabledSystemUIMode(
-        full ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-      ).catchError((Object _) {}),
-    );
     _clockTimer?.cancel();
     _clockTimer = null;
     if (full) {
@@ -198,7 +196,14 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    final pinned = _pinned;
+    if (_wasPinned && !pinned) _scheduleHide();
+    if (mounted) {
+      setState(() {
+        if (pinned || _wasPinned) _visible = true;
+        _wasPinned = pinned;
+      });
+    }
   }
 
   void _tick() {
@@ -218,7 +223,13 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   }
 
   bool get _pinned =>
-      _session.paused || !_session.ready || _dragging || _panel != null;
+      _session.paused ||
+      !_session.ready ||
+      _dragging ||
+      _panel != null ||
+      _sheets > 0 ||
+      _full != true &&
+          (_selecting || !_session.store.playbackPreferences.autoHideControls);
 
   void _scheduleHide() {
     _hideTimer?.cancel();
@@ -390,6 +401,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   void _select(bool selecting) => setState(() {
     _selecting = selecting;
     _selected.clear();
+    _visible = true;
+    _scheduleHide();
   });
 
   void _saveFailed() {
@@ -409,12 +422,16 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   Future<void> _openSettings() {
     _hideTimer?.cancel();
+    setState(() => _sheets++);
     return showPlayerSheet(
       context,
       (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
       dark: false,
     ).whenComplete(() {
-      if (mounted) _scheduleHide();
+      if (mounted) {
+        setState(() => _sheets--);
+        _show();
+      }
     });
   }
 
@@ -434,6 +451,20 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   @override
   Widget build(BuildContext context) {
     final full = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final expanded = !full && !_visible && !_pinned;
+    final immersive =
+        full ||
+        expanded &&
+            !desktopPlatform &&
+            widget.store.playbackPreferences.hideSystemBars;
+    if (immersive != _immersive) {
+      _immersive = immersive;
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+        ).catchError((Object _) {}),
+      );
+    }
     final theme = Theme.of(context);
     final dark = playerTheme(context);
     final video = Theme(
@@ -459,18 +490,44 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               ? Scaffold(backgroundColor: Colors.black, body: video)
               : Scaffold(
                   backgroundColor: theme.colorScheme.surface,
-                  body: Column(
-                    children: [
-                      ColoredBox(
-                        color: Colors.black,
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: MediaQuery.paddingOf(context).top,
-                        ),
-                      ),
-                      AspectRatio(aspectRatio: 16 / 9, child: video),
-                      Expanded(child: _details(context)),
-                    ],
+                  body: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final top = MediaQuery.paddingOf(context).top;
+                      final detailsTop = math.min(
+                        top + constraints.maxWidth * 9 / 16,
+                        constraints.maxHeight,
+                      );
+                      return Stack(
+                        children: [
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: top,
+                            child: const ColoredBox(color: Colors.black),
+                          ),
+                          Positioned(
+                            top: top,
+                            left: 0,
+                            right: 0,
+                            bottom: expanded
+                                ? 0
+                                : constraints.maxHeight - detailsTop,
+                            child: video,
+                          ),
+                          Positioned(
+                            top: detailsTop,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: Offstage(
+                              offstage: expanded,
+                              child: _details(context),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
         ),
