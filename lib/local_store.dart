@@ -36,20 +36,20 @@ const _movedFlags = {
   'televisionKeyboard': 'televisionKeyboard',
 };
 const _movedTexts = {'themeColor', 'ignoredUpdate'};
-const _backupFlags = {
-  'checkUpdates',
-  'shareUsage',
-  'exportAfterDownload',
-  'deleteAfterAutoExport',
-  'deleteAfterManualExport',
-  'televisionKeyboard',
-  'historyTab',
-  'exploreBanner',
-  'pureBlack',
-  'translateContent',
-  'blurCoversButton',
-  'blurCoversOnLaunch',
-  'blurAllCovers',
+const _backupFlagDefaults = {
+  'followSystemColor': true,
+  'televisionKeyboard': false,
+  'historyTab': true,
+  'exploreBanner': true,
+  'pureBlack': false,
+  'translateContent': false,
+  'blurCoversButton': true,
+  'blurAllCovers': true,
+  'checkUpdates': true,
+  'exportAfterDownload': false,
+  'deleteAfterAutoExport': false,
+  'deleteAfterManualExport': false,
+  'shareUsage': true,
 };
 String get _blocked => tr('本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。');
 String get _unreadable =>
@@ -80,8 +80,8 @@ class LocalStore extends ChangeNotifier {
   final LocalFiles files;
   final Future<String> Function(String pin, String salt) _pinHasher;
   final Map<String, WatchEntry> _history = {};
-  final Map<String, Drama> _favorites = {};
-  final Map<String, FollowState> _followStates = {};
+  Map<String, Drama> _favorites = {};
+  Map<String, FollowState> _followStates = {};
   Map<String, FollowCheck> _followChecks = {};
   SyncMeta _syncMeta = const SyncMeta();
   final List<void Function(bool immediate)> _syncListeners = [];
@@ -171,6 +171,7 @@ class LocalStore extends ChangeNotifier {
         'displayMode': ?text('displayMode'),
         'themeMode': ?text('themeMode'),
         'sourceSwitches': decoded<Map>(text('sourceSwitches'), {}),
+        'exportAfterDownload': ?snapshot.getBool('autoExport'),
         for (final entry in _movedFlags.entries)
           if (preferences.get(entry.key) case final bool value)
             entry.value: value,
@@ -188,11 +189,10 @@ class LocalStore extends ChangeNotifier {
       final checks = preferences.get('followChecks.$id');
       contents.addAll({
         _userFile(id, 'history'): readJsonList(text(key('history', id))),
-        _userFile(id, 'favorites'): readJsonList(text(key('favorites', id))),
-        _userFile(id, 'followStates'): decoded<Map>(
-          text(key('followStates', id)),
-          {},
-        ),
+        _userFile(id, 'favorites'): {
+          'favorites': readJsonList(text(key('favorites', id))),
+          'followStates': decoded<Map>(text(key('followStates', id)), {}),
+        },
         _userFile(id, 'followChecks'): decoded<Map>(
           checks is String ? checks : null,
           {},
@@ -235,6 +235,21 @@ class LocalStore extends ChangeNotifier {
   Future<Map<String, Object?>> _readMap(String name) async =>
       _map(await _readFile(name));
 
+  Future<({List<Object?> favorites, Map<String, Object?> states})>
+  _readFavorites(String id) async {
+    final data = await _readFile(_userFile(id, 'favorites'));
+    if (data is Map) {
+      return (
+        favorites: _list(data['favorites']),
+        states: _map(data['followStates']),
+      );
+    }
+    return (
+      favorites: _list(data),
+      states: await _readMap(_userFile(id, 'followStates')),
+    );
+  }
+
   Future<void> _loadUser() async {
     _history.clear();
     _favorites.clear();
@@ -251,17 +266,17 @@ class LocalStore extends ChangeNotifier {
         _history[entry.drama.id] = entry;
       } catch (_) {}
     }
-    for (final row in _rows(await _readFile(_userFile(id, 'favorites')))) {
+    final collection = await _readFavorites(id);
+    for (final row in _rows(collection.favorites)) {
       try {
         final drama = Drama.fromJson(row);
         _favorites[drama.id] = drama;
       } catch (_) {}
     }
-    final states = _map(await _readFile(_userFile(id, 'followStates')));
     for (final drama in _favorites.values) {
       try {
         _followStates[drama.id] = FollowState.fromJson(
-          Map<String, dynamic>.from(states[drama.id] as Map),
+          Map<String, dynamic>.from(collection.states[drama.id] as Map),
         );
       } catch (_) {
         _followStates[drama.id] = FollowState.initial(drama);
@@ -489,9 +504,9 @@ class LocalStore extends ChangeNotifier {
   FollowState? following(String id) =>
       isFavorite(id) ? _followStates[id] : null;
 
-  bool _flag(String key, bool fallback) => switch (_settings[key]) {
+  bool _backupFlag(String key) => switch (_settings[key]) {
     final bool value => value,
-    _ => fallback,
+    _ => _backupFlagDefaults[key]!,
   };
 
   String get displayMode {
@@ -509,7 +524,7 @@ class LocalStore extends ChangeNotifier {
     return _languages.contains(value) ? value as String : 'zh';
   }
 
-  bool get followSystemColor => _flag('followSystemColor', true);
+  bool get followSystemColor => _backupFlag('followSystemColor');
   ThemeColor get themeColor =>
       ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
@@ -527,12 +542,12 @@ class LocalStore extends ChangeNotifier {
     return (left: values[0]!, top: values[1]!, extent: values[2]!);
   }
 
-  bool get televisionKeyboard => _flag('televisionKeyboard', false);
-  bool get historyTab => _flag('historyTab', true);
-  bool get exploreBanner => _flag('exploreBanner', true);
-  bool get pureBlack => _flag('pureBlack', false);
-  bool get translateContent => _flag('translateContent', false);
-  bool get blurCoversButton => _flag('blurCoversButton', true);
+  bool get televisionKeyboard => _backupFlag('televisionKeyboard');
+  bool get historyTab => _backupFlag('historyTab');
+  bool get exploreBanner => _backupFlag('exploreBanner');
+  bool get pureBlack => _backupFlag('pureBlack');
+  bool get translateContent => _backupFlag('translateContent');
+  bool get blurCoversButton => _backupFlag('blurCoversButton');
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
     _ => switch (_settings['blurCoversOnLaunch']) {
@@ -541,12 +556,12 @@ class LocalStore extends ChangeNotifier {
       _ => 'adult',
     },
   };
-  bool get blurAllCovers => _flag('blurAllCovers', true);
-  bool get checkUpdates => _flag('checkUpdates', true);
-  bool get autoExport => _flag('exportAfterDownload', false);
-  bool get deleteAfterAutoExport => _flag('deleteAfterAutoExport', false);
-  bool get deleteAfterManualExport => _flag('deleteAfterManualExport', false);
-  bool get shareUsage => _flag('shareUsage', true);
+  bool get blurAllCovers => _backupFlag('blurAllCovers');
+  bool get checkUpdates => _backupFlag('checkUpdates');
+  bool get autoExport => _backupFlag('exportAfterDownload');
+  bool get deleteAfterAutoExport => _backupFlag('deleteAfterAutoExport');
+  bool get deleteAfterManualExport => _backupFlag('deleteAfterManualExport');
+  bool get shareUsage => _backupFlag('shareUsage');
   int get acceptedTerms => switch (_settings['acceptedTerms']) {
     final int version => version,
     _ => 0,
@@ -789,22 +804,18 @@ class LocalStore extends ChangeNotifier {
     return _userSetting('downloadPreferences', value.toJson());
   }
 
-  Future<void> _saveStates(Map<String, FollowState> states) async {
-    await _write(_userFile(_current, 'followStates'), {
-      for (final entry in states.entries) entry.key: entry.value.toJson(),
+  Future<void> _saveFavorites(
+    Map<String, Drama> favorites,
+    Map<String, FollowState> states,
+  ) async {
+    await _write(_userFile(_current, 'favorites'), {
+      'favorites': [for (final drama in favorites.values) drama.toJson()],
+      'followStates': {
+        for (final entry in states.entries) entry.key: entry.value.toJson(),
+      },
     });
-    _followStates
-      ..clear()
-      ..addAll(states);
-  }
-
-  Future<void> _saveFavorites(Map<String, Drama> favorites) async {
-    await _write(_userFile(_current, 'favorites'), [
-      for (final drama in favorites.values) drama.toJson(),
-    ]);
-    _favorites
-      ..clear()
-      ..addAll(favorites);
+    _favorites = favorites;
+    _followStates = states;
   }
 
   Future<void> _saveHistory(Iterable<WatchEntry> entries) async {
@@ -857,8 +868,7 @@ class LocalStore extends ChangeNotifier {
           if (!identical(pruned, entry.value)) states[entry.key] = pruned;
         }
       }
-      await _saveStates(states);
-      await _saveFavorites(entries);
+      await _saveFavorites(entries, states);
       await _saveSyncMeta(
         _syncMeta.copyWith(
           favoriteUpdatedAt: favUpdated,
@@ -876,9 +886,7 @@ class LocalStore extends ChangeNotifier {
     final followed = <String>{};
     for (final profile in _profiles) {
       if (profile.admin) continue;
-      for (final row in _rows(
-        await _readFile(_userFile(profile.id, 'favorites')),
-      )) {
+      for (final row in _rows((await _readFavorites(profile.id)).favorites)) {
         try {
           if (Drama.fromJson(row).id == dramaId) {
             followed.add(profile.id);
@@ -906,18 +914,15 @@ class LocalStore extends ChangeNotifier {
             !target.allows(drama.source))) {
       throw StateError(tr('该用户未开放此站源'));
     }
+    final collection = await _readFavorites(target.id);
     final entries = <String, Drama>{};
-    for (final row in _rows(
-      await _readFile(_userFile(target.id, 'favorites')),
-    )) {
+    for (final row in _rows(collection.favorites)) {
       try {
         final item = Drama.fromJson(row);
         entries[item.id] = item;
       } catch (_) {}
     }
-    final rawStates = _map(
-      await _readFile(_userFile(target.id, 'followStates')),
-    );
+    final rawStates = collection.states;
     final states = <String, FollowState>{};
     for (final item in entries.values) {
       try {
@@ -961,12 +966,12 @@ class LocalStore extends ChangeNotifier {
     final pruned = meta
         .copyWith(favoriteUpdatedAt: favUpdated, favoriteDeletedAt: favDeleted)
         .prune(activeFavoriteIds: entries.keys.toSet());
-    await _write(_userFile(target.id, 'followStates'), {
-      for (final entry in states.entries) entry.key: entry.value.toJson(),
+    await _write(_userFile(target.id, 'favorites'), {
+      'favorites': [for (final item in entries.values) item.toJson()],
+      'followStates': {
+        for (final entry in states.entries) entry.key: entry.value.toJson(),
+      },
     });
-    await _write(_userFile(target.id, 'favorites'), [
-      for (final item in entries.values) item.toJson(),
-    ]);
     await _write(_userFile(target.id, 'syncMeta'), pruned.toJson());
   });
 
@@ -987,11 +992,9 @@ class LocalStore extends ChangeNotifier {
       for (final id in removed) {
         favDeleted[id] = nowMs;
       }
-      await _saveStates(
-        Map.of(_followStates)..removeWhere((id, _) => removed.contains(id)),
-      );
       await _saveFavorites(
         Map.of(_favorites)..removeWhere((id, _) => removed.contains(id)),
+        Map.of(_followStates)..removeWhere((id, _) => removed.contains(id)),
       );
       await _saveSyncMeta(
         _syncMeta.copyWith(
@@ -1008,7 +1011,8 @@ class LocalStore extends ChangeNotifier {
     final epoch = _epoch;
     return _queue(() async {
       if (!isFavorite(id) || epoch != _epoch) return;
-      await _saveStates(
+      await _saveFavorites(
+        _favorites,
         Map.of(_followStates)..[id] = _followStates[id]!.markRead(),
       );
       _notify();
@@ -1055,7 +1059,7 @@ class LocalStore extends ChangeNotifier {
         }
       }
       if (!changed) return;
-      await _saveStates(states);
+      await _saveFavorites(_favorites, states);
       _notify();
       _notifySync(immediate: false);
     });
@@ -1096,6 +1100,7 @@ class LocalStore extends ChangeNotifier {
           latest.drama.id != id ||
           latest.episode != current.episode ||
           jsonEncode(latest.drama) != jsonEncode(current.drama);
+      var favorites = _favorites;
       var states = _followStates;
       if (states[id] case final following?) {
         final state = following.observe(current.drama);
@@ -1105,8 +1110,7 @@ class LocalStore extends ChangeNotifier {
         final favorite = _favorites[id]!;
         final merged = favorite.merge(current.drama);
         if (jsonEncode(merged) != jsonEncode(favorite)) {
-          await _saveFavorites(Map.of(_favorites)..[id] = merged);
-          changed = true;
+          favorites = Map.of(_favorites)..[id] = merged;
         }
       }
       for (final item in states.entries.toList()) {
@@ -1117,8 +1121,9 @@ class LocalStore extends ChangeNotifier {
           states[item.key] = marked;
         }
       }
-      if (!identical(states, _followStates)) {
-        await _saveStates(states);
+      if (!identical(states, _followStates) ||
+          !identical(favorites, _favorites)) {
+        await _saveFavorites(favorites, states);
         changed = true;
       }
       if (changed) _notify();
@@ -1208,8 +1213,9 @@ class LocalStore extends ChangeNotifier {
       }
       final statesChanged = jsonEncode(states) != jsonEncode(_followStates);
       if (!favoritesChanged && !historyChanged && !statesChanged) return;
-      if (statesChanged) await _saveStates(states);
-      if (favoritesChanged) await _saveFavorites(favorites);
+      if (statesChanged || favoritesChanged) {
+        await _saveFavorites(favorites, states);
+      }
       if (historyChanged) await _saveHistory(history.values);
       _notify();
       _notifySync(immediate: false);
@@ -1243,7 +1249,8 @@ class LocalStore extends ChangeNotifier {
       };
       final states = <String, FollowState>{
         for (final drama in snapshot.favorites)
-          drama.id: snapshot.followStates[drama.id] ?? FollowState.initial(drama),
+          drama.id:
+              snapshot.followStates[drama.id] ?? FollowState.initial(drama),
       };
       final history = snapshot.history.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1258,16 +1265,13 @@ class LocalStore extends ChangeNotifier {
         activeFavoriteIds: favorites.keys.toSet(),
         activeSearchKeys: activeSearchKeys,
       );
-      final nextUserSettings = {
-        ..._userSettings,
-        'recentSearches': searches,
-      };
-      await _write(_userFile(_current, 'followStates'), {
-        for (final entry in states.entries) entry.key: entry.value.toJson(),
+      final nextUserSettings = {..._userSettings, 'recentSearches': searches};
+      await _write(_userFile(_current, 'favorites'), {
+        'favorites': [for (final drama in favorites.values) drama.toJson()],
+        'followStates': {
+          for (final entry in states.entries) entry.key: entry.value.toJson(),
+        },
       });
-      await _write(_userFile(_current, 'favorites'), [
-        for (final drama in favorites.values) drama.toJson(),
-      ]);
       await _write(_userFile(_current, 'history'), [
         for (final entry in history.take(webDavMaxHistory)) entry.toJson(),
       ]);
@@ -1433,7 +1437,8 @@ class LocalStore extends ChangeNotifier {
       Future<Object?> read(String name) =>
           _readFile(_userFile(profile.id, name));
       final settings = _map(await read('settings'));
-      final favorites = _list(await read('favorites'));
+      final collection = await _readFavorites(profile.id);
+      final favorites = collection.favorites;
       final ids = {
         for (final row in favorites)
           if (row is Map) row['id'],
@@ -1441,7 +1446,7 @@ class LocalStore extends ChangeNotifier {
       libraries[profile.id] = {
         'history': _list(await read('history')),
         'favorites': favorites,
-        'followStates': _map(await read('followStates'))
+        'followStates': collection.states
           ..removeWhere((id, _) => !ids.contains(id)),
         'source': settings['source'] is String ? settings['source'] : '',
         'playback': _map(settings['playback']),
@@ -1453,24 +1458,13 @@ class LocalStore extends ChangeNotifier {
       'schema': 1,
       'app': 'zhenguojian',
       'profiles': _profiles.map((profile) => profile.toJson()).toList(),
+      for (final key in _backupFlagDefaults.keys) key: _backupFlag(key),
       'displayMode': displayMode,
       'themeMode': themeMode,
       'language': language,
-      'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
-      'pureBlack': pureBlack,
-      'translateContent': translateContent,
-      'exploreBanner': exploreBanner,
-      'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
-      'blurAllCovers': blurAllCovers,
       'forceLogin': forceLogin,
-      'checkUpdates': checkUpdates,
-      'shareUsage': shareUsage,
-      'exportAfterDownload': autoExport,
-      'deleteAfterAutoExport': deleteAfterAutoExport,
-      'deleteAfterManualExport': deleteAfterManualExport,
-      'televisionKeyboard': televisionKeyboard,
       'sourceSwitches': _map(_settings['sourceSwitches']),
       'sourceOrder': sourceOrder,
       'modules': modules.where(validSourceId).toSet().toList(),
@@ -1513,9 +1507,10 @@ class LocalStore extends ChangeNotifier {
     if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
       throw FormatException(tr('备份登录设置无效'));
     }
-    if (_backupFlags.any(
-      (key) => data.containsKey(key) && data[key] is! bool,
-    )) {
+    if ({
+      ..._backupFlagDefaults.keys,
+      'blurCoversOnLaunch',
+    }.any((key) => data.containsKey(key) && data[key] is! bool)) {
       throw FormatException(tr('备份设置无效'));
     }
     if (data['sourceSwitches'] case final Object switches) {
@@ -1579,7 +1574,8 @@ class LocalStore extends ChangeNotifier {
       final searches = library['recentSearches'] as List? ?? [];
       if (searches.length > webDavMaxRecentSearches ||
           searches.any(
-            (value) => value is! String || value.runes.length > webDavMaxSearchRunes,
+            (value) =>
+                value is! String || value.runes.length > webDavMaxSearchRunes,
           )) {
         throw FormatException(tr('备份搜索记录无效'));
       }
@@ -1602,7 +1598,7 @@ class LocalStore extends ChangeNotifier {
           'followSystemColor': follow,
         if (ThemeColor.byName(data['themeColor']) case final color?)
           'themeColor': color.name,
-        for (final key in _backupFlags)
+        for (final key in _backupFlagDefaults.keys)
           if (data[key] case final bool value) key: value,
         if (data['sourceSwitches'] case final Map switches)
           'sourceSwitches': switches,
@@ -1622,8 +1618,10 @@ class LocalStore extends ChangeNotifier {
       final library = libraries[profile.id] as Map;
       contents.addAll({
         _userFile(profile.id, 'history'): library['history'],
-        _userFile(profile.id, 'favorites'): library['favorites'],
-        _userFile(profile.id, 'followStates'): library['followStates'] ?? {},
+        _userFile(profile.id, 'favorites'): {
+          'favorites': library['favorites'],
+          'followStates': library['followStates'] ?? {},
+        },
         _userFile(profile.id, 'followChecks'): const {},
         _userFile(profile.id, 'settings'): {
           'source': library['source'],

@@ -19,6 +19,9 @@ class PlaybackPreloader extends ChangeNotifier {
   int _generation = 0;
   bool _closed = false, loading = false;
   String error = '';
+  void _record(String message) => unawaited(
+    repository.recordVideoDiagnostic(message).catchError((Object _) {}),
+  );
   void _release(PlaybackPlan plan) =>
       unawaited(repository.release(plan.session).catchError((Object _) {}));
 
@@ -67,6 +70,7 @@ class PlaybackPreloader extends ChangeNotifier {
     _delay = Timer(const Duration(milliseconds: 600), () async {
       _delay = null;
       loading = true;
+      _record('preload start episode=${episode.number}');
       notifyListeners();
       try {
         final plan = await repository.preload(
@@ -96,10 +100,18 @@ class PlaybackPreloader extends ChangeNotifier {
         _ready = plan;
         _expires = expires;
         error = '';
+        _record(
+          'preload ready episode=${episode.number} prefetched_bytes=${plan.prefetchedBytes} local=${plan.local}',
+        );
       } catch (failure) {
         if (_closed || ticket != _generation) return;
         error = failure.toString();
-        _retryAt = _now().add(const Duration(seconds: 30));
+        _record('preload failed episode=${episode.number} error=$error');
+        final retryAt = failure is AppFailure ? failure.retryAt : null;
+        final now = _now();
+        _retryAt = retryAt != null && retryAt.isAfter(now)
+            ? retryAt
+            : now.add(const Duration(seconds: 30));
       } finally {
         if (!_closed && ticket == _generation) {
           loading = false;

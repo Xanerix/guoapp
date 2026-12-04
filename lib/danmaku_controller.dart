@@ -42,8 +42,7 @@ class DanmakuController extends ChangeNotifier {
   double _anchorRate = 1;
   bool _anchorMoving = false;
 
-  bool get supported =>
-      _plan != null && _plan!.session.isNotEmpty && _plan!.danmakuId.isNotEmpty;
+  bool get supported => _plan?.hasDanmaku ?? false;
   bool get visible =>
       !_closed &&
       supported &&

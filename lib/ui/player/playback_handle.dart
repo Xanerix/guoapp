@@ -6,19 +6,26 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../android_exo_player.dart';
 import '../../core_bridge.dart';
+import '../../ios_mpv_queue_player.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 
-Player _mpvPlayer() => Player(
-  configuration: PlayerConfiguration(
+Player _mpvPlayer() {
+  final configuration = PlayerConfiguration(
     bufferSize: 32 * 1024 * 1024,
     logLevel: Platform.isIOS && !kReleaseMode
         ? MPVLogLevel.v
         : MPVLogLevel.error,
-  ),
-);
+  );
+  return Player(
+    configuration: configuration,
+    platformPlayer: Platform.isIOS
+        ? IOSMpvQueuePlayer(configuration: configuration)
+        : null,
+  );
+}
 
 Player _exoPlayer({required bool software, required bool lowMemory}) {
   final configuration = const PlayerConfiguration();
@@ -58,7 +65,7 @@ class PlaybackHandle {
       standby = null;
     } else {
       main = _mpv(decoder);
-      standby = preopen ? _mpv(decoder) : null;
+      standby = preopen && !Platform.isIOS ? _mpv(decoder) : null;
     }
     session = PlaybackSession(
       repository: repository,

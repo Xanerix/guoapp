@@ -202,6 +202,39 @@ void main() {
     expect(repository.cancellations, 3);
   });
 
+  test('local playback loads danmaku and retries after a failure', () async {
+    final repository = _DanmakuRepository()..hold = true;
+    final controller = DanmakuController(repository);
+    addTearDown(controller.dispose);
+    const plan = PlaybackPlan(
+      url: 'file:///synthetic.mp4',
+      local: true,
+      session: 'local',
+      danmakuId: '1001',
+    );
+
+    controller.setPlan(plan);
+    controller.setEnabled(false);
+    _update(controller);
+    expect(repository.calls, isEmpty);
+
+    controller.setEnabled(true);
+    final first = repository.calls.single;
+    expect(first.plan, same(plan));
+    first.result.completeError(StateError('offline'));
+    await _flush();
+    expect(controller.canRetry, isTrue);
+    expect(controller.items, isEmpty);
+
+    controller.retry();
+    expect(repository.calls, hasLength(2));
+    final retry = repository.calls.last;
+    retry.result.complete(_DanmakuRepository.page(retry));
+    await _flush();
+    expect(controller.items, isNotEmpty);
+    expect(controller.canRetry, isFalse);
+  });
+
   test('unsupported plans make no requests; local plans with danmaku load', () async {
     final repository = _DanmakuRepository();
     final controller = DanmakuController(repository);

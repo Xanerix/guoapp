@@ -36,7 +36,6 @@ def toolchain_environment(developer):
     env = os.environ.copy()
     env['DEVELOPER_DIR'] = str(developer)
     env.setdefault('GOPROXY', 'https://goproxy.cn,direct')
-    env.setdefault('GOSUMDB', 'off')
     shim = root / 'build' / 'macos-toolchain' / 'bin'
     shim.mkdir(parents=True, exist_ok=True)
     script = shim / 'xcrun'
@@ -87,6 +86,9 @@ def main():
         raise SystemExit('请先安装 CocoaPods（brew install cocoapods）。')
     run([sys.executable, root / 'scripts' / 'build_native.py', '--platform', 'darwin'], env)
     run([flutter, 'pub', 'get', '--enforce-lockfile'], env)
+    run([flutter, 'precache', '--macos'], env)
+    run([sys.executable, root / 'native/darwin_mpv/build.py',
+         '--platform', 'macos', '--arch', 'universal'], env)
     run([pod, 'install'], env, cwd=root / 'macos')
     repair_media_kit(env)
     run([flutter, 'build', 'macos', '--release', '--no-pub',

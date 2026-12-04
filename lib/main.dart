@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import 'local_files.dart';
 import 'local_store.dart';
 import 'mini_edge_snap.dart';
 import 'picture_in_picture.dart';
+import 'playback_session.dart';
 import 'portable_data.dart';
 import 'ui/app.dart';
 import 'ui/theme/app_theme.dart';
@@ -26,6 +28,14 @@ import 'windows_data_migration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isMacOS) {
+    AppLifecycleListener(
+      onExitRequested: () async {
+        await PlaybackSession.disposeForAppExit();
+        return AppExitResponse.exit;
+      },
+    );
+  }
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(AppTheme.systemBars(Brightness.dark));

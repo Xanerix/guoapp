@@ -33,6 +33,24 @@ Matcher _failure(Object message) => throwsA(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('native rate limits retain the retry instant and error details', () {
+    final failure = AppFailure.fromNative({
+      'ok': false,
+      'error': '站源限流',
+      'code': 'source_blocked',
+      'retryAt': '2026-12-01T08:00:01.123456789+08:00',
+    });
+    expect(failure.message, '站源限流');
+    expect(failure.code, 'source_blocked');
+    expect(failure.retryAt, DateTime.utc(2026, 12, 1, 0, 0, 1, 123, 456));
+    for (final response in <Map<String, dynamic>>[
+      {'error': '旧版核心错误'},
+      {'retryAt': 'invalid'},
+    ]) {
+      expect(AppFailure.fromNative(response).retryAt, isNull);
+    }
+  });
+
   test('sources outside this edition never reach the native core', () async {
     final repository = NativeRepository(background: true);
     for (final source in [

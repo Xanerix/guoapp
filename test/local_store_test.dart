@@ -86,7 +86,6 @@ void main() {
         }),
         'themeColor': 'teal',
         'followSystemColor': false,
-        'autoExport': true,
         'checkUpdates': false,
         'sideBarExpanded': false,
         'followChecks.default': jsonEncode({
@@ -127,17 +126,28 @@ void main() {
       expect(restarted.autoExport, isTrue);
     });
 
+    test('standalone auto export overrides an older snapshot value', () async {
+      final store = await _open({
+        LocalSnapshot.storageKey: _snapshot({'autoExport': true}),
+        'autoExport': false,
+      });
+      expect(store.configurationError, isNull);
+      expect((await restartStore(store)).autoExport, isFalse);
+    });
+
     test('records saved before the snapshot move into files', () async {
       final store = await _open({
         'favorites': jsonEncode([first.toJson()]),
         'history': jsonEncode([watching(first, episode: 3).toJson()]),
         'themeMode': 'dark',
+        'autoExport': true,
         'plugin_secret': 'not-ours',
       });
       expect(store.configurationError, isNull);
       expect(store.favorites.single.id, first.id);
       expect(store.watched(first.id)?.episode, 3);
       expect(store.themeMode, 'dark');
+      expect(store.autoExport, isTrue);
       expect(store.preferences.getKeys(), {'plugin_secret'});
 
       await store.toggleFavorite(second);
@@ -320,12 +330,11 @@ void main() {
       final store = await _open();
       await store.toggleFavorite(first);
       final favorites = _file(store, 'users/default/favorites.json');
-      final states = _file(store, 'users/default/followStates.json');
-      final before = (favorites.lastModifiedSync(), states.lastModifiedSync());
+      final before = favorites.lastModifiedSync();
 
       await store.saveWatch(watching(first, position: 15));
       await store.saveWatch(watching(first, position: 20));
-      expect((favorites.lastModifiedSync(), states.lastModifiedSync()), before);
+      expect(favorites.lastModifiedSync(), before);
       expect(store.watched(first.id)?.position, 20);
     });
   });
@@ -365,6 +374,35 @@ void main() {
       });
     }
 
+    test(
+      'failed removal preserves unread episodes from legacy split files',
+      () async {
+        final files = _FailingFiles(temporaryFiles().root);
+        final store = await launch(files);
+        await files.write('users/default/favorites.json', [first.toJson()]);
+        await files.write('users/default/followStates.json', {
+          first.id: {'knownEpisodes': 90, 'readEpisodes': 80},
+        });
+        await store.reload();
+        for (final remove in [
+          () => store.toggleFavorite(first),
+          () => store.removeFavorites({first.id}),
+        ]) {
+          files.failure = 'after';
+          await expectLater(remove(), throwsStateError);
+          files.failure = '';
+          for (final current in [store, await restartStore(store)]) {
+            expect(current.isFavorite(first.id), isTrue);
+            expect(current.following(first.id)?.newEpisodes, 10);
+          }
+        }
+        await store.markUpdatesRead(first.id);
+        expect((await restartStore(store)).following(first.id)?.newEpisodes, 0);
+        await store.removeFavorites({first.id});
+        expect((await restartStore(store)).favorites, isEmpty);
+      },
+    );
+
     test('a failed backup import keeps every old record', () async {
       final files = _FailingFiles(temporaryFiles().root);
       final store = await launch(files);
@@ -399,6 +437,7 @@ void main() {
       await store.setThemeColor(ThemeColor.violet);
       await store.setAutoExport(true);
       await store.setShareUsage(false);
+      await store.setHistoryTab(false);
       final backup = await store.exportBackup();
       expect(backup, isNot(contains('stays-local')));
 
@@ -409,6 +448,7 @@ void main() {
       await store.setThemeColor(ThemeColor.blue);
       await store.setAutoExport(false);
       await store.setShareUsage(true);
+      await store.setHistoryTab(true);
       await store.importBackup(backup);
 
       final restarted = await restartStore(store);
@@ -419,6 +459,7 @@ void main() {
       expect(restarted.themeColor, ThemeColor.violet);
       expect(restarted.autoExport, isTrue);
       expect(restarted.shareUsage, isFalse);
+      expect(restarted.historyTab, isFalse);
       expect(restarted.preferences.getString('plugin_secret'), 'stays-local');
     });
 
@@ -645,7 +686,8 @@ void main() {
       final dump = jsonEncode(await store.files.dump());
       expect(dump, isNot(contains('lanRecords')));
       expect(dump, isNot(contains('lanSettings')));
-      final states = _read(store, 'users/default/followStates.json') as Map;
+      final collection = _read(store, 'users/default/favorites.json') as Map;
+      final states = collection['followStates'] as Map;
       expect(states[first.id], {'knownEpisodes': 90, 'readEpisodes': 90});
       expect(
         (await restartStore(store)).following(first.id)?.hasUpdates,
@@ -787,6 +829,20 @@ void main() {
       store.importBackup(jsonEncode(backup)),
       throwsFormatException,
     );
+  });
+
+  test('WebDAV snapshot keeps combined favorites after restart', () async {
+    final store = await _open();
+    await store.toggleFavorite(first);
+    final snapshot = await store.exportSyncSnapshot();
+    await store.toggleFavorite(first);
+    expect(store.favorites, isEmpty);
+    expect(await store.applySyncSnapshot(snapshot, epoch: store.profileEpoch), isTrue);
+    final restarted = await restartStore(store);
+    expect(restarted.favorites.single.id, first.id);
+    expect(restarted.following(first.id), isNotNull);
+    final restored = await restarted.exportSyncSnapshot();
+    expect(restored.followStates[first.id]?.toJson(), snapshot.followStates[first.id]?.toJson());
   });
 
   test('erasing all data clears preferences and blocks later writes', () async {

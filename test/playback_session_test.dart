@@ -1,8 +1,11 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/playback_preloader.dart';
 import 'package:duanju_app/playback_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -16,6 +19,7 @@ class _PlaybackRepository extends FakeRepository {
   final preloaded = <int>[];
   var fallbacks = 0;
   var resolveFailure = '';
+  AppFailure? preloadFailure;
   var _sessions = 0;
 
   PlaybackPlan _plan({int route = 0}) {
@@ -56,6 +60,7 @@ class _PlaybackRepository extends FakeRepository {
     bool online = false,
   }) async {
     preloaded.add(episode.number);
+    if (preloadFailure case final failure?) throw failure;
     return _plan();
   }
 
@@ -64,6 +69,16 @@ class _PlaybackRepository extends FakeRepository {
 }
 
 final _show = drama('show', title: '测试剧');
+
+class _SlowDisposalPlayer extends FakePlayer {
+  final readyToDispose = Completer<void>();
+
+  @override
+  Future<void> dispose() async {
+    await readyToDispose.future;
+    await super.dispose();
+  }
+}
 
 Future<(PlaybackSession, FakePlayer)> _open(
   _PlaybackRepository repository,
@@ -314,6 +329,37 @@ void main() {
     expect(player.disposed, isTrue);
   });
 
+  test(
+    'macOS exit waits for a closing session and disposes an open session',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final standby = _SlowDisposalPlayer();
+      final (closingSession, _) = await _open(
+        repository,
+        store,
+        standby: standby,
+      );
+      final (_, openPlayer) = await _open(repository, store);
+
+      _close(closingSession);
+      var readyToExit = false;
+      final exit = PlaybackSession.disposeForAppExit().then((_) {
+        readyToExit = true;
+      });
+      try {
+        await pumpEventQueue();
+        expect(openPlayer.disposed, isTrue);
+        expect(readyToExit, isFalse);
+      } finally {
+        standby.readyToDispose.complete();
+        await exit;
+      }
+      expect(standby.disposed, isTrue);
+    },
+    skip: !Platform.isMacOS,
+  );
+
   test('video size sets the aspect ratio', () async {
     final repository = _PlaybackRepository();
     final store = await openStore();
@@ -372,6 +418,34 @@ void main() {
       expect(player.state.playing, isTrue);
     },
   );
+
+  testWidgets('next episode preload respects the native retry deadline', (
+    tester,
+  ) async {
+    final repository = _PlaybackRepository();
+    var now = DateTime.utc(2026, 12, 1);
+    final retryAt = now.add(const Duration(minutes: 2));
+    repository.preloadFailure = AppFailure('站源限流', retryAt: retryAt);
+    final preloader = PlaybackPreloader(repository, now: () => now);
+    addTearDown(preloader.dispose);
+    final episode = dramaDetail(_show, count: 2).episodes.last;
+
+    Future<void> prepare() async {
+      preloader.prepare(_show, episode);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await prepare();
+    now = retryAt.subtract(const Duration(seconds: 1));
+    await prepare();
+    expect(repository.preloaded, [2]);
+
+    repository.preloadFailure = null;
+    now = retryAt;
+    await prepare();
+    expect(repository.preloaded, [2, 2]);
+    expect(preloader.ready, isTrue);
+  });
 
   test('the next episode waits paused in the standby player', () async {
     final repository = _PlaybackRepository();
@@ -652,6 +726,37 @@ void main() {
       fallback.fail('another error');
       await pumpEventQueue();
       expect(created, 1);
+    },
+  );
+
+  test(
+    'failed queue append backs off and a new episode resets the backoff',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform()
+        ..enqueueError = StateError('append failed');
+      final player = FakePlayer()..platform = platform;
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 3),
+        player: player,
+        index: 0,
+      );
+      addTearDown(() {
+        session.dispose();
+      });
+      await pumpEventQueue();
+      await _settle(player);
+      expect(repository.preloaded, hasLength(1));
+      player.progress(_seconds(61), duration: _seconds(100));
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(repository.preloaded, hasLength(1));
+      expect(repository.released, contains('session-2'));
+      await session.play(1);
+      await _settle(player);
+      expect(repository.preloaded, hasLength(2));
     },
   );
 
