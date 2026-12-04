@@ -408,7 +408,7 @@ class NativeRepository extends AppRepository {
     required int startMs,
     required int durationMs,
   }) async {
-    if (plan.session.isEmpty || plan.danmakuId.isEmpty) {
+    if (!plan.hasDanmaku) {
       throw AppFailure(tr('本集暂不支持弹幕'));
     }
     return DanmakuPage.fromJson(

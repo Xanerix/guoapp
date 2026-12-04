@@ -430,6 +430,7 @@ class PlaybackPlan {
   final int routeIndex;
   final int routeCount;
   final bool local;
+  bool get hasDanmaku => session.isNotEmpty && danmakuId.isNotEmpty;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
   String get decryptedOrRawUrl => decryptedUrl.isNotEmpty ? decryptedUrl : url;
   factory PlaybackPlan.fromJson(Map<String, dynamic> json) => PlaybackPlan(
