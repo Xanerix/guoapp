@@ -335,6 +335,7 @@ class PlaybackSession extends ChangeNotifier {
   int _index;
   int _openedIndex = -1;
   int _generation = 0;
+  int? _openingVideoGeneration;
   int _seekSequence = 0;
   bool _loading = true;
   bool _online = false;
@@ -404,6 +405,9 @@ class PlaybackSession extends ChangeNotifier {
   bool get loginRequired => _loginRequired;
   String? get saveWarning => _saveWarning;
   bool get ready => !_loading && _error == null;
+  int get videoGeneration => _generation;
+  bool get openingVideo => _openingVideoGeneration == _generation;
+  bool get videoOpened => ready && _openedIndex == _index;
 
   bool get stalled => _stalled;
 
@@ -1111,6 +1115,11 @@ class PlaybackSession extends ChangeNotifier {
         _plan = plan;
         installed = true;
         _acceptErrors = true;
+        if (Platform.isIOS) {
+          _openingVideoGeneration = ticket;
+          _notify();
+        }
+        final startPlaying = _foreground && _playIntent;
         await player.open(
           Media(
             _mediaUrl(player, plan),
@@ -1120,7 +1129,7 @@ class PlaybackSession extends ChangeNotifier {
                 : null,
             extras: {'tag': 'ep:$index:${++_queueSequence}'},
           ),
-          play: _foreground && _playIntent,
+          play: startPlaying,
         );
         if (!_current(ticket)) return;
         _openedIndex = index;
@@ -1128,6 +1137,11 @@ class PlaybackSession extends ChangeNotifier {
         await _setRate(_rate);
         if (!_current(ticket)) return;
         _loading = false;
+        final keepPlaying = _foreground && _playIntent;
+        if (Platform.isIOS && startPlaying != keepPlaying) {
+          await (keepPlaying ? player.play() : player.pause());
+          if (!_current(ticket)) return;
+        }
         _notify();
         danmaku.setPlan(plan);
         _syncDanmaku();
@@ -1159,6 +1173,7 @@ class PlaybackSession extends ChangeNotifier {
         await _release(prepared.session);
       }
     } finally {
+      if (_openingVideoGeneration == ticket) _openingVideoGeneration = null;
       if (warmed != null && !installed) await _release(warmed.session);
       if (retained != null) await _release(retained!.session);
     }
@@ -1521,10 +1536,21 @@ class PlaybackSession extends ChangeNotifier {
     return true;
   }
 
-  void togglePlayback() {
-    if (!_usable || !ready) return;
+  void togglePlayback() => _setPlaying(!player.state.playing, toggle: true);
+
+  void setPlaying(bool playing) => _setPlaying(playing);
+
+  void _setPlaying(bool playing, {bool toggle = false}) {
+    if (!_usable) return;
+    if (!ready) {
+      if (!toggle && _loading && _error == null && _playIntent != playing) {
+        _playIntent = playing;
+        _notify();
+      }
+      return;
+    }
     endBoost();
-    _playIntent = !player.state.playing;
+    _playIntent = playing;
     _health.reset();
     if (_playIntent) {
       _cancelStandbyIdle();
@@ -1545,21 +1571,27 @@ class PlaybackSession extends ChangeNotifier {
       _staleAudio = false;
       final position = _effectivePosition(player.state.position);
       if (player.state.duration > Duration.zero && position > Duration.zero) {
+        final target = player;
+        final generation = _generation;
         unawaited(
-          player
+          target
               .seek(position)
-              .then(
-                (_) => player.state.playing
-                    ? Future<void>.value()
-                    : player.playOrPause(),
-              )
+              .then((_) async {
+                if (_current(generation) &&
+                    _playIntent &&
+                    !target.state.playing) {
+                  await target.play();
+                }
+              })
               .catchError((Object _) {}),
         );
       } else {
-        unawaited(player.playOrPause());
+        unawaited(player.play());
       }
-    } else {
+    } else if (toggle) {
       unawaited(player.playOrPause());
+    } else {
+      unawaited(playing ? player.play() : player.pause());
     }
     if (!_playIntent) unawaited(saveProgress());
     _syncDanmaku();

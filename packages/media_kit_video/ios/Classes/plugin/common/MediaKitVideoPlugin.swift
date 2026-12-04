@@ -42,17 +42,13 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
             "possible": pip?.possible ?? false,
           ])
         case "updatePictureInPicture":
-          let handle = (args?["handle"] as? NSNumber)?.int64Value
-          pip?.update(
-            handle: handle, playing: args?["playing"] as? Bool ?? false,
-            autoEnter: args?["autoEnter"] as? Bool ?? false
-          )
-          if let pip, let handle, pip.needsFrame(handle: handle),
+          if let pip, pip.update(PictureInPicture.Playback(args)),
+             let handle = pip.selectedHandle,
              let frame = instance?.videoOutputManager.currentFrame(handle: handle) {
             pip.enqueue(
-            frame, handle: handle,
-            decodedFrame: instance?.videoOutputManager.ownsFrameBuffers(handle: handle) ?? false
-          )
+              frame, handle: handle,
+              decodedFrame: instance?.videoOutputManager.ownsFrameBuffers(handle: handle) ?? false
+            )
           }
           result(nil)
         case "enterPictureInPicture":
