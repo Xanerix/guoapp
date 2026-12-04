@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:duanju_app/core_bridge.dart';
@@ -64,6 +66,16 @@ class _PlaybackRepository extends FakeRepository {
 }
 
 final _show = drama('show', title: '测试剧');
+
+class _SlowDisposalPlayer extends FakePlayer {
+  final readyToDispose = Completer<void>();
+
+  @override
+  Future<void> dispose() async {
+    await readyToDispose.future;
+    await super.dispose();
+  }
+}
 
 Future<(PlaybackSession, FakePlayer)> _open(
   _PlaybackRepository repository,
@@ -313,6 +325,37 @@ void main() {
     expect(repository.released, contains('session-1'));
     expect(player.disposed, isTrue);
   });
+
+  test(
+    'macOS exit waits for a closing session and disposes an open session',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final standby = _SlowDisposalPlayer();
+      final (closingSession, _) = await _open(
+        repository,
+        store,
+        standby: standby,
+      );
+      final (_, openPlayer) = await _open(repository, store);
+
+      _close(closingSession);
+      var readyToExit = false;
+      final exit = PlaybackSession.disposeForAppExit().then((_) {
+        readyToExit = true;
+      });
+      try {
+        await pumpEventQueue();
+        expect(openPlayer.disposed, isTrue);
+        expect(readyToExit, isFalse);
+      } finally {
+        standby.readyToDispose.complete();
+        await exit;
+      }
+      expect(standby.disposed, isTrue);
+    },
+    skip: !Platform.isMacOS,
+  );
 
   test('video size sets the aspect ratio', () async {
     final repository = _PlaybackRepository();

@@ -132,7 +132,22 @@ class PlaybackSession extends ChangeNotifier {
         unawaited(_recover('position_stalled_20s'));
       }
     });
+    if (Platform.isMacOS) _macOSSessions.add(this);
     unawaited(play(index, position: position, playWhenReady: autoplay));
+  }
+
+  // Include sessions whose pages have closed but whose mpv callbacks are
+  // still registered while player disposal runs.
+  static final _macOSSessions = <PlaybackSession>{};
+  Future<void>? _disposal;
+
+  static Future<void> disposeForAppExit() async {
+    while (_macOSSessions.isNotEmpty) {
+      await Future.wait([
+        for (final session in _macOSSessions.toList())
+          session._disposeForAppExit(),
+      ]);
+    }
   }
 
   void _bind() {
@@ -2002,7 +2017,19 @@ class PlaybackSession extends ChangeNotifier {
 
   @override
   void dispose() {
-    unawaited(saveProgress());
+    if (_disposal != null) return;
+    _disposal = _disposeSession();
+    unawaited(_disposal);
+    super.dispose();
+  }
+
+  Future<void> _disposeForAppExit() {
+    dispose();
+    return _disposal!;
+  }
+
+  Future<void> _disposeSession() async {
+    final progress = saveProgress();
     _closed = true;
     _generation++;
     store.removeListener(_accessChanged);
@@ -2036,13 +2063,17 @@ class PlaybackSession extends ChangeNotifier {
     if (queuedPlan != null) unawaited(_release(queuedPlan.session));
     final standby = _standby;
     unawaited(_loader.close().catchError((Object _) {}));
-    unawaited(
-      _operations.catchError((Object _) {}).then((_) async {
-        await _rates.catchError((Object _) {});
+    try {
+      await _operations.catchError((Object _) {});
+      await _rates.catchError((Object _) {});
+      try {
         await player.dispose();
+      } finally {
         await standby?.dispose();
-      }),
-    );
-    super.dispose();
+      }
+      await progress;
+    } finally {
+      if (Platform.isMacOS) _macOSSessions.remove(this);
+    }
   }
 }
