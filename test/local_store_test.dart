@@ -86,7 +86,6 @@ void main() {
         }),
         'themeColor': 'teal',
         'followSystemColor': false,
-        'autoExport': true,
         'checkUpdates': false,
         'sideBarExpanded': false,
         'followChecks.default': jsonEncode({
@@ -127,17 +126,28 @@ void main() {
       expect(restarted.autoExport, isTrue);
     });
 
+    test('standalone auto export overrides an older snapshot value', () async {
+      final store = await _open({
+        LocalSnapshot.storageKey: _snapshot({'autoExport': true}),
+        'autoExport': false,
+      });
+      expect(store.configurationError, isNull);
+      expect((await restartStore(store)).autoExport, isFalse);
+    });
+
     test('records saved before the snapshot move into files', () async {
       final store = await _open({
         'favorites': jsonEncode([first.toJson()]),
         'history': jsonEncode([watching(first, episode: 3).toJson()]),
         'themeMode': 'dark',
+        'autoExport': true,
         'plugin_secret': 'not-ours',
       });
       expect(store.configurationError, isNull);
       expect(store.favorites.single.id, first.id);
       expect(store.watched(first.id)?.episode, 3);
       expect(store.themeMode, 'dark');
+      expect(store.autoExport, isTrue);
       expect(store.preferences.getKeys(), {'plugin_secret'});
 
       await store.toggleFavorite(second);

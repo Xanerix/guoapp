@@ -171,6 +171,7 @@ class LocalStore extends ChangeNotifier {
         'displayMode': ?text('displayMode'),
         'themeMode': ?text('themeMode'),
         'sourceSwitches': decoded<Map>(text('sourceSwitches'), {}),
+        'exportAfterDownload': ?snapshot.getBool('autoExport'),
         for (final entry in _movedFlags.entries)
           if (preferences.get(entry.key) case final bool value)
             entry.value: value,
