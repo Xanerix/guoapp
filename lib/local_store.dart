@@ -36,20 +36,20 @@ const _movedFlags = {
   'televisionKeyboard': 'televisionKeyboard',
 };
 const _movedTexts = {'themeColor', 'ignoredUpdate'};
-const _backupFlags = {
-  'checkUpdates',
-  'shareUsage',
-  'exportAfterDownload',
-  'deleteAfterAutoExport',
-  'deleteAfterManualExport',
-  'televisionKeyboard',
-  'historyTab',
-  'exploreBanner',
-  'pureBlack',
-  'translateContent',
-  'blurCoversButton',
-  'blurCoversOnLaunch',
-  'blurAllCovers',
+const _backupFlagDefaults = {
+  'followSystemColor': true,
+  'televisionKeyboard': false,
+  'historyTab': true,
+  'exploreBanner': true,
+  'pureBlack': false,
+  'translateContent': false,
+  'blurCoversButton': true,
+  'blurAllCovers': true,
+  'checkUpdates': true,
+  'exportAfterDownload': false,
+  'deleteAfterAutoExport': false,
+  'deleteAfterManualExport': false,
+  'shareUsage': true,
 };
 String get _blocked => tr('本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。');
 String get _unreadable =>
@@ -504,9 +504,9 @@ class LocalStore extends ChangeNotifier {
   FollowState? following(String id) =>
       isFavorite(id) ? _followStates[id] : null;
 
-  bool _flag(String key, bool fallback) => switch (_settings[key]) {
+  bool _backupFlag(String key) => switch (_settings[key]) {
     final bool value => value,
-    _ => fallback,
+    _ => _backupFlagDefaults[key]!,
   };
 
   String get displayMode {
@@ -524,7 +524,7 @@ class LocalStore extends ChangeNotifier {
     return _languages.contains(value) ? value as String : 'zh';
   }
 
-  bool get followSystemColor => _flag('followSystemColor', true);
+  bool get followSystemColor => _backupFlag('followSystemColor');
   ThemeColor get themeColor =>
       ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
@@ -542,12 +542,12 @@ class LocalStore extends ChangeNotifier {
     return (left: values[0]!, top: values[1]!, extent: values[2]!);
   }
 
-  bool get televisionKeyboard => _flag('televisionKeyboard', false);
-  bool get historyTab => _flag('historyTab', true);
-  bool get exploreBanner => _flag('exploreBanner', true);
-  bool get pureBlack => _flag('pureBlack', false);
-  bool get translateContent => _flag('translateContent', false);
-  bool get blurCoversButton => _flag('blurCoversButton', true);
+  bool get televisionKeyboard => _backupFlag('televisionKeyboard');
+  bool get historyTab => _backupFlag('historyTab');
+  bool get exploreBanner => _backupFlag('exploreBanner');
+  bool get pureBlack => _backupFlag('pureBlack');
+  bool get translateContent => _backupFlag('translateContent');
+  bool get blurCoversButton => _backupFlag('blurCoversButton');
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
     _ => switch (_settings['blurCoversOnLaunch']) {
@@ -556,12 +556,12 @@ class LocalStore extends ChangeNotifier {
       _ => 'adult',
     },
   };
-  bool get blurAllCovers => _flag('blurAllCovers', true);
-  bool get checkUpdates => _flag('checkUpdates', true);
-  bool get autoExport => _flag('exportAfterDownload', false);
-  bool get deleteAfterAutoExport => _flag('deleteAfterAutoExport', false);
-  bool get deleteAfterManualExport => _flag('deleteAfterManualExport', false);
-  bool get shareUsage => _flag('shareUsage', true);
+  bool get blurAllCovers => _backupFlag('blurAllCovers');
+  bool get checkUpdates => _backupFlag('checkUpdates');
+  bool get autoExport => _backupFlag('exportAfterDownload');
+  bool get deleteAfterAutoExport => _backupFlag('deleteAfterAutoExport');
+  bool get deleteAfterManualExport => _backupFlag('deleteAfterManualExport');
+  bool get shareUsage => _backupFlag('shareUsage');
   int get acceptedTerms => switch (_settings['acceptedTerms']) {
     final int version => version,
     _ => 0,
@@ -1462,24 +1462,13 @@ class LocalStore extends ChangeNotifier {
       'schema': 1,
       'app': 'zhenguojian',
       'profiles': _profiles.map((profile) => profile.toJson()).toList(),
+      for (final key in _backupFlagDefaults.keys) key: _backupFlag(key),
       'displayMode': displayMode,
       'themeMode': themeMode,
       'language': language,
-      'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
-      'pureBlack': pureBlack,
-      'translateContent': translateContent,
-      'exploreBanner': exploreBanner,
-      'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
-      'blurAllCovers': blurAllCovers,
       'forceLogin': forceLogin,
-      'checkUpdates': checkUpdates,
-      'shareUsage': shareUsage,
-      'exportAfterDownload': autoExport,
-      'deleteAfterAutoExport': deleteAfterAutoExport,
-      'deleteAfterManualExport': deleteAfterManualExport,
-      'televisionKeyboard': televisionKeyboard,
       'sourceSwitches': _map(_settings['sourceSwitches']),
       'sourceOrder': sourceOrder,
       'modules': modules.where(validSourceId).toSet().toList(),
@@ -1522,7 +1511,7 @@ class LocalStore extends ChangeNotifier {
     if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
       throw FormatException(tr('备份登录设置无效'));
     }
-    if (_backupFlags.any(
+    if ({..._backupFlagDefaults.keys, 'blurCoversOnLaunch'}.any(
       (key) => data.containsKey(key) && data[key] is! bool,
     )) {
       throw FormatException(tr('备份设置无效'));
@@ -1611,7 +1600,7 @@ class LocalStore extends ChangeNotifier {
           'followSystemColor': follow,
         if (ThemeColor.byName(data['themeColor']) case final color?)
           'themeColor': color.name,
-        for (final key in _backupFlags)
+        for (final key in _backupFlagDefaults.keys)
           if (data[key] case final bool value) key: value,
         if (data['sourceSwitches'] case final Map switches)
           'sourceSwitches': switches,
