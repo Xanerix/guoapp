@@ -886,9 +886,7 @@ class LocalStore extends ChangeNotifier {
     final followed = <String>{};
     for (final profile in _profiles) {
       if (profile.admin) continue;
-      for (final row in _rows(
-        (await _readFavorites(profile.id)).favorites,
-      )) {
+      for (final row in _rows((await _readFavorites(profile.id)).favorites)) {
         try {
           if (Drama.fromJson(row).id == dramaId) {
             followed.add(profile.id);
@@ -1251,7 +1249,8 @@ class LocalStore extends ChangeNotifier {
       };
       final states = <String, FollowState>{
         for (final drama in snapshot.favorites)
-          drama.id: snapshot.followStates[drama.id] ?? FollowState.initial(drama),
+          drama.id:
+              snapshot.followStates[drama.id] ?? FollowState.initial(drama),
       };
       final history = snapshot.history.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1266,10 +1265,7 @@ class LocalStore extends ChangeNotifier {
         activeFavoriteIds: favorites.keys.toSet(),
         activeSearchKeys: activeSearchKeys,
       );
-      final nextUserSettings = {
-        ..._userSettings,
-        'recentSearches': searches,
-      };
+      final nextUserSettings = {..._userSettings, 'recentSearches': searches};
       await _write(_userFile(_current, 'favorites'), {
         'favorites': [for (final drama in favorites.values) drama.toJson()],
         'followStates': {
@@ -1511,9 +1507,10 @@ class LocalStore extends ChangeNotifier {
     if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
       throw FormatException(tr('备份登录设置无效'));
     }
-    if ({..._backupFlagDefaults.keys, 'blurCoversOnLaunch'}.any(
-      (key) => data.containsKey(key) && data[key] is! bool,
-    )) {
+    if ({
+      ..._backupFlagDefaults.keys,
+      'blurCoversOnLaunch',
+    }.any((key) => data.containsKey(key) && data[key] is! bool)) {
       throw FormatException(tr('备份设置无效'));
     }
     if (data['sourceSwitches'] case final Object switches) {
@@ -1577,7 +1574,8 @@ class LocalStore extends ChangeNotifier {
       final searches = library['recentSearches'] as List? ?? [];
       if (searches.length > webDavMaxRecentSearches ||
           searches.any(
-            (value) => value is! String || value.runes.length > webDavMaxSearchRunes,
+            (value) =>
+                value is! String || value.runes.length > webDavMaxSearchRunes,
           )) {
         throw FormatException(tr('备份搜索记录无效'));
       }

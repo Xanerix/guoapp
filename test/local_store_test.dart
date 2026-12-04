@@ -831,6 +831,20 @@ void main() {
     );
   });
 
+  test('WebDAV snapshot keeps combined favorites after restart', () async {
+    final store = await _open();
+    await store.toggleFavorite(first);
+    final snapshot = await store.exportSyncSnapshot();
+    await store.toggleFavorite(first);
+    expect(store.favorites, isEmpty);
+    expect(await store.applySyncSnapshot(snapshot, epoch: store.profileEpoch), isTrue);
+    final restarted = await restartStore(store);
+    expect(restarted.favorites.single.id, first.id);
+    expect(restarted.following(first.id), isNotNull);
+    final restored = await restarted.exportSyncSnapshot();
+    expect(restored.followStates[first.id]?.toJson(), snapshot.followStates[first.id]?.toJson());
+  });
+
   test('erasing all data clears preferences and blocks later writes', () async {
     final store = await _open({'plugin_secret': 'gone'});
     final leftover = await store.eraseAll(() async {
