@@ -218,6 +218,14 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 	if err == nil && (!info.Mode().IsRegular() || info.Size() <= 0) {
 		err = errors.New("empty conversion")
 	}
+	if err == nil && record.Output == "" {
+		record.Output = output
+		if saveErr := manager.saveLocked(); saveErr != nil {
+			record.Output = ""
+			_ = os.Remove(temporary)
+			return saveErr
+		}
+	}
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(target), 0700)
 	}
@@ -230,7 +238,7 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 		return manager.saveLocked()
 	}
 	previous := *record
-	record.State, record.Error, record.Output = "completed", "", output
+	record.State, record.Error = "completed", ""
 	record.File, record.Key = "", ""
 	record.Bytes, record.Total = info.Size(), info.Size()
 	if durationMS > 0 && durationMS <= DanmakuMaxDurationMS {
