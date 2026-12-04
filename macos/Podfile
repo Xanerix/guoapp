@@ -45,3 +45,8 @@ post_install do |installer|
     end
   end
 end
+
+require_relative '../native/darwin_mpv/install'
+post_integrate do |installer|
+  GuoAppMpv.integrate(installer, 'macos')
+end

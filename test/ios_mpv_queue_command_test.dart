@@ -14,7 +14,12 @@ void main() {
   });
 
   test('mpv 0.38 and newer receive the insertion index before options', () {
-    for (final version in ['mpv 0.38.0', 'mpv 0.41.0-git', 'mpv 1.0.0']) {
+    for (final version in [
+      'mpv 0.38.0',
+      'mpv 0.41.0-git',
+      'mpv v0.42.0',
+      'mpv 1.0.0',
+    ]) {
       expect(IOSMpvQueuePlayer.loadfileCommand('video', 'start=0', version), [
         'loadfile',
         'video',

@@ -169,6 +169,18 @@ void main() {
         await logs.cancel();
         await player.dispose();
       });
+      final version = await player.getProperty('mpv-version');
+      final expectedVersion = Platform.environment['MPV_EXPECTED_VERSION'];
+      if (expectedVersion != null) expect(version, contains(expectedVersion));
+      // The pinned Apple build has no Lua/OSC. media_kit's initialization
+      // attempts to disable OSC anyway; keep this existing startup warning
+      // separate from errors during decryption and the queued transition.
+      expect(
+        errors,
+        everyElement('error: property not found _setProperty(osc, 1)'),
+        reason: 'Unexpected initialization error',
+      );
+      errors.clear();
       await open(player);
       final stops = player.stops;
       final handle = await player.handle;
