@@ -75,27 +75,30 @@ func (manager *nativeDownloads) outputFile(output string) string {
 	return filepath.Join(manager.root, filepath.FromSlash(output))
 }
 
-func (manager *nativeDownloads) outputFolderTakenLocked(drama, folder string) bool {
+func (manager *nativeDownloads) outputFolderTakenLocked(drama, folder string) (bool, error) {
 	if strings.EqualFold(folder, "exports") || strings.EqualFold(folder, "danmaku") {
-		return true
+		return true, nil
 	}
 	for _, other := range manager.jobs {
 		if other.Drama.ID != drama && other.Output != "" && strings.EqualFold(path.Dir(other.Output), folder) {
-			return true
+			return true, nil
 		}
 	}
 	_, err := os.Lstat(manager.outputFile(folder))
-	return !os.IsNotExist(err)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-func (manager *nativeDownloads) outputPathLocked(record nativeDownloadRecord) string {
+func (manager *nativeDownloads) outputPathLocked(record nativeDownloadRecord) (string, error) {
 	file := nativeDownloadEpisodeFile(record.Index)
 	if record.Output != "" {
-		return record.Output
+		return record.Output, nil
 	}
 	for _, other := range manager.jobs {
 		if other.Drama.ID == record.Drama.ID && other.Output != "" {
-			return path.Dir(other.Output) + "/" + file
+			return path.Dir(other.Output) + "/" + file, nil
 		}
 	}
 	prefix := ""
@@ -104,10 +107,16 @@ func (manager *nativeDownloads) outputPathLocked(record nativeDownloadRecord) st
 	}
 	base := nativeDownloadFolderName(record.Drama.Title)
 	folder := base
-	for attempt := 2; manager.outputFolderTakenLocked(record.Drama.ID, prefix+folder); attempt++ {
+	for attempt := 2; ; attempt++ {
+		taken, err := manager.outputFolderTakenLocked(record.Drama.ID, prefix+folder)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return prefix + folder + "/" + file, nil
+		}
 		folder = fmt.Sprintf("%s (%d)", base, attempt)
 	}
-	return prefix + folder + "/" + file
 }
 
 func (manager *nativeDownloads) resumeState(record nativeDownloadRecord) string {
@@ -198,7 +207,12 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 		record.State, record.Error = "failed", "转换失败，点击重试"
 		return manager.saveLocked()
 	}
-	output := manager.outputPathLocked(*record)
+	output, err := manager.outputPathLocked(*record)
+	if err != nil {
+		_ = os.Remove(temporary)
+		record.State, record.Error = "failed", "无法读取视频保存目录："+err.Error()
+		return manager.saveLocked()
+	}
 	target := manager.outputFile(output)
 	info, err := os.Stat(temporary)
 	if err == nil && (!info.Mode().IsRegular() || info.Size() <= 0) {
