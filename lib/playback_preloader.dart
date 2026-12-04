@@ -99,7 +99,11 @@ class PlaybackPreloader extends ChangeNotifier {
       } catch (failure) {
         if (_closed || ticket != _generation) return;
         error = failure.toString();
-        _retryAt = _now().add(const Duration(seconds: 30));
+        final retryAt = failure is AppFailure ? failure.retryAt : null;
+        final now = _now();
+        _retryAt = retryAt != null && retryAt.isAfter(now)
+            ? retryAt
+            : now.add(const Duration(seconds: 30));
       } finally {
         if (!_closed && ticket == _generation) {
           loading = false;
