@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../app_device.dart';
 import '../../app_language.dart';
+import '../../diary_service.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
@@ -57,6 +58,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _padFullscreen.addListener(_padFullscreenChanged);
     _pip.addListener(_pipChanged);
     _pip.onAction = _action;
+    _pip.onDiagnostic = _recordPiPDiagnostic;
     if (Platform.isIOS) _pip.onSeek = _seekInPictureInPicture;
     _bind();
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
@@ -67,6 +69,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _session.removeListener(_changed);
     _pip.removeListener(_pipChanged);
     if (_pip.onAction == _action) _pip.onAction = null;
+    if (_pip.onDiagnostic == _recordPiPDiagnostic) _pip.onDiagnostic = null;
     if (_pip.onSeek == _seekInPictureInPicture) _pip.onSeek = null;
     _pip.clear();
     if (_pip.window) unawaited(_restore());
@@ -158,6 +161,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
                 failed: session.error != null,
                 playing: playing,
                 autoEnter: opened && autoEnter,
+                continues:
+                    !session.sleepAtEpisodeEnd &&
+                    (session.hasNext || session.detail.nextSeason != null),
                 position: opened ? state.position : Duration.zero,
                 duration: opened ? state.duration : Duration.zero,
                 rate:
@@ -181,6 +187,15 @@ class _PlaybackPageState extends State<PlaybackPage> {
       );
     }
     _pip.resize(session.aspectRatio);
+  }
+
+  void _recordPiPDiagnostic(String message) {
+    DiaryService.add('[PiP] $message');
+    unawaited(
+      _session.repository
+          .recordVideoDiagnostic('PiP $message')
+          .catchError((Object _) {}),
+    );
   }
 
   Future<Duration?> _seekInPictureInPicture(

@@ -22,6 +22,7 @@ typedef IOSPictureInPicturePlayback = ({
   bool failed,
   bool playing,
   bool autoEnter,
+  bool continues,
   Duration position,
   Duration duration,
   double rate,
@@ -63,6 +64,7 @@ class PictureInPicture extends ChangeNotifier {
 
   void Function(String action)? onAction;
   Future<Duration?> Function(int generation, Duration offset)? onSeek;
+  void Function(String message)? onDiagnostic;
   bool _supported = false;
   bool _iosPossible = false;
   bool _active = false;
@@ -110,6 +112,8 @@ class PictureInPicture extends ChangeNotifier {
   Future<Object?> _handle(MethodCall call) async {
     final arguments = call.arguments;
     switch (call.method) {
+      case 'pictureInPictureDiagnostic':
+        if (arguments is String) onDiagnostic?.call(arguments);
       case 'pictureInPictureChanged':
         _setActive(arguments is Map && arguments['active'] == true);
       case 'pictureInPicturePending':
@@ -236,6 +240,7 @@ class PictureInPicture extends ChangeNotifier {
         'failed': playback.failed,
         'playing': playback.playing,
         'autoEnter': playback.autoEnter,
+        'continues': playback.continues,
         'position': playback.position.inMicroseconds,
         'duration': playback.duration.inMicroseconds,
         'rate': playback.rate,

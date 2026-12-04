@@ -13,6 +13,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     let failed: Bool
     let playing: Bool
     let autoEnter: Bool
+    let continues: Bool
     let position: CMTime
     let duration: CMTime
     let rate: Double
@@ -28,6 +29,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
       failed = arguments["failed"] as? Bool ?? false
       playing = arguments["playing"] as? Bool ?? false
       autoEnter = arguments["autoEnter"] as? Bool ?? false
+      continues = arguments["continues"] as? Bool ?? false
       position = CMTime(value: arguments["position"] as? Int64 ?? 0, timescale: 1_000_000)
       duration = CMTime(value: arguments["duration"] as? Int64 ?? 0, timescale: 1_000_000)
       let rate = arguments["rate"] as? Double ?? 0
@@ -47,10 +49,15 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   private var dimensions: CGSize = .zero
   private var playback: Playback?
   private var generation: Int64?
-  private var duration = CMTime.invalid
+  private var timeline = PictureInPictureTimeline()
   private var pendingFrame: CVPixelBuffer?
   private var seek: (id: UUID, completion: () -> Void, timeout: DispatchWorkItem)?
   private var playing = false
+  private var reportedPlaying: Bool?
+  private var reportedRange = CMTimeRange.invalid
+  private var clockHandoff: DispatchWorkItem?
+  private var clockHandoffExpired = false
+  private var clockRate: Double = 1
   private var starting = false
   private var possibleObservation: NSKeyValueObservation?
 
@@ -58,7 +65,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   private var presenting: Bool { starting || controller.isPictureInPictureActive }
   private var hasTimeline: Bool {
     guard let playback else { return false }
-    return generation == playback.generation && duration > .zero && !playback.failed
+    return generation == playback.generation && timeline.valid && !playback.failed
   }
   var possible: Bool { hasTimeline && controller.isPictureInPicturePossible }
 
@@ -103,11 +110,17 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     }
     attachLayer()
     if previous?.generation != next.generation || previous?.handle != next.handle {
+      trace("handoff generation=\(next.generation) position=\(next.position.seconds) duration=\(next.duration.seconds) rate=\(next.rate) continues=\(next.continues) active=\(presenting)")
       pendingFrame = nil
       generation = nil
       finishSeek()
-      if presenting, let timebase, duration.isNumeric {
-        anchorClock(at: CMTimebaseGetTime(timebase), rate: 0, duration: duration)
+      if presenting, let timebase, timeline.valid {
+        // Preserve both the displayed image and its timestamp until the first
+        // frame of the new item establishes the episode-to-clock mapping.
+        if !next.playing || !bridgeClockHandoff() {
+          cancelClockHandoff(resetExpired: !next.playing)
+          CMTimebaseSetRate(timebase, rate: 0)
+        }
       } else {
         resetTimeline()
       }
@@ -115,42 +128,55 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     if !presenting { setAutoEnter(next.autoEnter) }
 
     if next.failed {
+      cancelClockHandoff()
       pendingFrame = nil
       finishSeek()
-      if let timebase, duration.isNumeric {
-        anchorClock(at: CMTimebaseGetTime(timebase), rate: 0, duration: duration)
-      }
+      if let timebase { CMTimebaseSetRate(timebase, rate: 0) }
       if playing {
         playing = false
-        controller.invalidatePlaybackState()
+        invalidatePlaybackStateIfNeeded()
       }
     } else if hasTimeline {
-      let updatedDuration = next.duration > .zero ? next.duration : duration
-      let changed = playing != next.playing || duration != updatedDuration
-      duration = updatedDuration
+      if next.opened {
+        if next.duration > .zero { timeline.duration = next.duration }
+        timeline.continues = next.continues
+        if seek == nil {
+          syncClock(to: next.position, rate: next.rate,
+                    bridge: next.playing && next.continues)
+        }
+      } else if let timebase {
+        // Loading updates use zero position/duration. They must not rewind
+        // the last committed timeline before the new playlist identity arrives.
+        if !next.playing || !bridgeClockHandoff() {
+          cancelClockHandoff(resetExpired: !next.playing)
+          CMTimebaseSetRate(timebase, rate: 0)
+        }
+      }
       playing = next.playing
-      if seek == nil { syncClock(to: next.position, rate: next.rate) }
-      if changed { controller.invalidatePlaybackState() }
+      invalidatePlaybackStateIfNeeded()
     } else if let pendingFrame {
       commitTimeline(next, frame: pendingFrame)
     }
     if presenting, !hasTimeline, !next.failed,
        previous?.generation == next.generation, previous?.playing != next.playing {
       playing = next.playing
-      controller.invalidatePlaybackState()
+      invalidatePlaybackStateIfNeeded()
     }
-    let canSeed = previous == nil || (previous?.handle != next.handle && !next.playing)
+    // Standby playback is paused for preloading, but its play intent is true
+    // during autoplay. Reuse its decoded frame without waiting for play().
+    let canSeed = previous == nil || previous?.handle != next.handle
     return canSeed && next.opened && !hasTimeline
   }
 
   private func resetTimeline() {
+    cancelClockHandoff()
     pendingFrame = nil
     generation = nil
-    duration = .invalid
+    timeline = PictureInPictureTimeline()
     playing = false
     if let timebase { CMTimebaseSetRate(timebase, rate: 0) }
     layer.flushAndRemoveImage()
-    controller.invalidatePlaybackState()
+    invalidatePlaybackStateIfNeeded()
     publishAvailability()
   }
 
@@ -160,34 +186,92 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     }
   }
 
-  private func anchorClock(at position: CMTime, rate: Double, duration: CMTime) {
+  private func invalidatePlaybackStateIfNeeded() {
+    let range = timeline.range
+    let sameRange = CMTimeRangeEqual(range, reportedRange)
+      || (!range.isValid && !reportedRange.isValid)
+    guard reportedPlaying != playing || !sameRange else { return }
+    reportedPlaying = playing
+    reportedRange = range
+    trace("state playing=\(playing) range=\(range.start.seconds)...\(range.end.seconds)")
+    controller.invalidatePlaybackState()
+  }
+
+  private func trace(_ message: String) {
+    channel.invokeMethod("pictureInPictureDiagnostic", arguments: message)
+  }
+
+  private func anchorClock(at position: CMTime, rate: Double) {
     guard let timebase else { return }
-    let last = CMTimeSubtract(duration, CMTime(value: 1, timescale: 1_000_000))
-    let clamped = CMTimeMaximum(.zero, CMTimeMinimum(position, last))
-    CMTimebaseSetRateAndAnchorTime(timebase, rate: rate, anchorTime: clamped,
+    if rate > 0 { clockRate = rate }
+    CMTimebaseSetRateAndAnchorTime(timebase, rate: rate, anchorTime: timeline.time(for: position),
                                   immediateSourceTime: CMClockGetTime(clock))
   }
 
-  private func syncClock(to position: CMTime, rate: Double) {
+  private func bridgeClockHandoff() -> Bool {
+    guard presenting, !clockHandoffExpired, let timebase,
+          let wait = timeline.handoffWait(at: CMTimebaseGetTime(timebase), rate: clockRate) else {
+      return false
+    }
+    if clockHandoff == nil {
+      let timeout = DispatchWorkItem { [weak self] in
+        guard let self, let timebase = self.timebase else { return }
+        self.clockHandoff = nil
+        self.clockHandoffExpired = true
+        CMTimebaseSetRate(timebase, rate: 0)
+        self.trace("clock-handoff expired clock=\(CMTimebaseGetTime(timebase).seconds)")
+      }
+      clockHandoff = timeout
+      CMTimebaseSetRate(timebase, rate: clockRate)
+      trace("clock-handoff begin clock=\(CMTimebaseGetTime(timebase).seconds) rate=\(clockRate) wait=\(wait)")
+      DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: timeout)
+    }
+    return true
+  }
+
+  private func cancelClockHandoff(resetExpired: Bool = true) {
+    clockHandoff?.cancel()
+    clockHandoff = nil
+    if resetExpired { clockHandoffExpired = false }
+  }
+
+  private func syncClock(to position: CMTime, rate: Double, bridge: Bool = false) {
     guard let timebase else { return }
-    let drift = abs(CMTimeSubtract(CMTimebaseGetTime(timebase), position).seconds)
+    if rate == 0, bridge, bridgeClockHandoff() { return }
+    if rate > 0, clockHandoff != nil || clockHandoffExpired {
+      // Buffering held the image, not the presentation clock. Move the media
+      // mapping forward instead of rewinding the display layer on resume.
+      timeline.align(position: position, clock: CMTimebaseGetTime(timebase))
+      trace("clock-handoff resume clock=\(CMTimebaseGetTime(timebase).seconds)")
+    }
+    // Do not restart the grace period on every zero-rate buffering update.
+    if rate > 0 || !bridge { cancelClockHandoff() }
+    let drift = abs(CMTimeSubtract(CMTimebaseGetTime(timebase), timeline.time(for: position)).seconds)
     if CMTimebaseGetRate(timebase) != rate || drift > 0.25 {
-      anchorClock(at: position, rate: rate, duration: duration)
+      anchorClock(at: position, rate: rate)
     }
   }
 
   private func commitTimeline(_ next: Playback, frame: CVPixelBuffer) {
-    guard next.opened, next.duration > .zero, timebase != nil,
-          let sample = makeSample(frame, at: next.position) else { return }
-    if duration.isNumeric { layer.flush() }
+    guard next.opened, next.duration > .zero, let timebase else { return }
+    var nextTimeline = timeline
+    let continuous = presenting && timeline.valid
+    nextTimeline.begin(position: next.position, duration: next.duration, continues: next.continues,
+                       continuingAt: continuous ? CMTimebaseGetTime(timebase) : nil)
+    guard let sample = makeSample(frame, at: nextTimeline.time(for: next.position)) else { return }
+    // Continuous PTS lets the next episode join the existing rendering queue.
+    // Flushing here would discard its preroll and expose a new playback start.
     guard layer.isReadyForMoreMediaData else { return }
     pendingFrame = nil
     generation = next.generation
-    duration = next.duration
+    timeline = nextTimeline
     playing = next.playing
-    anchorClock(at: next.position, rate: next.rate, duration: duration)
+    let bridging = clockHandoff != nil && next.playing && next.rate == 0
+    if !bridging { cancelClockHandoff(resetExpired: next.rate > 0 || !next.playing) }
+    anchorClock(at: next.position, rate: bridging ? clockRate : next.rate)
     layer.enqueue(sample)
-    controller.invalidatePlaybackState()
+    trace("first-frame generation=\(next.generation) continuous=\(continuous) position=\(next.position.seconds) pts=\(timeline.time(for: next.position).seconds) rate=\(next.rate) clock_rate=\(CMTimebaseGetRate(timebase))")
+    invalidatePlaybackStateIfNeeded()
     publishAvailability()
   }
 
@@ -317,6 +401,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   }
 
   func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+    trace("started")
     starting = false
     if selectedHandle == nil {
       controller.stopPictureInPicture()
@@ -332,11 +417,13 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   }
 
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+    trace("stopped")
     finish()
   }
 
   private func finish() {
     starting = false
+    cancelClockHandoff()
     finishSeek()
     setAutoEnter(playback?.autoEnter ?? false)
     if selectedHandle == nil { layer.removeFromSuperlayer() }
@@ -352,6 +439,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   }
 
   func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
+    trace("system setPlaying=\(playing)")
     channel.invokeMethod("pictureInPictureAction", arguments: ["action": playing ? "play" : "pause"])
   }
 
@@ -360,7 +448,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   }
 
   func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
-    duration.isNumeric ? CMTimeRange(start: .zero, duration: duration) : .invalid
+    timeline.range
   }
 
   func pictureInPictureController(
@@ -376,6 +464,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
       return
     }
     let id = UUID()
+    cancelClockHandoff()
     let timeout = DispatchWorkItem { [weak self] in self?.finishSeek(id: id) }
     seek = (id, completionHandler, timeout)
     if let timebase { CMTimebaseSetRate(timebase, rate: 0) }
@@ -394,7 +483,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     seek.timeout.cancel()
     if let playback, hasTimeline {
       let time = position.map { CMTime(value: $0, timescale: 1_000_000) } ?? playback.position
-      anchorClock(at: time, rate: playback.rate, duration: duration)
+      anchorClock(at: time, rate: playback.rate)
     }
     seek.completion()
   }

@@ -43,6 +43,7 @@ void main() {
     IOSPictureInPicturePlayback playback(
       int generation, {
       bool opened = true,
+      bool continues = true,
     }) => (
       player: player,
       generation: generation,
@@ -51,6 +52,7 @@ void main() {
       failed: false,
       playing: true,
       autoEnter: opened,
+      continues: continues,
       position: opened ? const Duration(seconds: 12) : Duration.zero,
       duration: opened ? const Duration(seconds: 90) : Duration.zero,
       rate: opened ? 1.5 : 0.0,
@@ -72,6 +74,10 @@ void main() {
     expect(updates.last['position'], 12000000);
     expect(updates.last['duration'], 90000000);
     expect(updates.last['rate'], 1.5);
+    expect(updates.map((update) => update['continues']), everyElement(true));
+    pip.updateIOS(playback(2, continues: false));
+    await pumpEventQueue();
+    expect(updates.last['continues'], isFalse);
 
     pip.onSeek = (generation, offset) async {
       expect(generation, 2);

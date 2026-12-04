@@ -730,6 +730,37 @@ void main() {
   );
 
   test(
+    'failed queue append backs off and a new episode resets the backoff',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform()
+        ..enqueueError = StateError('append failed');
+      final player = FakePlayer()..platform = platform;
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 3),
+        player: player,
+        index: 0,
+      );
+      addTearDown(() {
+        session.dispose();
+      });
+      await pumpEventQueue();
+      await _settle(player);
+      expect(repository.preloaded, hasLength(1));
+      player.progress(_seconds(61), duration: _seconds(100));
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(repository.preloaded, hasLength(1));
+      expect(repository.released, contains('session-2'));
+      await session.play(1);
+      await _settle(player);
+      expect(repository.preloaded, hasLength(2));
+    },
+  );
+
+  test(
     'seamless queue player advances queued next episode on manual next',
     () async {
       final repository = _PlaybackRepository();
