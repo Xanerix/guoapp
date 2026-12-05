@@ -235,10 +235,8 @@ void main() {
       SeriesSeasonEntry(id: s3.id, season: 3, title: s3.title),
     ];
 
-    // follows 顺序为最近追剧在前：先追 s1，再追 other，最后追 s3
     final follows = [s3, other, s1];
     final states = {
-      // 仅 s1 有 seriesCatalog，也能将 s3 合并到同一系列
       s1.id: FollowState(
         knownEpisodes: 62,
         readEpisodes: 60,
@@ -257,7 +255,6 @@ void main() {
         duration: 100,
         updatedAt: DateTime(2026, 11, 1),
       ),
-      // s2 未单独追剧，但最近观看了它
       s2.id: WatchEntry(
         drama: s2,
         episode: 12,
@@ -273,7 +270,6 @@ void main() {
       watchOf: (id) => watches[id],
     );
     expect(grouped.length, 2);
-    // 系列按最近一次追剧(s3)排在第 1 位
     final series = grouped.first;
     expect(series.isSeries, isTrue);
     expect(series.key, 'series:${s1.id}');
@@ -303,7 +299,6 @@ void main() {
       SeriesSeasonEntry(id: s3.id, season: 3, title: s3.title),
     ];
 
-    // 追了第3季和第2季，均未观看 -> 代表季应为季号最小的第2季
     final twoFollowed = groupFollowedDramas(
       [s3, s2],
       stateOf: (id) => id == s3.id
@@ -315,7 +310,6 @@ void main() {
     expect(twoFollowed.single.watchingSeason, isNull);
     expect(twoFollowed.single.seasonCount, 3);
 
-    // 仅追了第1季但系列共有3季 -> 仍是系列卡片
     final oneFollowed = groupFollowedDramas(
       [s1],
       stateOf: (_) => FollowState(seriesCatalog: catalog, seasonsCataloged: true),
@@ -324,6 +318,118 @@ void main() {
     expect(oneFollowed.single.isSeries, isTrue);
     expect(oneFollowed.single.seasonCount, 3);
     expect(oneFollowed.single.watchingSeason, isNull);
+  });
+
+  test('prefers fresher followed metadata when merging watched active season', () {
+    final s1Followed = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '测试系列 第一季',
+      cover: 'https://example.com/fresh.jpg',
+      episodes: 65,
+    );
+    final s1StaleWatch = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '测试系列 第一季',
+      cover: 'https://example.com/old.jpg',
+      episodes: 60,
+      description: '旧简介',
+    );
+    final s2 = drama('s2', title: '测试系列 第二季', episodes: 50);
+    final catalog = [
+      SeriesSeasonEntry(id: s1Followed.id, season: 1, title: s1Followed.title),
+      SeriesSeasonEntry(id: s2.id, season: 2, title: s2.title),
+    ];
+
+    final grouped = groupFollowedDramas(
+      [s1Followed],
+      stateOf: (_) => FollowState(
+        knownEpisodes: 65,
+        readEpisodes: 60,
+        seriesCatalog: catalog,
+        seasonsSeeded: true,
+        seasonsCataloged: true,
+      ),
+      watchOf: (id) => id == s1Followed.id
+          ? WatchEntry(
+              drama: s1StaleWatch,
+              episode: 60,
+              position: 99,
+              duration: 100,
+              updatedAt: DateTime(2026, 11, 1),
+            )
+          : null,
+    );
+    expect(grouped.single.displayDrama.episodes, 65);
+    expect(grouped.single.displayDrama.cover, 'https://example.com/fresh.jpg');
+    expect(grouped.single.displayDrama.description, '旧简介');
+  });
+
+  test('normalizes malformed seriesCatalog entries so JSON round-trip always succeeds', () {
+    final longTitle = '剧' * 350;
+    final seasons = [
+      DramaSeason(number: 1, drama: drama('s1', title: longTitle)),
+      DramaSeason(number: 2, drama: drama('s2', title: '第二季')),
+      DramaSeason(
+        number: 3,
+        drama: const Drama(id: 'invalid-id', source: 'hongguo', title: '非法ID'),
+      ),
+    ];
+    final catalog = catalogFromDramaSeasons(seasons);
+    expect(catalog.length, 2);
+    expect(catalog.first.title.length, 300);
+
+    final overflow = normalizeSeriesCatalog([
+      for (var i = 1; i <= 205; i++)
+        SeriesSeasonEntry(
+          id: 'hongguo:s$i',
+          season: i > 200 ? 200 : i,
+          title: '第$i季',
+        ),
+    ]);
+    expect(overflow.length, 200);
+
+    final state = FollowState(
+      knownEpisodes: 60,
+      readEpisodes: 60,
+      seriesCatalog: overflow,
+      seasonsSeeded: true,
+      seasonsCataloged: true,
+    );
+    final decoded = FollowState.fromJson(state.toJson());
+    expect(decoded.seriesCatalog.length, 200);
+  });
+
+  test('observeFollowSeasons baseline propagates to sibling followed seasons without unread badge', () async {
+    final store = await openStore();
+    final s1 = drama('s1', title: '系列 第一季', episodes: 60);
+    final s2 = drama('s2', title: '系列 第二季', episodes: 50);
+    final s3 = drama('s3', title: '系列 第三季', episodes: 40);
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(s2);
+    await store.observeFollowSeasons(
+      s1.id,
+      [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+      ],
+      baseline: true,
+    );
+
+    await store.observeFollowSeasons(
+      s1.id,
+      [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+        DramaSeason(number: 3, drama: s3),
+      ],
+      baseline: true,
+    );
+
+    expect(store.following(s1.id)?.hasUpdates, isFalse);
+    expect(store.following(s2.id)?.hasUpdates, isFalse);
+    expect(store.following(s2.id)?.seriesCatalog.length, 3);
   });
 
   test('FollowUpdater backfills legacy follows missing seriesCatalog and deduplicates same-series requests', () async {
@@ -355,7 +461,6 @@ void main() {
     await store.toggleFavorite(s2);
     await store.toggleFavorite(single);
 
-    // 模拟老版本：刚在 1 小时前检查过 seasonsCheckedAt，但尚无 seriesCatalog / seasonsCataloged
     await store.saveFollowChecks({
       s1.id: FollowCheck(now, seasonsCheckedAt: now.subtract(const Duration(hours: 1))),
       s2.id: FollowCheck(now, seasonsCheckedAt: now.subtract(const Duration(hours: 1))),
@@ -371,7 +476,6 @@ void main() {
     addTearDown(updater.dispose);
     await updater.run();
 
-    // s1 和 s2 共享一次请求 + single 一次请求 = 2 次（不是 3 次）
     expect(repository.seasonRequests, 2);
     expect(store.following(s1.id)?.seasonsCataloged, isTrue);
     expect(store.following(s1.id)?.seriesCatalog.length, 2);
@@ -380,7 +484,6 @@ void main() {
     expect(store.following(single.id)?.seasonsCataloged, isTrue);
     expect(store.following(single.id)?.seriesCatalog, isEmpty);
 
-    // 1 小时后再运行，所有剧都已完成目录化，不应再发请求
     now = now.add(const Duration(hours: 1));
     await updater.run();
     expect(repository.seasonRequests, 2);

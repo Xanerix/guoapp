@@ -77,4 +77,35 @@ void main() {
     expect(details.allowed, isFalse);
     expect(repository.detailRequests, 0);
   });
+
+  test('loading newly added seasons in details updates catalog without creating unread notices', () async {
+    final s1 = drama('s1', title: '长歌 第一季', episodes: 60);
+    final s2 = drama('s2', title: '长歌 第二季', episodes: 50);
+    final s3 = drama('s3', title: '长歌 第三季', episodes: 40);
+    final store = await openStore();
+    await store.toggleFavorite(s1);
+    await store.observeFollowSeasons(
+      s1.id,
+      [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+      ],
+      baseline: true,
+    );
+
+    final repository = FakeRepository()
+      ..details[s1.id] = dramaDetail(s1, count: 60)
+      ..seasonLists[s1.id] = [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+        DramaSeason(number: 3, drama: s3),
+      ];
+    _open(repository, store, s1);
+    await pumpEventQueue();
+
+    final state = store.following(s1.id)!;
+    expect(state.seriesCatalog.length, 3);
+    expect(state.hasUpdates, isFalse);
+    expect(state.seriesSeasons[s3.id]?.read, isTrue);
+  });
 }

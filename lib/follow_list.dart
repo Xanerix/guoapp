@@ -139,7 +139,7 @@ List<FollowEntry> groupFollowedDramas(
       watchingSeason = latestEntry.season;
       final followed = followedById[latestEntry.id];
       displayDrama = followed != null
-          ? followed.merge(latestWatch.drama)
+          ? latestWatch.drama.merge(followed)
           : latestWatch.drama;
     } else {
       watchingSeason = null;

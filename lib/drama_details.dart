@@ -121,7 +121,9 @@ class DramaDetails extends ChangeNotifier {
     }
     if (targets.isEmpty) return;
     unawaited(
-      store.observeFollowSeasonsBatch(targets).catchError((Object _) {}),
+      store
+          .observeFollowSeasonsBatch(targets, baseline: true)
+          .catchError((Object _) {}),
     );
   }
 

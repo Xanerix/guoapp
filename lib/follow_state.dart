@@ -283,12 +283,8 @@ class SeriesSeasonEntry {
 
   factory SeriesSeasonEntry.fromJson(Map<String, dynamic> json) {
     final id = json['id'], season = json['season'], title = json['title'];
-    final colon = id is String ? id.indexOf(':') : -1;
     if (id is! String ||
-        colon <= 0 ||
-        colon == id.length - 1 ||
-        !validSourceId(id.substring(0, colon)) ||
-        id.length > 512 ||
+        !_validSeasonEntryId(id) ||
         season is! int ||
         season < 1 ||
         season > 200 ||
@@ -313,13 +309,34 @@ class SeriesSeasonEntry {
   int get hashCode => Object.hash(id, season, title);
 }
 
+bool _validSeasonEntryId(String id) {
+  final colon = id.indexOf(':');
+  return colon > 0 &&
+      colon < id.length - 1 &&
+      id.length <= 512 &&
+      validSourceId(id.substring(0, colon));
+}
+
+String _truncateCatalogTitle(String title) {
+  final trimmed = title.trim();
+  if (trimmed.length <= 300) return trimmed;
+  var end = 300;
+  final last = trimmed.codeUnitAt(end - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) end -= 1;
+  return trimmed.substring(0, end).trimRight();
+}
+
 List<SeriesSeasonEntry> normalizeSeriesCatalog(
   Iterable<SeriesSeasonEntry> entries,
 ) {
   final byId = <String, SeriesSeasonEntry>{};
   for (final entry in entries) {
-    if (entry.id.isEmpty || entry.season < 1 || entry.season > 200) continue;
-    final trimmed = entry.title.trim();
+    if (!_validSeasonEntryId(entry.id) ||
+        entry.season < 1 ||
+        entry.season > 200) {
+      continue;
+    }
+    final trimmed = _truncateCatalogTitle(entry.title);
     final previous = byId[entry.id];
     if (previous == null) {
       byId[entry.id] = SeriesSeasonEntry(
@@ -340,7 +357,7 @@ List<SeriesSeasonEntry> normalizeSeriesCatalog(
       final bySeason = a.season.compareTo(b.season);
       return bySeason != 0 ? bySeason : a.id.compareTo(b.id);
     });
-  return List.unmodifiable(list);
+  return List.unmodifiable(list.length > 200 ? list.sublist(0, 200) : list);
 }
 
 List<SeriesSeasonEntry> catalogFromDramaSeasons(List<DramaSeason> seasons) {

@@ -1071,7 +1071,7 @@ class LocalStore extends ChangeNotifier {
           seasons: entry.value,
           favoriteIds: favoriteIds,
           watchedIds: watchedIds,
-          baseline: copied.containsKey(entry.key) ? baseline : null,
+          baseline: baseline,
         );
         if (!identical(updated, current)) {
           states[entry.key] = updated;
