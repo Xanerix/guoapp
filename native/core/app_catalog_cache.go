@@ -81,8 +81,14 @@ func (engine *nativeEngine) restoreProviderStates(disk nativeCatalogDisk) {
 }
 
 func (engine *nativeEngine) writeProviderStatesLocked() error {
-	body, err := json.Marshal(engine.providerStates)
-	if err != nil || len(engine.providerStates) == 0 || bytes.Equal(body, engine.providerStatesSaved) {
+	filtered := make(map[string]json.RawMessage, len(engine.providerStates))
+	for source, raw := range engine.providerStates {
+		if !engine.skipDiskSourceLocked(source) {
+			filtered[source] = raw
+		}
+	}
+	body, err := json.Marshal(filtered)
+	if err != nil || len(filtered) == 0 || bytes.Equal(body, engine.providerStatesSaved) {
 		return err
 	}
 	if err = nativeDownloadWrite(filepath.Join(engine.directory, nativeProviderStatesFile), body); err == nil {
@@ -315,6 +321,10 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 	if base, _, categorized := strings.Cut(source, "|"); categorized {
 		engine.catalogs[base] = mergeNativeCatalog(engine.catalogs[base], items)
 	}
+	if engine.downloader.isIncognito(source) {
+		engine.markIncognitoSourceLocked(source)
+		return nil
+	}
 	err := engine.writeCatalogDiskLocked()
 	result.saveError = err
 	if err != nil {
@@ -326,7 +336,37 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 
 func (engine *nativeEngine) writeCatalogDiskLocked() error {
 	trimNativeCatalogs(engine.catalogs)
-	body, err := json.Marshal(nativeCatalogDisk{Version: 3, Catalogs: engine.catalogs, States: engine.catalogStates, Categories: engine.categoryOptions, CategoryVersions: engine.categoryVersions, Recommendations: engine.recommendations})
+	catalogs := make(map[string][]LibraryDrama, len(engine.catalogs))
+	for key, items := range engine.catalogs {
+		if !engine.skipDiskSourceLocked(key) {
+			catalogs[key] = items
+		}
+	}
+	states := make(map[string]nativeCatalogState, len(engine.catalogStates))
+	for key, state := range engine.catalogStates {
+		if !engine.skipDiskSourceLocked(key) {
+			states[key] = state
+		}
+	}
+	categories := make(map[string][]Category, len(engine.categoryOptions))
+	for key, items := range engine.categoryOptions {
+		if !engine.skipDiskSourceLocked(key) {
+			categories[key] = items
+		}
+	}
+	categoryVersions := make(map[string]string, len(engine.categoryVersions))
+	for key, version := range engine.categoryVersions {
+		if !engine.skipDiskSourceLocked(key) {
+			categoryVersions[key] = version
+		}
+	}
+	recommendations := make(map[string]nativeRecommendationState, len(engine.recommendations))
+	for key, state := range engine.recommendations {
+		if !engine.skipDiskSourceLocked(key) {
+			recommendations[key] = state
+		}
+	}
+	body, err := json.Marshal(nativeCatalogDisk{Version: 3, Catalogs: catalogs, States: states, Categories: categories, CategoryVersions: categoryVersions, Recommendations: recommendations})
 	if err == nil && len(body) > nativeCatalogMaxBytes {
 		err = errNativeCatalogLimit
 	}
@@ -389,6 +429,10 @@ func (engine *nativeEngine) saveDetailMetadata(drama LibraryDrama) error {
 		}
 	}
 	if changed {
+		if engine.downloader.isIncognito(drama.Source) {
+			engine.markIncognitoSourceLocked(drama.Source)
+			return nil
+		}
 		return engine.writeCatalogDiskLocked()
 	}
 	return nil

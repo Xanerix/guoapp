@@ -202,13 +202,13 @@ class CoverImage extends StatefulWidget {
 class _CoverImageState extends State<CoverImage> {
   static const _decodeWidth = 440;
   CoverRequest? _request;
-  Future<String>? _file;
-  String? _known;
+  Future<CoverAsset>? _asset;
+  CoverAsset? _known;
   int _revision = 0;
   bool _failed = false;
   bool _retryOnFailure = false;
   bool _retryQueued = false;
-  String? _failedPath;
+  CoverAsset? _failedAsset;
 
   @override
   void initState() {
@@ -228,7 +228,7 @@ class _CoverImageState extends State<CoverImage> {
     if (oldWidget.repository != widget.repository ||
         oldWidget.drama.source != widget.drama.source) {
       _failed = _retryOnFailure = false;
-      _failedPath = null;
+      _failedAsset = null;
       _revision = widget.repository.catalogUpdates.coverRevision(
         widget.drama.id,
       );
@@ -246,14 +246,14 @@ class _CoverImageState extends State<CoverImage> {
   void _load() {
     _request?.cancel();
     _request = null;
-    _known = widget.repository.knownCover(widget.drama);
-    _file = CoverLoader.cached(widget.repository, widget.drama);
-    if (_file != null) return;
+    _known = widget.repository.cachedCover(widget.drama);
+    _asset = CoverLoader.cached(widget.repository, widget.drama);
+    if (_asset != null) return;
     final request = _request = CoverLoader.request(
       widget.repository,
       widget.drama,
     );
-    _file = request.file;
+    _asset = request.asset;
   }
 
   void _metadataChanged() {
@@ -273,17 +273,23 @@ class _CoverImageState extends State<CoverImage> {
       _retryQueued = false;
       if (!mounted || !_retryOnFailure) return;
       _retryOnFailure = false;
-      _retry(_failedPath);
+      _retry(_failedAsset);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Future<void> _retry(String? path) async {
-    if (path != null) {
+  Future<void> _retry(CoverAsset? asset) async {
+    if (asset?.path case final filePath?) {
       await ResizeImage.resizeIfNeeded(
         _decodeWidth,
         null,
-        FileImage(File(path)),
+        FileImage(File(filePath)),
+      ).evict();
+    } else if (asset?.bytes case final bytes?) {
+      await ResizeImage.resizeIfNeeded(
+        _decodeWidth,
+        null,
+        MemoryImage(bytes),
       ).evict();
     }
     if (!mounted) return;
@@ -292,23 +298,23 @@ class _CoverImageState extends State<CoverImage> {
       _request = null;
       _known = null;
       _failed = _retryOnFailure = false;
-      _failedPath = null;
-      _file = widget.repository.cover(
+      _failedAsset = null;
+      _asset = widget.repository.cover(
         widget.repository.catalogUpdates.current(widget.drama),
         force: true,
       );
     });
   }
 
-  Widget _failure(String? path) {
+  Widget _failure(CoverAsset? asset) {
     _failed = true;
-    _failedPath = path;
+    _failedAsset = asset;
     if (_retryOnFailure) _queueRetry();
     if (!widget.retryable) return widget.placeholder;
     return Center(
       child: IconButton(
         tooltip: tr('重试海报'),
-        onPressed: () => _retry(path),
+        onPressed: () => _retry(asset),
         icon: Icon(
           Icons.refresh_rounded,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -318,8 +324,8 @@ class _CoverImageState extends State<CoverImage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<String>(
-    future: _file,
+  Widget build(BuildContext context) => FutureBuilder<CoverAsset>(
+    future: _asset,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
         final known = _known;
@@ -330,12 +336,24 @@ class _CoverImageState extends State<CoverImage> {
     },
   );
 
-  Widget _image(String path) => Image.file(
-    File(path),
-    fit: BoxFit.cover,
-    cacheWidth: _decodeWidth,
-    excludeFromSemantics: true,
-    frameBuilder: fadeInFrameBuilder,
-    errorBuilder: (_, _, _) => _failure(path),
-  );
+  Widget _image(CoverAsset asset) {
+    if (asset.bytes case final bytes?) {
+      return Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        cacheWidth: _decodeWidth,
+        excludeFromSemantics: true,
+        frameBuilder: fadeInFrameBuilder,
+        errorBuilder: (_, _, _) => _failure(asset),
+      );
+    }
+    return Image.file(
+      File(asset.path!),
+      fit: BoxFit.cover,
+      cacheWidth: _decodeWidth,
+      excludeFromSemantics: true,
+      frameBuilder: fadeInFrameBuilder,
+      errorBuilder: (_, _, _) => _failure(asset),
+    );
+  }
 }

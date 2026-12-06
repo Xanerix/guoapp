@@ -7,11 +7,15 @@ import 'core_bridge.dart';
 import 'models.dart';
 
 class PlaybackPreloader extends ChangeNotifier {
-  PlaybackPreloader(this.repository, {DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  PlaybackPreloader(
+    this.repository, {
+    DateTime Function()? now,
+    this.isIncognito,
+  }) : _now = now ?? DateTime.now;
 
   final AppRepository repository;
   final DateTime Function() _now;
+  final bool Function(String source)? isIncognito;
   PlaybackPlan? _ready;
   String? _identity;
   Timer? _delay;
@@ -19,9 +23,15 @@ class PlaybackPreloader extends ChangeNotifier {
   int _generation = 0;
   bool _closed = false, loading = false;
   String error = '';
-  void _record(String message) => unawaited(
-    repository.recordVideoDiagnostic(message).catchError((Object _) {}),
-  );
+  void _record(String source, String message) {
+    if (isIncognito?.call(source) == true) return;
+    unawaited(
+      repository
+          .recordVideoDiagnostic(message, source: source)
+          .catchError((Object _) {}),
+    );
+  }
+
   void _release(PlaybackPlan plan) =>
       unawaited(repository.release(plan.session).catchError((Object _) {}));
 
@@ -70,7 +80,7 @@ class PlaybackPreloader extends ChangeNotifier {
     _delay = Timer(const Duration(milliseconds: 600), () async {
       _delay = null;
       loading = true;
-      _record('preload start episode=${episode.number}');
+      _record(drama.source, 'preload start episode=${episode.number}');
       notifyListeners();
       try {
         final plan = await repository.preload(
@@ -101,12 +111,16 @@ class PlaybackPreloader extends ChangeNotifier {
         _expires = expires;
         error = '';
         _record(
+          drama.source,
           'preload ready episode=${episode.number} prefetched_bytes=${plan.prefetchedBytes} local=${plan.local}',
         );
       } catch (failure) {
         if (_closed || ticket != _generation) return;
         error = failure.toString();
-        _record('preload failed episode=${episode.number} error=$error');
+        _record(
+          drama.source,
+          'preload failed episode=${episode.number} error=$error',
+        );
         final retryAt = failure is AppFailure ? failure.retryAt : null;
         final now = _now();
         _retryAt = retryAt != null && retryAt.isAfter(now)

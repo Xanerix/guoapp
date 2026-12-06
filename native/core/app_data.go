@@ -45,6 +45,8 @@ func (cache *nativeCoverCache) clear() {
 	_ = os.RemoveAll(cache.directory)
 	cache.entries = map[string]nativeCoverEntry{}
 	cache.size = 0
+	cache.memory = map[string]nativeMemoryCover{}
+	cache.memorySize = 0
 }
 
 func (engine *nativeEngine) cacheBytes() int64 {

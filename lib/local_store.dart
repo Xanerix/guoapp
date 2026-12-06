@@ -26,6 +26,11 @@ Map<String, String> get coverBlurLaunchModes => {
   'adult': tr('仅限制级'),
   'all': tr('全部'),
 };
+Map<String, String> get incognitoBrowseModes => {
+  'off': tr('关闭'),
+  'adult': tr('仅限制级'),
+  'all': tr('全部'),
+};
 const _movedFlags = {
   'followSystemColor': 'followSystemColor',
   'checkUpdates': 'checkUpdates',
@@ -95,6 +100,8 @@ class LocalStore extends ChangeNotifier {
   bool _disposed = false;
   bool _erased = false;
   String? _configurationError;
+  String? _incognitoSource;
+  String? _lastNonAdultSource;
   int _epoch = 0;
   int _failures = 0;
   DateTime _retryAfter = DateTime(2000);
@@ -257,9 +264,17 @@ class LocalStore extends ChangeNotifier {
     _followChecks = {};
     _syncMeta = const SyncMeta();
     _userSettings = {};
+    _incognitoSource = null;
+    _lastNonAdultSource = null;
     if (_configurationError != null) return;
     final id = _current;
     _userSettings = await _readMap(_userFile(id, 'settings'));
+    final savedSource = _userSettings['source'];
+    if (savedSource is String &&
+        allowsSource(savedSource) &&
+        !SourceSite.isAdult(savedSource)) {
+      _lastNonAdultSource = savedSource;
+    }
     for (final row in _rows(await _readFile(_userFile(id, 'history')))) {
       try {
         final entry = WatchEntry.fromJson(row);
@@ -327,6 +342,8 @@ class LocalStore extends ChangeNotifier {
     _followChecks = {};
     _syncMeta = const SyncMeta();
     _userSettings = {};
+    _incognitoSource = null;
+    _lastNonAdultSource = null;
     _epoch++;
   }
 
@@ -475,8 +492,14 @@ class LocalStore extends ChangeNotifier {
   }) => _queue(() async {
     if (locked || epoch != _epoch) return;
     final kept = {
+      for (final entry in _followChecks.entries)
+        if (_favorites[entry.key] case final drama?
+            when isIncognito(drama.source))
+          entry.key: entry.value,
       for (final entry in checks.entries)
-        if (_favorites.containsKey(entry.key)) entry.key: entry.value,
+        if (_favorites[entry.key] case final drama?
+            when !isIncognito(drama.source))
+          entry.key: entry.value,
     };
     await _write(_userFile(_current, 'followChecks'), {
       for (final entry in kept.entries) entry.key: entry.value.toJson(),
@@ -571,12 +594,35 @@ class LocalStore extends ChangeNotifier {
     _ => '',
   };
 
+  String get incognitoBrowse {
+    if (locked) return 'off';
+    final value = _userSettings['incognitoBrowse'];
+    return value is String && incognitoBrowseModes.containsKey(value)
+        ? value
+        : 'off';
+  }
+
+  bool isIncognito(String source) => switch (incognitoBrowse) {
+    'all' => true,
+    'adult' => SourceSite.isAdult(source),
+    _ => false,
+  };
+
   String get source {
     if (locked) return '';
+    final transient = _incognitoSource;
+    if (transient != null && allowsSource(transient)) return transient;
     final value = _userSettings['source'];
-    return sources.any((site) => site.id == value)
-        ? value as String
-        : sources.firstOrNull?.id ?? '';
+    final saved = value is String && allowsSource(value) ? value : null;
+    if (saved != null &&
+        !(incognitoBrowse == 'adult' && SourceSite.isAdult(saved))) {
+      return saved;
+    }
+    if (incognitoBrowse == 'adult') {
+      final safe = sources.where((site) => !site.adult).firstOrNull?.id;
+      if (safe != null) return safe;
+    }
+    return sources.firstOrNull?.id ?? '';
   }
 
   DownloadPreferences get downloadPreferences {
@@ -629,14 +675,17 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
-  Future<void> rememberSearch(String text) {
+  Future<void> rememberSearch(String text, {String source = ''}) {
     final query = text.trim();
     if (query.isEmpty || query.runes.length > webDavMaxSearchRunes) {
       return Future.value();
     }
     final epoch = _epoch;
     return _queue(() async {
-      if (locked || epoch != _epoch) return;
+      final incognito = source.isNotEmpty
+          ? isIncognito(source)
+          : incognitoBrowse == 'all';
+      if (locked || incognito || epoch != _epoch) return;
       final key = recentSearchKey(query);
       final entries = [
         query,
@@ -735,7 +784,58 @@ class LocalStore extends ChangeNotifier {
     if (!allowsSource(value)) {
       return Future.error(StateError(tr('当前用户没有此站源权限')));
     }
-    return _userSetting('source', value);
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      if (!allowsSource(value)) throw StateError(tr('当前用户没有此站源权限'));
+      if (isIncognito(value)) {
+        _incognitoSource = value;
+        _notify();
+        return;
+      }
+      final settings = {..._userSettings, 'source': value};
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      _incognitoSource = null;
+      if (!SourceSite.isAdult(value)) _lastNonAdultSource = value;
+      _notify();
+    });
+  }
+
+  Future<void> setIncognitoBrowse(String value) {
+    if (!incognitoBrowseModes.containsKey(value)) return Future.value();
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      final settings = {..._userSettings, 'incognitoBrowse': value};
+      var nextTransient = _incognitoSource;
+      if (value == 'adult') {
+        final saved = _userSettings['source'];
+        if (saved is String && SourceSite.isAdult(saved)) {
+          final fallback =
+              _lastNonAdultSource != null &&
+                  allowsSource(_lastNonAdultSource!) &&
+                  !SourceSite.isAdult(_lastNonAdultSource!)
+              ? _lastNonAdultSource
+              : sources.where((site) => !site.adult).firstOrNull?.id;
+          if (fallback != null) {
+            settings['source'] = fallback;
+            if (nextTransient == null && allowsSource(saved)) {
+              nextTransient = saved;
+            }
+          }
+        }
+      }
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      _incognitoSource =
+          nextTransient != null &&
+              allowsSource(nextTransient) &&
+              isIncognito(nextTransient)
+          ? nextTransient
+          : null;
+      _notify();
+    });
   }
 
   Future<void> setDisplayMode(String value) => _displayModes.contains(value)
@@ -1018,8 +1118,13 @@ class LocalStore extends ChangeNotifier {
       var changed = false;
       for (final id in targets) {
         if (!isFavorite(id)) continue;
+        final favorite = _favorites[id];
         final current = states[id];
-        if (current == null) continue;
+        if (favorite == null ||
+            current == null ||
+            isIncognito(favorite.source)) {
+          continue;
+        }
         final marked = current.markRead();
         if (jsonEncode(marked) != jsonEncode(current)) {
           states[id] = marked;
@@ -1066,7 +1171,8 @@ class LocalStore extends ChangeNotifier {
         final current = states[entry.key];
         if (favorite == null ||
             current == null ||
-            !allowsSource(favorite.source)) {
+            !allowsSource(favorite.source) ||
+            isIncognito(favorite.source)) {
           continue;
         }
         final updated = current.observeSeasons(
@@ -1091,7 +1197,11 @@ class LocalStore extends ChangeNotifier {
   Future<void> saveWatch(WatchEntry entry, {bool quiet = false}) {
     final epoch = _epoch;
     return _queue(() async {
-      if (!allowsSource(entry.drama.source) || epoch != _epoch) return;
+      if (!allowsSource(entry.drama.source) ||
+          isIncognito(entry.drama.source) ||
+          epoch != _epoch) {
+        return;
+      }
       final id = entry.drama.id;
       final latest = _history.values.firstOrNull;
       final previous = _history[id]?.drama;
@@ -1211,7 +1321,7 @@ class LocalStore extends ChangeNotifier {
       final states = Map.of(_followStates);
       var favoritesChanged = false, historyChanged = false;
       for (final drama in updates) {
-        if (!allowsSource(drama.source)) continue;
+        if (!allowsSource(drama.source) || isIncognito(drama.source)) continue;
         if (favorites[drama.id] case final favorite?) {
           final merged = favorite.merge(drama);
           if (jsonEncode(merged) != jsonEncode(favorite)) {
@@ -1370,6 +1480,8 @@ class LocalStore extends ChangeNotifier {
   void lock() {
     if (!profile.protected) return;
     _locked = true;
+    _incognitoSource = null;
+    _lastNonAdultSource = null;
     _epoch++;
     _notify();
   }
@@ -1472,6 +1584,9 @@ class LocalStore extends ChangeNotifier {
         'followStates': collection.states
           ..removeWhere((id, _) => !ids.contains(id)),
         'source': settings['source'] is String ? settings['source'] : '',
+        if (settings['incognitoBrowse'] case final String mode
+            when incognitoBrowseModes.containsKey(mode))
+          'incognitoBrowse': mode,
         'playback': _map(settings['playback']),
         'downloadPreferences': _map(settings['downloadPreferences']),
         'recentSearches': _list(settings['recentSearches']),
@@ -1588,6 +1703,10 @@ class LocalStore extends ChangeNotifier {
       if (library['source'] is! String) {
         throw FormatException(tr('备份设置无效'));
       }
+      if (library.containsKey('incognitoBrowse') &&
+          !incognitoBrowseModes.containsKey(library['incognitoBrowse'])) {
+        throw FormatException(tr('备份无痕浏览设置无效'));
+      }
       PlaybackPreferences.fromJson(
         Map<String, dynamic>.from(library['playback'] as Map? ?? {}),
       );
@@ -1646,6 +1765,9 @@ class LocalStore extends ChangeNotifier {
         _userFile(profile.id, 'followChecks'): const {},
         _userFile(profile.id, 'settings'): {
           'source': library['source'],
+          if (library['incognitoBrowse'] case final String mode
+              when incognitoBrowseModes.containsKey(mode))
+            'incognitoBrowse': mode,
           'playback': library['playback'] ?? {},
           'downloadPreferences': library['downloadPreferences'] ?? {},
           'recentSearches': library['recentSearches'] ?? [],

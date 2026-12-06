@@ -86,6 +86,11 @@ func (downloader *Downloader) recordDiagnostic(event diagnosticEvent) {
 	if downloader == nil || downloader.diagnostics == nil {
 		return
 	}
+	if downloader.incognitoMode() == "all" ||
+		(event.Source != "" && downloader.isIncognito(event.Source)) ||
+		(event.DramaID != "" && downloader.isIncognito(nativeDramaSource(event.DramaID))) {
+		return
+	}
 	event.Message = Truncate(redactErrorString(event.Message), 4096)
 	if err := downloader.diagnostics.write(event); err != nil {
 		downloader.diagnostics.warningOnce.Do(func() {

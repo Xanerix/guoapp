@@ -61,7 +61,8 @@ class _PosterGlowState extends State<PosterGlow> {
     final repository = AppScope.of(context).repository;
     final background = widget.background.toARGB32();
     try {
-      final bytes = await File(await repository.cover(drama)).readAsBytes();
+      final asset = await repository.cover(drama);
+      final bytes = asset.bytes ?? await File(asset.path!).readAsBytes();
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: _sampleWidth,

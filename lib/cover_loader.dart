@@ -5,12 +5,12 @@ import 'models.dart';
 
 class CoverRequest {
   CoverRequest._(this._start);
-  final Future<String> Function() _start;
-  final _result = Completer<String>();
+  final Future<CoverAsset> Function() _start;
+  final _result = Completer<CoverAsset>();
   Timer? _delay;
   bool _cancelled = false;
 
-  Future<String> get file => _result.future;
+  Future<CoverAsset> get asset => _result.future;
 
   void cancel() {
     if (_cancelled || _result.isCompleted) return;
@@ -36,7 +36,7 @@ abstract final class CoverLoader {
   static final _waiting = <CoverRequest>[];
   static var _running = 0;
 
-  static Future<String>? cached(AppRepository repository, Drama drama) =>
+  static Future<CoverAsset>? cached(AppRepository repository, Drama drama) =>
       repository.coverCached(drama) ? repository.cover(drama) : null;
 
   static CoverRequest request(AppRepository repository, Drama drama) {

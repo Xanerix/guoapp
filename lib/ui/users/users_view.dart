@@ -108,6 +108,14 @@ class UsersView extends StatelessWidget {
           ),
           SettingsCard(
             children: [
+              ValueTile<String>(
+                title: tr('无痕浏览'),
+                subtitle: tr('不保存观看记录、搜索记录与本地缓存，退出或关闭后回到原站源'),
+                options: incognitoBrowseModes,
+                value: store.incognitoBrowse,
+                onChanged: (value) =>
+                    saveSetting(context, () => store.setIncognitoBrowse(value)),
+              ),
               SwitchTile(
                 title: tr('启动时需要登录'),
                 subtitle: admin ? tr('每次打开应用先选择用户并输入密码') : adminOnly,

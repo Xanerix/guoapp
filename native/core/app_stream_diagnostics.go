@@ -19,6 +19,7 @@ type nativeStreamDiagnosticKey struct{}
 type nativeStreamDiagnostic struct {
 	session string
 	asset   string
+	source  string
 }
 
 func nativeStreamID(value string) string {
@@ -76,7 +77,7 @@ func (stream *nativeStreamServer) nativeLog(info nativeStreamDiagnostic, event, 
 	host, target := nativeStreamTarget(address)
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	stream.downloader.recordDiagnostic(diagnosticEvent{
-		Event: "stream." + event, Level: "warning", Host: host, HTTPStatus: status, ResponseType: mediaType,
+		Event: "stream." + event, Level: "warning", Source: info.source, Host: host, HTTPStatus: status, ResponseType: mediaType,
 		Message: strings.TrimSpace(fmt.Sprintf("session=%s asset=%s path=%s %s", info.session, info.asset, target, detail)),
 	})
 }

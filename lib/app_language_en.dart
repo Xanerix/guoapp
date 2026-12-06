@@ -1193,6 +1193,10 @@ const englishTexts = <String, String>{
   '需要先为管理员设置密码': 'Set an admin password first',
   '最多 {0} 个用户': 'Up to {0} users',
   '启动时需要登录': 'Require sign-in on launch',
+  '无痕浏览': 'Incognito browsing',
+  '不保存观看记录、搜索记录与本地缓存，退出或关闭后回到原站源':
+      'Does not save watch history, search history, or local cache; returns to the previous source when closed or restarted',
+  '备份无痕浏览设置无效': 'Invalid incognito browsing setting in backup',
   '每次打开应用先选择用户并输入密码':
       'Choose a user and enter a password every time the app opens',
   '锁定当前用户': 'Lock current user',

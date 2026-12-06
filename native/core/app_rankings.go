@@ -51,7 +51,17 @@ func (d *Downloader) writeRankingCacheLocked() {
 	if d.cfg.cacheDir == "" {
 		return
 	}
-	body, err := json.Marshal(d.rankings.pages)
+	filtered := make(map[string]RankingPage, len(d.rankings.pages))
+	for key, page := range d.rankings.pages {
+		if d.rankings.incognito[key] {
+			continue
+		}
+		if board, found := findRankingBoard(page.BoardID); found && d.isIncognito(board.Source) {
+			continue
+		}
+		filtered[key] = page
+	}
+	body, err := json.Marshal(filtered)
 	if err == nil && len(body) <= 8<<20 {
 		_ = writeNativeCacheFile(filepath.Join(d.cfg.cacheDir, "rankings.json"), body)
 	}

@@ -243,7 +243,7 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 
 func (stream *nativeStreamServer) nativeCancel(session *nativeStreamSession, reason string) {
 	if reason != "release" {
-		stream.nativeLog(nativeStreamDiagnostic{session: session.diagnosticID}, "session_cancel", "", "reason="+reason, 0, "")
+		stream.nativeLog(nativeStreamDiagnostic{session: session.diagnosticID, source: session.source}, "session_cancel", "", "reason="+reason, 0, "")
 	}
 	session.cancel()
 }
@@ -388,7 +388,7 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 	session.mu.Lock()
 	asset, found := session.assets[parts[1]]
 	session.mu.Unlock()
-	info := nativeStreamDiagnostic{session: session.diagnosticID, asset: asset.kind}
+	info := nativeStreamDiagnostic{session: session.diagnosticID, asset: asset.kind, source: session.source}
 	if !found {
 		stream.nativeLog(info, "asset_missing", "", "", 0, "")
 		http.NotFound(writer, request)

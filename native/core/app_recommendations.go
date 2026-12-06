@@ -140,6 +140,10 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	engine.commitProviderStateLocked(source)
 	engine.catalogStates[key] = nativeCatalogState{UpdatedAt: time.Now(), Page: state.Page, HasMore: state.HasMore}
 	result := nativeCatalogResult{Items: append([]LibraryDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
+	if engine.downloader.isIncognito(source) {
+		engine.markIncognitoSourceLocked(source)
+		return result, nil
+	}
 	if err := engine.writeCatalogDiskLocked(); err != nil {
 		result.Fresh, result.Warning, result.saveError = false, err.Error(), err
 	}

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as path;
 
@@ -49,8 +51,8 @@ class CoverDecoder {
     }
   }
 
-  Future<String> _schedule(Future<String> Function() job) {
-    final completer = Completer<String>();
+  Future<T> _schedule<T>(Future<T> Function() job) {
+    final completer = Completer<T>();
     _queue.add(
       () => job()
           .then(completer.complete, onError: completer.completeError)
@@ -61,6 +63,83 @@ class CoverDecoder {
     );
     _drain();
     return completer.future;
+  }
+
+  Future<Uint8List> convertToBytes(
+    Future<Map<String, dynamic>> Function() prepare,
+  ) => _schedule(() => _convertToBytes(prepare));
+
+  Future<Uint8List> _convertToBytes(
+    Future<Map<String, dynamic>> Function() prepare,
+  ) async {
+    final prepared = await prepare();
+    if (prepared['heic'] != true) {
+      if (prepared['bytes'] case final String encoded when encoded.isNotEmpty) {
+        return base64Decode(encoded);
+      }
+      final filePath = prepared['path'] as String? ?? '';
+      if (filePath.isNotEmpty) return File(filePath).readAsBytes();
+      throw AppFailure(tr('海报暂不可用'));
+    }
+    final input = prepared['input'] as String? ?? '';
+    if (input.isEmpty) throw AppFailure(tr('海报格式转换失败，请重试'));
+    final tempDir = await Directory.systemTemp.createTemp('cover-incognito-');
+    final output = File(path.join(tempDir.path, 'cover.jpg'));
+    final executor = _createExecutor();
+    Future<void>? work;
+    try {
+      final orientation = prepared['filters'] as String? ?? '';
+      final filters = [
+        if (orientation.isNotEmpty) orientation,
+        "scale=w='min(800,iw)':h='min(800,ih)':force_original_aspect_ratio=decrease",
+      ].join(',');
+      work = executor.run([
+        '-max_alloc',
+        '67108864',
+        '-threads',
+        '1',
+        '-f',
+        'hevc',
+        '-i',
+        input,
+        '-frames:v',
+        '1',
+        '-an',
+        '-sn',
+        '-vf',
+        filters,
+        '-filter_threads',
+        '1',
+        '-threads',
+        '1',
+        '-c:v',
+        'mjpeg',
+        '-pix_fmt',
+        'yuvj420p',
+        '-q:v',
+        '3',
+        '-f',
+        'image2',
+        output.path,
+      ]);
+      await work.timeout(const Duration(seconds: 12));
+      if (!await _isJPEG(output)) throw AppFailure(tr('海报转换未生成有效图片'));
+      return await output.readAsBytes();
+    } on TimeoutException {
+      await executor.cancel();
+      try {
+        await work?.timeout(const Duration(seconds: 5));
+      } catch (_) {}
+      throw AppFailure(tr('海报转换超时，请重试'));
+    } finally {
+      for (final entity in <FileSystemEntity>[File(input), tempDir]) {
+        try {
+          if (await entity.exists()) await entity.delete(recursive: true);
+        } on FileSystemException {
+          continue;
+        }
+      }
+    }
   }
 
   void _drain() {

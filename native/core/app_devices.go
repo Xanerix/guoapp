@@ -21,7 +21,12 @@ func (engine *nativeEngine) sourceDevices(ctx context.Context, source string, re
 	if register {
 		engine.mu.Lock()
 		engine.commitProviderStateLocked(source)
-		err := engine.writeCatalogDiskLocked()
+		var err error
+		if engine.downloader.isIncognito(source) {
+			engine.markIncognitoSourceLocked(source)
+		} else {
+			err = engine.writeCatalogDiskLocked()
+		}
 		engine.mu.Unlock()
 		if err != nil {
 			return nil, err

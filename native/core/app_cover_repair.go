@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -34,6 +35,24 @@ func (cache *nativeCoverCache) load(ctx context.Context, drama LibraryDrama, for
 	}
 	drama.Cover = address
 	return cache.loadAddress(ctx, drama, force)
+}
+
+func (cache *nativeCoverCache) loadMemory(ctx context.Context, drama LibraryDrama, force bool) ([]byte, error) {
+	cache.mu.Lock()
+	if repair := cache.repairs[drama.ID]; repair != nil && repair.address != "" {
+		drama.Cover = repair.address
+	}
+	cache.mu.Unlock()
+	data, err := cache.loadAddressMemory(ctx, drama, force)
+	if err == nil || ctx.Err() != nil {
+		return data, err
+	}
+	address, repairErr := cache.repair(ctx, drama, force)
+	if repairErr != nil || address == "" || address == drama.Cover {
+		return nil, err
+	}
+	drama.Cover = address
+	return cache.loadAddressMemory(ctx, drama, force)
 }
 
 func (cache *nativeCoverCache) repair(ctx context.Context, drama LibraryDrama, force bool) (string, error) {
@@ -87,14 +106,28 @@ func (cache *nativeCoverCache) repair(ctx context.Context, drama LibraryDrama, f
 }
 
 func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, force bool) (map[string]any, error) {
+	source := canonicalProviderSource(drama.Source)
+	if source == "" {
+		source = SourceFromDramaID(drama.ID)
+	}
 	engine.mu.Lock()
-	for _, cached := range engine.catalogs[drama.Source] {
+	for _, cached := range engine.catalogs[source] {
 		if cached.ID == drama.ID && drama.Cover == "" && cached.Cover != "" {
 			drama.Cover = cached.Cover
 			break
 		}
 	}
 	engine.mu.Unlock()
+	if engine.downloader.isIncognito(source) {
+		data, err := engine.covers.loadMemory(ctx, drama, force)
+		if err != nil {
+			return nil, err
+		}
+		if isHEICImage(data) {
+			return map[string]any{"heic": true, "memory": true}, nil
+		}
+		return map[string]any{"bytes": base64.StdEncoding.EncodeToString(data), "heic": false}, nil
+	}
 	path, err := engine.covers.load(ctx, drama, force)
 	if err != nil {
 		return nil, err
@@ -122,6 +155,9 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 }
 
 func (engine *nativeEngine) saveCoverAddress(id, address string) {
+	if engine.downloader.isIncognito(nativeDramaSource(id)) {
+		return
+	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	changed := false
@@ -139,6 +175,34 @@ func (engine *nativeEngine) saveCoverAddress(id, address string) {
 }
 
 func (engine *nativeEngine) prepareCover(ctx context.Context, drama LibraryDrama) (any, error) {
+	source := canonicalProviderSource(drama.Source)
+	if source == "" {
+		source = SourceFromDramaID(drama.ID)
+	}
+	if engine.downloader.isIncognito(source) {
+		data, err := engine.covers.loadMemory(ctx, drama, false)
+		if err != nil {
+			return nil, err
+		}
+		if !isHEICImage(data) {
+			return map[string]any{"bytes": base64.StdEncoding.EncodeToString(data), "heic": false}, nil
+		}
+		image, err := extractHEICImage(data)
+		if err != nil {
+			return nil, err
+		}
+		output, err := os.CreateTemp("", ".decode-*.hevc")
+		if err != nil {
+			return nil, err
+		}
+		_, writeErr := output.Write(image.data)
+		closeErr := output.Close()
+		if writeErr != nil || closeErr != nil {
+			os.Remove(output.Name())
+			return nil, errors.Join(writeErr, closeErr)
+		}
+		return map[string]any{"heic": true, "memory": true, "input": output.Name(), "filters": strings.Join(image.filters, ",")}, nil
+	}
 	result, err := engine.loadCover(ctx, drama, false)
 	if err != nil {
 		return nil, err

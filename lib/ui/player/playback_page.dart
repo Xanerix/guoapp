@@ -190,10 +190,14 @@ class _PlaybackPageState extends State<PlaybackPage> {
   }
 
   void _recordPiPDiagnostic(String message) {
+    if (_session.incognito) return;
     DiaryService.add('[PiP] $message');
     unawaited(
       _session.repository
-          .recordVideoDiagnostic('PiP $message')
+          .recordVideoDiagnostic(
+            'PiP $message',
+            source: _session.detail.drama.source,
+          )
           .catchError((Object _) {}),
     );
   }

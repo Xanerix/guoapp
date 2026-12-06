@@ -139,8 +139,19 @@ class AppFailure implements Exception {
   String toString() => message;
 }
 
+class CoverAsset {
+  const CoverAsset.file(this.path) : bytes = null;
+  const CoverAsset.memory(this.bytes) : path = null;
+  final String? path;
+  final Uint8List? bytes;
+}
+
 abstract class AppRepository {
-  Future<void> recordVideoDiagnostic(String message) async {
+  Future<void> syncIncognito(String mode, {bool clear = false}) async {}
+  Future<void> recordVideoDiagnostic(
+    String message, {
+    String source = '',
+  }) async {
     DiaryService.add('[Video] $message');
   }
 
@@ -298,9 +309,10 @@ abstract class AppRepository {
     bool force = false,
   });
   Future<CatalogPage> cached(String source, {String category = ''});
-  Future<String> cover(Drama drama, {bool force = false});
+  Future<CoverAsset> cover(Drama drama, {bool force = false});
   bool coverCached(Drama drama) => false;
   String? knownCover(Drama drama) => null;
+  CoverAsset? cachedCover(Drama drama) => null;
   Future<DramaDetail> detail(Drama drama);
   Future<PlaybackPlan> resolve(Drama drama, Episode episode, {int quality = 0});
   Future<PlaybackPlan> fallback(PlaybackPlan current);
@@ -311,6 +323,7 @@ abstract class AppRepository {
 class NativeRepository extends AppRepository {
   static final _coverDecoder = CoverDecoder();
   static final _coverPaths = <String, String>{};
+  static final _memoryCovers = <String, Uint8List>{};
   NativeRepository({this.background = false});
   final bool background;
   LocalStore? access;
@@ -652,6 +665,13 @@ class NativeRepository extends AppRepository {
   Future<void> clearCache() async {
     await _call({'action': 'clearCache'});
     _coverPaths.clear();
+    _memoryCovers.clear();
+  }
+
+  @override
+  Future<void> syncIncognito(String mode, {bool clear = false}) async {
+    if (clear) _memoryCovers.clear();
+    await _call({'action': 'setIncognito', 'incognito': mode, 'clear': clear});
   }
 
   @override
@@ -849,6 +869,19 @@ class NativeRepository extends AppRepository {
         message.contains('占用');
   }
 
+  bool _inputIncognito(Map<String, dynamic> input) {
+    final store = access;
+    if (store == null || store.locked) return false;
+    if (store.incognitoBrowse == 'all') return true;
+    final direct = input['source'];
+    if (direct is String && direct.isNotEmpty) return store.isIncognito(direct);
+    final drama = input['drama'];
+    if (drama is Map && drama['source'] is String) {
+      return store.isIncognito(drama['source'] as String);
+    }
+    return false;
+  }
+
   Future<Map<String, dynamic>> _call(Map<String, dynamic> input) async {
     try {
       final action = input['action'] as String;
@@ -860,6 +893,7 @@ class NativeRepository extends AppRepository {
             'cancelRead',
             'updateSystemProxy',
             'recordVideoDiagnostic',
+            'setIncognito',
           }.contains(action) ||
           action == 'workLease' && input['command'] == 'end' ||
           action == 'finishConversion' ||
@@ -919,6 +953,9 @@ class NativeRepository extends AppRepository {
       if (action == 'resolve' && access != null && !access!.canDownload) {
         input['force'] = true;
       }
+      if (!input.containsKey('incognito') && access != null) {
+        input['incognito'] = access!.locked ? 'off' : access!.incognitoBrowse;
+      }
       final body = jsonEncode(input);
       final response = await _NativeWorkers.request(body).timeout(
         Duration(
@@ -969,7 +1006,9 @@ class NativeRepository extends AppRepository {
           }).catchError((Object _) => <String, dynamic>{}),
         );
       }
-      DiaryService.add('[Core] ${input['action']} 超时');
+      if (!_inputIncognito(input)) {
+        DiaryService.add('[Core] ${input['action']} 超时');
+      }
       throw AppFailure(
         const {
               'catalog',
@@ -992,7 +1031,9 @@ class NativeRepository extends AppRepository {
             : tr('操作超时，请重试'),
       );
     } catch (error) {
-      DiaryService.add('[Core] ${input['action']} 调用异常：$error');
+      if (!_inputIncognito(input)) {
+        DiaryService.add('[Core] ${input['action']} 调用异常：$error');
+      }
       final text = '$error';
       throw AppFailure(
         error is UnsupportedError ||
@@ -1089,10 +1130,25 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<void> recordVideoDiagnostic(String message) async {
+  Future<void> recordVideoDiagnostic(
+    String message, {
+    String source = '',
+  }) async {
+    final store = access;
+    if (store != null &&
+        !store.locked &&
+        (source.isNotEmpty
+            ? store.isIncognito(source)
+            : store.incognitoBrowse == 'all')) {
+      return;
+    }
     debugPrint('[Diary] [Video] $message');
     try {
-      await _call({'action': 'recordVideoDiagnostic', 'message': message});
+      await _call({
+        'action': 'recordVideoDiagnostic',
+        'message': message,
+        if (source.isNotEmpty) 'source': source,
+      });
     } catch (_) {
       DiaryService.add('[Video] $message');
       DiaryService.add('[Video] 写入诊断文件失败');
@@ -1173,22 +1229,54 @@ class NativeRepository extends AppRepository {
           'category': category,
         }),
       );
-  @override
-  bool coverCached(Drama drama) =>
-      _coverPaths.containsKey('${drama.id}\u0000${drama.cover}');
+  bool _isCoverIncognito(Drama drama) =>
+      access != null && !access!.locked && access!.isIncognito(drama.source);
 
   @override
-  String? knownCover(Drama drama) =>
-      _coverPaths['${drama.id}\u0000${drama.cover}'];
-
-  @override
-  Future<String> cover(Drama drama, {bool force = false}) async {
+  bool coverCached(Drama drama) {
     final key = '${drama.id}\u0000${drama.cover}';
-    final known = force ? null : _coverPaths[key];
-    if (known != null) {
-      _authorize(drama.source);
-      if (await File(known).exists()) return known;
-      _coverPaths.remove(key);
+    return _isCoverIncognito(drama)
+        ? _memoryCovers.containsKey(key)
+        : _coverPaths.containsKey(key);
+  }
+
+  @override
+  String? knownCover(Drama drama) => _isCoverIncognito(drama)
+      ? null
+      : _coverPaths['${drama.id}\u0000${drama.cover}'];
+
+  @override
+  CoverAsset? cachedCover(Drama drama) {
+    final key = '${drama.id}\u0000${drama.cover}';
+    if (_isCoverIncognito(drama)) {
+      return switch (_memoryCovers[key]) {
+        final bytes? => CoverAsset.memory(bytes),
+        null => null,
+      };
+    }
+    return switch (_coverPaths[key]) {
+      final file? => CoverAsset.file(file),
+      null => null,
+    };
+  }
+
+  @override
+  Future<CoverAsset> cover(Drama drama, {bool force = false}) async {
+    final key = '${drama.id}\u0000${drama.cover}';
+    final incognito = _isCoverIncognito(drama);
+    if (incognito) {
+      final known = force ? null : _memoryCovers[key];
+      if (known != null) {
+        _authorize(drama.source);
+        return CoverAsset.memory(known);
+      }
+    } else {
+      final known = force ? null : _coverPaths[key];
+      if (known != null) {
+        _authorize(drama.source);
+        if (await File(known).exists()) return CoverAsset.file(known);
+        _coverPaths.remove(key);
+      }
     }
     final epoch = access?.profileEpoch;
     final result = await _call({
@@ -1196,9 +1284,24 @@ class NativeRepository extends AppRepository {
       'drama': drama.toJson(),
       'force': force,
     });
+    if (result['bytes'] case final String encoded when encoded.isNotEmpty) {
+      return CoverAsset.memory(
+        _rememberMemoryCover(key, base64Decode(encoded)),
+      );
+    }
+    if (result['memory'] == true && result['heic'] == true) {
+      final bytes = await _coverDecoder.convertToBytes(
+        () => _call({'action': 'prepareCover', 'drama': drama.toJson()}),
+      );
+      _authorize(drama.source);
+      if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
+      return CoverAsset.memory(_rememberMemoryCover(key, bytes));
+    }
     final file = result['path'] as String? ?? '';
     if (file.isEmpty) throw AppFailure(tr('海报暂不可用'));
-    if (result['heic'] != true) return _rememberCover(key, file);
+    if (result['heic'] != true) {
+      return CoverAsset.file(_rememberCover(key, file));
+    }
     final converted = await _coverDecoder.convert(
       file,
       () => _call({'action': 'prepareCover', 'drama': drama.toJson()}),
@@ -1206,7 +1309,7 @@ class NativeRepository extends AppRepository {
     );
     _authorize(drama.source);
     if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
-    return _rememberCover(key, converted);
+    return CoverAsset.file(_rememberCover(key, converted));
   }
 
   String _rememberCover(String key, String path) {
@@ -1214,6 +1317,15 @@ class NativeRepository extends AppRepository {
     _coverPaths[key] = path;
     if (_coverPaths.length > 2000) _coverPaths.remove(_coverPaths.keys.first);
     return path;
+  }
+
+  Uint8List _rememberMemoryCover(String key, Uint8List bytes) {
+    _memoryCovers.remove(key);
+    _memoryCovers[key] = bytes;
+    if (_memoryCovers.length > 200) {
+      _memoryCovers.remove(_memoryCovers.keys.first);
+    }
+    return bytes;
   }
 
   @override

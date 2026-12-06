@@ -73,6 +73,10 @@ func (engine *nativeEngine) rememberCategories(source, version string, all []Cat
 	}
 	engine.categoryOptions[source] = all
 	engine.categoryVersions[source] = version
+	if engine.downloader.isIncognito(source) {
+		engine.markIncognitoSourceLocked(source)
+		return
+	}
 	engine.writeCatalogDiskLocked()
 }
 

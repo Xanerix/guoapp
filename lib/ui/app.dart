@@ -61,6 +61,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   late (ThemeData, ThemeData) _themes;
   WebDavSyncController? _webDavSync;
   String? _syncedLanguage;
+  (String, int)? _syncedIncognito;
 
   @override
   void initState() {
@@ -320,6 +321,25 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     if (store != null && language != _syncedLanguage) {
       _syncedLanguage = language;
       unawaited(BackgroundDownloads.syncLanguage(language));
+    }
+    if (store != null) {
+      final incognito = (
+        store.locked ? 'off' : store.incognitoBrowse,
+        store.profileEpoch,
+      );
+      if (incognito != _syncedIncognito) {
+        final previous = _syncedIncognito;
+        _syncedIncognito = incognito;
+        final clear =
+            previous != null &&
+            (previous.$2 != incognito.$2 ||
+                (previous.$1 != 'off' && previous.$1 != incognito.$1));
+        unawaited(
+          widget.repository
+              .syncIncognito(incognito.$1, clear: clear)
+              .catchError((Object _) {}),
+        );
+      }
     }
     final translating =
         englishActive &&

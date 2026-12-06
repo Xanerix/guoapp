@@ -290,7 +290,7 @@ class FakeRepository extends AppRepository {
       suggestionList;
 
   @override
-  Future<String> cover(Drama drama, {bool force = false}) async =>
+  Future<CoverAsset> cover(Drama drama, {bool force = false}) async =>
       throw AppFailure('测试数据没有海报');
 
   final details = <String, DramaDetail>{};

@@ -81,7 +81,11 @@ class _SearchPageState extends State<SearchPage> {
     _focus.unfocus();
     _debounce?.cancel();
     _suggestion++;
-    unawaited(widget.store.rememberSearch(query).catchError((Object _) {}));
+    unawaited(
+      widget.store
+          .rememberSearch(query, source: widget.source.id)
+          .catchError((Object _) {}),
+    );
     _results?.dispose();
     final results = _results = DramaFeed(
       load: (page, _) => _catalog.search(query, page: page),

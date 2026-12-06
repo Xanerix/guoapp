@@ -100,6 +100,7 @@ class FollowUpdater {
 
     final items = <({Drama drama, bool detail, bool seasons, DateTime at})>[];
     for (final drama in store.favorites) {
+      if (store.isIncognito(drama.source)) continue;
       final check = checks[drama.id];
       final detail = _needsDetail(drama, check, now);
       final seasons = _needsSeasons(drama, check, now);

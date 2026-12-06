@@ -33,8 +33,10 @@ class _QueueRepository extends FakeRepository {
   }
 
   @override
-  Future<void> recordVideoDiagnostic(String message) async =>
-      diagnostics.add(message);
+  Future<void> recordVideoDiagnostic(
+    String message, {
+    String source = '',
+  }) async => diagnostics.add(message);
 
   @override
   Future<void> release(String session) async {}

@@ -45,9 +45,10 @@ type rankingCall struct {
 }
 
 type rankingCache struct {
-	mu      sync.Mutex
-	pages   map[string]RankingPage
-	pending map[string]*rankingCall
+	mu        sync.Mutex
+	pages     map[string]RankingPage
+	pending   map[string]*rankingCall
+	incognito map[string]bool
 }
 
 func allRankingBoards() []RankingBoard {
@@ -123,7 +124,15 @@ func (d *Downloader) loadRankingPage(ctx context.Context, board RankingBoard, pa
 			delete(cache.pages, oldestKey)
 		}
 		cache.pages[key] = cloneRankingPage(result)
-		d.writeRankingCacheLocked()
+		if d.isIncognito(board.Source) {
+			if cache.incognito == nil {
+				cache.incognito = map[string]bool{}
+			}
+			cache.incognito[key] = true
+		} else {
+			delete(cache.incognito, key)
+			d.writeRankingCacheLocked()
+		}
 	} else if exists && ctx.Err() == nil && time.Since(cached.FetchedAt) >= 0 && time.Since(cached.FetchedAt) < 24*time.Hour {
 		result = cloneRankingPage(cached)
 		result.Stale = true

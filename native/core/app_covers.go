@@ -24,6 +24,8 @@ import (
 const nativeCoverMaxBytes = 20 << 20
 const nativeCoverCacheBytes = 256 << 20
 const nativeCoverCacheEntries = 2000
+const nativeCoverMemoryBytes = 32 << 20
+const nativeCoverMemoryEntries = 128
 const nativeCoverTTL = 30 * 24 * time.Hour
 
 type nativeCoverEntry struct {
@@ -38,23 +40,38 @@ type nativeCoverCall struct {
 	err  error
 }
 
+type nativeMemoryCover struct {
+	data   []byte
+	usedAt time.Time
+}
+
+type nativeMemoryCoverCall struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
+
 type nativeCoverCache struct {
-	directory   string
-	downloader  *Downloader
-	mu          sync.Mutex
-	entries     map[string]nativeCoverEntry
-	pending     map[string]*nativeCoverCall
-	slots       chan struct{}
-	repairSlots chan struct{}
-	repairs     map[string]*nativeCoverRepair
-	size        int64
-	limit       int64
+	directory     string
+	downloader    *Downloader
+	mu            sync.Mutex
+	entries       map[string]nativeCoverEntry
+	pending       map[string]*nativeCoverCall
+	memory        map[string]nativeMemoryCover
+	memoryPending map[string]*nativeMemoryCoverCall
+	memorySize    int64
+	slots         chan struct{}
+	repairSlots   chan struct{}
+	repairs       map[string]*nativeCoverRepair
+	size          int64
+	limit         int64
 }
 
 func newNativeCoverCache(directory string, downloader *Downloader) *nativeCoverCache {
 	cache := &nativeCoverCache{
 		directory: filepath.Join(directory, "covers-v1"), downloader: downloader,
 		entries: map[string]nativeCoverEntry{}, pending: map[string]*nativeCoverCall{},
+		memory: map[string]nativeMemoryCover{}, memoryPending: map[string]*nativeMemoryCoverCall{},
 		slots: make(chan struct{}, 4), limit: nativeCoverCacheBytes,
 		repairSlots: make(chan struct{}, 1), repairs: map[string]*nativeCoverRepair{},
 	}
@@ -370,5 +387,98 @@ func (cache *nativeCoverCache) prune(keep string) {
 			cache.size -= cache.entries[key].size
 			delete(cache.entries, key)
 		}
+	}
+}
+
+func (cache *nativeCoverCache) clearMemory() {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.memory = map[string]nativeMemoryCover{}
+	cache.memorySize = 0
+}
+
+func (cache *nativeCoverCache) loadAddressMemory(ctx context.Context, drama LibraryDrama, force bool) ([]byte, error) {
+	drama.Cover = cache.downloader.repairCover(drama)
+	address, err := url.Parse(drama.Cover)
+	if err != nil || !ValidNativeCoverURL(address) {
+		return nil, errors.New("海报地址无效")
+	}
+	source := canonicalProviderSource(drama.Source)
+	if source == "" {
+		source = SourceFromDramaID(drama.ID)
+	}
+	referer := nativeCoverReferer(cache.downloader, source, drama.Cover)
+	digest := sha256.Sum256([]byte(source + "\x00" + drama.Cover + "\x00" + referer))
+	key := hex.EncodeToString(digest[:])
+	cache.mu.Lock()
+	if !force {
+		if entry, found := cache.memory[key]; found {
+			entry.usedAt = time.Now()
+			cache.memory[key] = entry
+			cache.mu.Unlock()
+			return entry.data, nil
+		}
+	}
+	call := cache.memoryPending[key]
+	if call == nil {
+		if len(cache.memoryPending) >= 256 {
+			cache.mu.Unlock()
+			return nil, errors.New("海报正在加载，请稍后重试")
+		}
+		call = &nativeMemoryCoverCall{done: make(chan struct{})}
+		cache.memoryPending[key] = call
+		go cache.fetchMemory(key, drama, referer, call)
+	}
+	cache.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-call.done:
+		return call.data, call.err
+	}
+}
+
+func (cache *nativeCoverCache) fetchMemory(key string, drama LibraryDrama, referer string, call *nativeMemoryCoverCall) {
+	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), drama.Source), 25*time.Second)
+	defer cancel()
+	var data []byte
+	var err error
+	select {
+	case cache.slots <- struct{}{}:
+		data, err = cache.download(ctx, drama.Cover, referer)
+		<-cache.slots
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if err == nil && int64(len(data)) <= nativeCoverMemoryBytes {
+		cache.memorySize -= int64(len(cache.memory[key].data))
+		cache.memory[key] = nativeMemoryCover{data: data, usedAt: time.Now()}
+		cache.memorySize += int64(len(data))
+		cache.pruneMemory(key)
+	}
+	call.data, call.err = data, err
+	delete(cache.memoryPending, key)
+	close(call.done)
+}
+
+func (cache *nativeCoverCache) pruneMemory(keep string) {
+	if cache.memorySize <= nativeCoverMemoryBytes && len(cache.memory) <= nativeCoverMemoryEntries {
+		return
+	}
+	keys := make([]string, 0, len(cache.memory))
+	for key := range cache.memory {
+		if key != keep {
+			keys = append(keys, key)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return cache.memory[keys[i]].usedAt.Before(cache.memory[keys[j]].usedAt) })
+	for _, key := range keys {
+		if cache.memorySize <= nativeCoverMemoryBytes && len(cache.memory) <= nativeCoverMemoryEntries {
+			break
+		}
+		cache.memorySize -= int64(len(cache.memory[key].data))
+		delete(cache.memory, key)
 	}
 }
