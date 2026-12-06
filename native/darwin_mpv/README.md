@@ -4,17 +4,18 @@ macOS 与 iOS 使用同一套固定版本源码：mpv **0.42.0**、FFmpeg **6.1.
 libplacebo **7.387.0**。FFmpegKit、Android、Windows、Linux 的依赖不变。
 所有下载均校验 SHA256；libplacebo 的 fast_float / Vulkan-Headers 也固定到上游子模块提交。
 
-需要完整 Xcode、Python 3.12+、CMake、pkgconf：
+常规构建默认从仓库 `ios-native-deps` 预发布下载并校验 SHA256 后的完整依赖包。
+需要从源码重新编译时（需要完整 Xcode、Python 3.12+、CMake、pkgconf），传入 `--from-source`：
 
 ```sh
 brew install cmake pkgconf
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r native/darwin_mpv/requirements.txt
-python native/darwin_mpv/build.py --platform ios
-python native/darwin_mpv/build.py --platform macos --arch universal
+python native/darwin_mpv/build.py --from-source --platform ios
+python native/darwin_mpv/build.py --from-source --platform macos --arch universal
 # 需要模拟器时：
-python native/darwin_mpv/build.py --platform iossimulator --arch universal
+python native/darwin_mpv/build.py --from-source --platform iossimulator --arch universal
 ```
 
 标准 `scripts/build_ios.py` / `scripts/build_macos.py` 会调用以上入口；
@@ -35,8 +36,9 @@ macOS 使用 OpenGL / VideoToolbox 输出。两端上层 Dart 接口和 PiP 连�
 不能只拿新版 Mpv 替换旧应用里的单个二进制。
 
 `--package archive.tar.gz` 导出完整 Frameworks 目录。GitHub Actions 的
-`Build Apple libmpv dependencies` 为设备、模拟器和 macOS 分别生成完整产物；
-常规应用构建目前从源码构建并缓存，不自动下载旧版预编译资产。
+`Build Apple libmpv dependencies` 为设备、模拟器和 macOS 分别从源码生成完整产物并上传到
+`ios-native-deps`；常规应用构建默认下载校验对应平台的完整预编译包并缓存，传入 `--from-source`
+可改为本地源码编译。
 
 验证成品及连播：
 

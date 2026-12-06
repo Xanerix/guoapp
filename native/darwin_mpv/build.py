@@ -30,6 +30,21 @@ SOURCES = {
     'libplacebo': ('https://codeload.github.com/haasn/libplacebo/tar.gz/refs/tags/v7.387.0',
                    'f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5'),
 }
+PREBUILT_BASE = 'https://github.com/Xanerix/guoapp/releases/download/ios-native-deps'
+PREBUILT_ASSETS = {
+    ('ios', 'arm64'): (
+        'mpv-ios-arm64-0.42.0-20261206.tar.gz',
+        '45e3dc2855757cfdac6d12a21d7f251b1a8ec46e2306f3bb32900f2f2b5ce23b',
+    ),
+    ('iossimulator', 'universal'): (
+        'mpv-iossimulator-universal-0.42.0-20261206.tar.gz',
+        '9742973b83cec8d405a6d482941d000d4888d3e3d08654813fdd00d576c803e0',
+    ),
+    ('macos', 'universal'): (
+        'mpv-macos-universal-0.42.0-20261206.tar.gz',
+        '08394e99781dbff7c35c5595504cb400c47edf5dcb976e273499020b4d02c863',
+    ),
+}
 
 
 def run(*args, **kwargs):
@@ -243,6 +258,64 @@ def _build_slice(platform, arch):
     return frameworks
 
 
+def fetch_prebuilt(platform, arch):
+    WORK.mkdir(parents=True, exist_ok=True)
+    with (WORK / f'{platform}-{arch}.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _fetch_prebuilt(platform, arch)
+
+
+def _fetch_prebuilt(platform, arch):
+    asset, expected_sha256 = PREBUILT_ASSETS[(platform, arch)]
+    directory = WORK / f'{platform}-{arch}'
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / 'Frameworks'
+    stamp = directory / 'stamp'
+    manifest = directory / 'manifest.json'
+    expected_stamp = f'prebuilt:{expected_sha256}'
+    if stamp.exists() and stamp.read_text() == expected_stamp and manifest.exists():
+        files = json.loads(manifest.read_text())
+        if files and all((directory / name).is_file() and sha256_file(directory / name) == digest
+                         for name, digest in files.items()):
+            return destination
+
+    downloads = WORK / 'downloads'
+    downloads.mkdir(parents=True, exist_ok=True)
+    archive = downloads / asset
+    if not (archive.is_file() and sha256_file(archive) == expected_sha256):
+        download_verified([(f'{PREBUILT_BASE}/{asset}', expected_sha256, archive)])
+
+    staging = directory / '.prebuilt-staging'
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    try:
+        with tarfile.open(archive, 'r:gz') as tf:
+            tf.extractall(staging, filter='data')
+        extracted = staging / 'Frameworks'
+        mpv = extracted / 'Mpv.framework/Mpv'
+        if not mpv.is_file():
+            raise RuntimeError(f'Missing Frameworks/Mpv.framework/Mpv in {asset}')
+        if platform != 'macos' and b'guoapp-ios-pixelbuffer' not in mpv.read_bytes():
+            raise RuntimeError(f'Prebuilt Mpv in {asset} lacks the pixel-buffer backend')
+        from verify import verify
+        verify(extracted)
+        if destination.exists():
+            shutil.rmtree(destination)
+        os.replace(extracted, destination)
+        metadata = staging / 'versions.json'
+        if metadata.is_file():
+            os.replace(metadata, directory / 'versions.json')
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+    manifest.write_text(json.dumps({str(p.relative_to(directory)): sha256_file(p)
+                                   for p in destination.rglob('*') if p.is_file()}, indent=2))
+    stamp.write_text(expected_stamp)
+    return destination
+
+
 def package(frameworks, archive):
     if archive is None:
         return
@@ -262,9 +335,15 @@ def main():
     parser.add_argument('--platform', choices=('ios', 'iossimulator', 'macos'), required=True)
     parser.add_argument('--package', type=Path, help='Archive the complete framework set')
     parser.add_argument('--arch', choices=('arm64', 'amd64', 'universal'), default='arm64')
+    parser.add_argument('--from-source', action='store_true')
     options = parser.parse_args()
     if options.platform == 'ios' and options.arch != 'arm64':
         parser.error('iOS devices require arm64')
+    if not options.from_source and (options.platform, options.arch) in PREBUILT_ASSETS:
+        destination = fetch_prebuilt(options.platform, options.arch)
+        package(destination, options.package)
+        print(destination)
+        return
     if options.arch != 'universal':
         destination = build_slice(options.platform, options.arch)
         package(destination, options.package)
@@ -272,6 +351,8 @@ def main():
         return
     slices = [build_slice(options.platform, arch) for arch in ('arm64', 'amd64')]
     destination = WORK / f'{options.platform}-universal/Frameworks'
+    (destination.parent / 'stamp').unlink(missing_ok=True)
+    (destination.parent / 'manifest.json').unlink(missing_ok=True)
     if destination.exists():
         shutil.rmtree(destination)
     shutil.copytree(slices[0], destination)

@@ -53,7 +53,7 @@ jobs:
           if [[ "${MPV_PLATFORM}" == ios ]]; then arch=arm64; fi
           asset="mpv-${MPV_PLATFORM}-${arch}-0.42.0-${tag}.tar.gz"
           output="dist/apple-mpv/${asset}"
-          python native/darwin_mpv/build.py --platform "${MPV_PLATFORM}" --arch "${arch}" --package "${output}"
+          python native/darwin_mpv/build.py --from-source --platform "${MPV_PLATFORM}" --arch "${arch}" --package "${output}"
           sha256="$(shasum -a 256 "${output}" | cut -d ' ' -f 1)"
           echo "asset=${asset}" >> "$GITHUB_OUTPUT"
           echo "path=${output}" >> "$GITHUB_OUTPUT"
@@ -81,4 +81,4 @@ jobs:
               --title "iOS 构建依赖镜像" \
               --notes "iOS 构建用的原生依赖镜像，不是应用发布。"
           fi
-          echo "已上传完整依赖集 ${ASSET_NAME} (SHA256: ${ASSET_SHA256})；不可与旧版本框架混用。"
+          echo "已上传完整依赖集 ${ASSET_NAME} (SHA256: ${ASSET_SHA256})，更新 native/darwin_mpv/build.py 中 PREBUILT_ASSETS 后生效；不可与旧版本框架混用。"
