@@ -237,6 +237,17 @@ func nativeDecodeCover(data []byte) []byte {
 	if image, ok := nativeDecodeTextCover(data); ok {
 		return image
 	}
+	// 单字节 XOR：首字节为密钥，其余字节逐个异或（主播视频封面格式）
+	if len(data) > 16 {
+		k := data[0]
+		plain := make([]byte, len(data)-1)
+		for index := 1; index < len(data); index++ {
+			plain[index-1] = data[index] ^ k
+		}
+		if nativeIsCoverImage(plain) {
+			return plain
+		}
+	}
 	encrypted := data
 	if bytes.HasPrefix(encrypted, []byte("Salted__")) && len(encrypted) > 16 {
 		encrypted = encrypted[16:]
