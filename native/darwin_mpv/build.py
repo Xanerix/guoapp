@@ -131,7 +131,6 @@ def _build_slice(platform, arch):
     env['PKG_CONFIG_LIBDIR'] = str(directory / 'empty-pkgconfig')
     env['PKG_CONFIG_PATH'] = ':'.join(str(p / 'lib/pkgconfig') for p in [prefix, *dep_dirs])
     env['PKG_CONFIG_PATH'] += ':' + str(legacy / 'guoapp-pkgconfig/lib/pkgconfig')
-    # Use only target metadata, never Homebrew host libraries in iOS builds.
     env['CC'] = f'clang {flags}'
     env['CXX'] = f'clang++ {flags}'
     env['OBJC'] = f'clang {flags}'
@@ -195,8 +194,6 @@ def _build_slice(platform, arch):
     if frameworks.exists():
         shutil.rmtree(frameworks)
     frameworks.mkdir()
-    # Traverse the actual linked closure. All dependencies are rebuilt or supplied
-    # by this pinned toolchain; framework basenames never stand in for ABI checks.
     candidates = {}
     for dep_dir in [prefix, *dep_dirs]:
         for lib in (dep_dir / 'lib').glob('*.dylib'):

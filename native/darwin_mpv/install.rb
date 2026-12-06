@@ -1,11 +1,8 @@
-# Replace the complete linked mpv dependency set before CocoaPods embeds/signs it.
 module GuoAppMpv
   def self.integrate(installer, platform)
     name = "media_kit_libs_#{platform == 'macos' ? 'macos' : 'ios'}_video"
     script = File.join(installer.sandbox.root, 'Target Support Files', name, "#{name}-xcframeworks.sh")
     raise "Missing CocoaPods mpv copy script: #{script}" unless File.file?(script)
-    # Native outputs are outside CocoaPods' upstream XCFramework input list.
-    # Always run this short copy phase so incremental builds cannot keep an old mpv.
     target = installer.pods_project.targets.find { |item| item.name == name }
     phase = target&.shell_script_build_phases&.find { |item| item.name == '[CP] Copy XCFrameworks' }
     raise "Missing CocoaPods mpv build phase: #{name}" unless phase
@@ -13,7 +10,6 @@ module GuoAppMpv
     installer.pods_project.save
     marker = '# GuoApp pinned Apple mpv dependency set'
     content = File.read(script).split(marker, 2).first
-    # Remove the previous iOS-only executable replacement when upgrading a checkout.
     content = content.split('# GuoApp iOS pixel-buffer backend', 2).first
     File.write(script, content.rstrip + "\n" + marker + "\n" + <<~SH)
       guoapp_mpv_platform="#{platform}"

@@ -44,6 +44,8 @@ void main() {
       int generation, {
       bool opened = true,
       bool continues = true,
+      Duration? position,
+      double? rate,
     }) => (
       player: player,
       generation: generation,
@@ -53,9 +55,10 @@ void main() {
       playing: true,
       autoEnter: opened,
       continues: continues,
-      position: opened ? const Duration(seconds: 12) : Duration.zero,
+      position:
+          position ?? (opened ? const Duration(seconds: 12) : Duration.zero),
       duration: opened ? const Duration(seconds: 90) : Duration.zero,
-      rate: opened ? 1.5 : 0.0,
+      rate: rate ?? (opened ? 1.5 : 0.0),
     );
 
     pip.updateIOS(playback(1));
@@ -78,6 +81,51 @@ void main() {
     pip.updateIOS(playback(2, continues: false));
     await pumpEventQueue();
     expect(updates.last['continues'], isFalse);
+
+    final countBeforeTicks = updates.length;
+    pip.updateIOS(
+      playback(
+        2,
+        continues: false,
+        position: const Duration(milliseconds: 12040),
+      ),
+    );
+    await pumpEventQueue();
+    expect(updates, hasLength(countBeforeTicks));
+
+    pip.updateIOS(
+      playback(2, continues: false, position: const Duration(seconds: 25)),
+    );
+    await pumpEventQueue();
+    expect(updates, hasLength(countBeforeTicks + 1));
+    expect(updates.last['position'], 25000000);
+
+    pip.updateIOS(
+      playback(2, continues: false, position: const Duration(seconds: 10)),
+    );
+    await pumpEventQueue();
+    expect(updates, hasLength(countBeforeTicks + 2));
+    expect(updates.last['position'], 10000000);
+
+    pip.updateIOS(
+      playback(
+        2,
+        continues: false,
+        position: const Duration(seconds: 10),
+        rate: 0.0,
+      ),
+    );
+    await pumpEventQueue();
+    pip.updateIOS(
+      playback(
+        2,
+        continues: false,
+        position: const Duration(milliseconds: 10050),
+        rate: 0.0,
+      ),
+    );
+    await pumpEventQueue();
+    expect(updates.last['position'], 10050000);
 
     pip.onSeek = (generation, offset) async {
       expect(generation, 2);

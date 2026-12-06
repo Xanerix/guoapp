@@ -1,4 +1,3 @@
-// Opt-in macOS rendering probe. See native/darwin_mpv/README.md.
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl3.h>
 #include <dlfcn.h>

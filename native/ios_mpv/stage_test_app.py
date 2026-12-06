@@ -18,8 +18,6 @@ def prepare_framework_binary(original: Path, library: Path, output: Path) -> Non
     framework_paths = re.findall(r'\s(@rpath/(\w+)\.framework/\w+)\s', original_dependencies)
     paths_by_name = {name.lower(): path for path, name in framework_paths}
     library_dependencies = run('otool', '-L', str(library)).decode().splitlines()[2:]
-    # A matching basename does not imply that the bundled library is new enough.
-    # Reject standalone swaps that require newer dependencies; use the full build.
     original_versions = {}
     for line in original_dependencies.splitlines()[2:]:
         match = re.search(r'@rpath/(\w+)\.framework/\w+ .*current version ([0-9.]+)', line)

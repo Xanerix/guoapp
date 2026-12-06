@@ -36,6 +36,7 @@ def toolchain_environment(developer):
     env = os.environ.copy()
     env['DEVELOPER_DIR'] = str(developer)
     env.setdefault('GOPROXY', 'https://goproxy.cn,direct')
+    env.setdefault('GOSUMDB', 'off')
     shim = root / 'build' / 'macos-toolchain' / 'bin'
     shim.mkdir(parents=True, exist_ok=True)
     script = shim / 'xcrun'

@@ -6,12 +6,11 @@ import 'package:media_kit/media_kit.dart';
 import 'android_exo_player.dart';
 import 'models.dart';
 
-/// Keeps the video output attached while mpv advances its own playlist.
 class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
   IOSMpvQueuePlayer({required super.configuration}) {
     _playlist = stream.playlist.listen(_onPlaylist);
     _position = stream.position.listen((_) {
-      _awaitingQueuedPosition = false;
+      if (_manualTag == null) _awaitingQueuedPosition = false;
     });
   }
 
@@ -36,8 +35,6 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     if (match == null) throw StateError('Unknown mpv version: $version');
     final major = int.parse(match[1]!);
     final minor = int.parse(match[2]!);
-    // mpv 0.38 added an insertion index before per-file options. The iOS
-    // framework ships 0.36; passing -1 there makes the entire command fail.
     return [
       'loadfile',
       url,
@@ -56,8 +53,24 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     bool play = true,
     bool synchronized = true,
   }) {
+    _nextTag = null;
+    _manualTag = null;
     _awaitingQueuedPosition = false;
     return super.open(playable, play: play, synchronized: synchronized);
+  }
+
+  @override
+  Future<void> stop({
+    bool open = false,
+    bool notify = true,
+    bool synchronized = true,
+  }) {
+    if (!open) {
+      _nextTag = null;
+      _manualTag = null;
+      _awaitingQueuedPosition = false;
+    }
+    return super.stop(open: open, notify: notify, synchronized: synchronized);
   }
 
   @override
@@ -71,8 +84,6 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     final automatic = tag != _manualTag;
     _nextTag = null;
     _manualTag = null;
-    // Playlist identity can arrive before the new item's time-pos/duration.
-    // Do not publish old episode timing as the new PiP timeline's first frame.
     _awaitingQueuedPosition = true;
     _transitions.add((tag: tag as String, auto: automatic));
   }
@@ -83,6 +94,7 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
         headers: plan.headers,
         tag: tag,
         key: plan.decryptionKey,
+        local: plan.local,
       );
 
   @override
@@ -92,7 +104,6 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     required String tag,
   }) => _enqueue(url, headers: headers, tag: tag);
 
-  // mpv's length-prefixed quoting keeps commas and Unicode header values intact.
   static String _quote(String value) => '%${utf8.encode(value).length}%$value';
 
   Future<void> _enqueue(
@@ -100,17 +111,14 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     required Map<String, String> headers,
     required String tag,
     String key = '',
+    bool local = false,
   }) => NativePlayer.lock.synchronized(() async {
     await waitForPlayerInitialization;
     await waitForVideoControllerInitializationIfAttached;
     await _clearNext();
-    // Retain only the current entry; older core sessions have been released.
     while (state.playlist.index > 0) {
       await remove(0, synchronized: false);
     }
-    // Core preload has already prefetched media bytes. mpv's additional
-    // prefetch runs before per-file keys/headers are installed; enable it only
-    // when neither entry needs those options.
     final currentLavf = await getProperty('demuxer-lavf-o');
     final currentHeaders = await getProperty('http-header-fields');
     final canPrefetch =
@@ -124,7 +132,9 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
       'seg_max_retry=3',
       'strict=experimental',
       'allowed_extensions=ALL',
-      'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
+      local
+          ? 'protocol_whitelist=[file,crypto,data]'
+          : 'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
       if (key.isNotEmpty) 'decryption_key=$key',
     ].join(',');
     final fields = headers.entries
@@ -133,13 +143,10 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     final options = [
       'demuxer-lavf-o=${_quote(lavf)}',
       'http-header-fields=${_quote(fields)}',
-      // A previous episode's resume offset must not apply to this file.
       'start=0',
     ].join(',');
     _mpvVersion ??= await getProperty('mpv-version');
     final arguments = loadfileCommand(media.uri, options, _mpvVersion!);
-    // NativePlayer.add does not accept per-entry demuxer options. Mirror its
-    // public playlist bookkeeping so its media hooks and streams stay in sync.
     final previous = current;
     current = [...current, media];
     _nextTag = tag;
@@ -174,12 +181,14 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
   Future<bool> advanceNextItem({bool play = true}) async {
     if (!hasQueuedNext) return false;
     _manualTag = _nextTag;
+    _awaitingQueuedPosition = true;
     try {
       await jump(state.playlist.index + 1);
       if (!play) await pause();
       return true;
     } catch (_) {
       _manualTag = null;
+      _awaitingQueuedPosition = false;
       rethrow;
     }
   }

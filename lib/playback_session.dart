@@ -137,17 +137,22 @@ class PlaybackSession extends ChangeNotifier {
     unawaited(play(index, position: position, playWhenReady: autoplay));
   }
 
-  // Include sessions whose pages have closed but whose mpv callbacks are
-  // still registered while player disposal runs.
   static final _macOSSessions = <PlaybackSession>{};
   Future<void>? _disposal;
 
   static Future<void> disposeForAppExit() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (_macOSSessions.isNotEmpty) {
-      await Future.wait([
-        for (final session in _macOSSessions.toList())
-          session._disposeForAppExit(),
-      ]);
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) break;
+      try {
+        await Future.wait([
+          for (final session in _macOSSessions.toList())
+            session._disposeForAppExit().catchError((Object _) {}),
+        ]).timeout(remaining);
+      } on TimeoutException {
+        break;
+      }
     }
   }
 
@@ -681,8 +686,6 @@ class PlaybackSession extends ChangeNotifier {
           DateTime.now().difference(_queuedAt) > const Duration(minutes: 8)) {
         _dropQueuedNext();
       }
-      // mpv without an active demuxer cache may only report ~1 second ahead.
-      // A hard 3-second gate then prevents preloading for the entire episode.
       final canPrepare = player.platform is IOSMpvQueuePlayer
           ? state.playing && !state.buffering && _playIntent && position >= 2000
           : ahead >= 3000;
@@ -755,8 +758,6 @@ class PlaybackSession extends ChangeNotifier {
     if (!completed || _loading || _closed || !_acceptErrors || _error != null) {
       return;
     }
-    // mpv owns advancement once the next entry is queued. Its transient EOF
-    // must not race a second manual jump/open from the session.
     final platform = player.platform;
     if (platform is IOSMpvQueuePlayer && platform.hasQueuedNext) return;
     final duration = player.state.duration;
@@ -2183,11 +2184,11 @@ class PlaybackSession extends ChangeNotifier {
       await _operations.catchError((Object _) {});
       await _rates.catchError((Object _) {});
       try {
-        await player.dispose();
+        await player.dispose().catchError((Object _) {});
       } finally {
-        await standby?.dispose();
+        await standby?.dispose().catchError((Object _) {});
       }
-      await progress;
+      await progress.catchError((Object _) {});
     } finally {
       if (Platform.isMacOS) _macOSSessions.remove(this);
     }

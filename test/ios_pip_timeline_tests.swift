@@ -26,7 +26,6 @@ struct PictureInPictureTimelineTests {
     expectTrue(timeline.range.containsTime(time(90)))
     expectTrue(timeline.range.containsTime(time(91)))
     expectEqual(timeline.range.end.seconds, 92, accuracy: 0.000001)
-    // Skipping still clamps to the actual episode, not the handoff allowance.
     expectLessThan(timeline.time(for: time(100)).seconds, 90)
   }
 

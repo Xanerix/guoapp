@@ -1,7 +1,5 @@
 import CoreMedia
 
-/// Maps episode-relative playback into the display layer's continuous clock.
-/// AVKit must not see a backwards timestamp or reach EOF between queued items.
 struct PictureInPictureTimeline {
   private(set) var origin = CMTime.zero
   var duration = CMTime.invalid
@@ -11,8 +9,6 @@ struct PictureInPictureTimeline {
 
   var range: CMTimeRange {
     guard valid else { return .invalid }
-    // The clock stops at the actual media end while the next item opens.
-    // Keep that frozen frame inside the playable range during the handoff.
     let handoff = continues ? CMTime(seconds: 2, preferredTimescale: 1_000_000) : .zero
     return CMTimeRange(start: origin, duration: CMTimeAdd(duration, handoff))
   }

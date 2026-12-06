@@ -3,8 +3,6 @@ from pathlib import Path
 
 
 def apply(source: Path):
-    # mpv 0.42 unconditionally adds clipboard-mac.m with Cocoa, while its
-    # Clipboard implementation and generated header require optional Swift.
     clipboard = source / 'player/clipboard/clipboard-mac.m'
     clipboard.write_text('#include "config.h"\n#if HAVE_SWIFT\n' + clipboard.read_text() + '\n#endif\n')
     registry = source / 'player/clipboard/clipboard.c'

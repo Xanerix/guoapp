@@ -84,6 +84,15 @@ func (manager *nativeDownloads) outputFolderTakenLocked(drama, folder string) (b
 			return true, nil
 		}
 	}
+	if parent := path.Dir(folder); parent != "." {
+		info, err := os.Lstat(manager.outputFile(parent))
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		if err == nil && !info.IsDir() {
+			return false, fmt.Errorf("%s is not a directory", parent)
+		}
+	}
 	_, err := os.Lstat(manager.outputFile(folder))
 	if os.IsNotExist(err) {
 		return false, nil

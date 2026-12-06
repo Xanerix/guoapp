@@ -1,5 +1,3 @@
-// Test-only interposition for the macOS renderer probe; never linked into the
-// app.
 #include <OpenGL/CGLIOSurface.h>
 #include <OpenGL/OpenGL.h>
 #include <libavutil/hwcontext.h>

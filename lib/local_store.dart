@@ -1617,8 +1617,6 @@ class LocalStore extends ChangeNotifier {
             : 'auto',
         if (data['themeMode'] case final String mode) 'themeMode': mode,
         if (data['language'] case final String language) 'language': language,
-        if (data['followSystemColor'] case final bool follow)
-          'followSystemColor': follow,
         if (ThemeColor.byName(data['themeColor']) case final color?)
           'themeColor': color.name,
         for (final key in _backupFlagDefaults.keys)

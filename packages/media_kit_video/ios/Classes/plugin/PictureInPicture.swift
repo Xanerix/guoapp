@@ -115,8 +115,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
       generation = nil
       finishSeek()
       if presenting, let timebase, timeline.valid {
-        // Preserve both the displayed image and its timestamp until the first
-        // frame of the new item establishes the episode-to-clock mapping.
         if !next.playing || !bridgeClockHandoff() {
           cancelClockHandoff(resetExpired: !next.playing)
           CMTimebaseSetRate(timebase, rate: 0)
@@ -145,8 +143,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
                     bridge: next.playing && next.continues)
         }
       } else if let timebase {
-        // Loading updates use zero position/duration. They must not rewind
-        // the last committed timeline before the new playlist identity arrives.
         if !next.playing || !bridgeClockHandoff() {
           cancelClockHandoff(resetExpired: !next.playing)
           CMTimebaseSetRate(timebase, rate: 0)
@@ -162,8 +158,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
       playing = next.playing
       invalidatePlaybackStateIfNeeded()
     }
-    // Standby playback is paused for preloading, but its play intent is true
-    // during autoplay. Reuse its decoded frame without waiting for play().
     let canSeed = previous == nil || previous?.handle != next.handle
     return canSeed && next.opened && !hasTimeline
   }
@@ -239,12 +233,9 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     guard let timebase else { return }
     if rate == 0, bridge, bridgeClockHandoff() { return }
     if rate > 0, clockHandoff != nil || clockHandoffExpired {
-      // Buffering held the image, not the presentation clock. Move the media
-      // mapping forward instead of rewinding the display layer on resume.
       timeline.align(position: position, clock: CMTimebaseGetTime(timebase))
       trace("clock-handoff resume clock=\(CMTimebaseGetTime(timebase).seconds)")
     }
-    // Do not restart the grace period on every zero-rate buffering update.
     if rate > 0 || !bridge { cancelClockHandoff() }
     let drift = abs(CMTimeSubtract(CMTimebaseGetTime(timebase), timeline.time(for: position)).seconds)
     if CMTimebaseGetRate(timebase) != rate || drift > 0.25 {
@@ -259,8 +250,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     nextTimeline.begin(position: next.position, duration: next.duration, continues: next.continues,
                        continuingAt: continuous ? CMTimebaseGetTime(timebase) : nil)
     guard let sample = makeSample(frame, at: nextTimeline.time(for: next.position)) else { return }
-    // Continuous PTS lets the next episode join the existing rendering queue.
-    // Flushing here would discard its preroll and expose a new playback start.
     guard layer.isReadyForMoreMediaData else { return }
     pendingFrame = nil
     generation = next.generation

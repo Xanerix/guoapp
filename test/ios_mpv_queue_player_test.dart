@@ -69,8 +69,6 @@ class _TrackedQueuePlayer extends IOSMpvQueuePlayer {
   }
 }
 
-// Opt-in integration coverage against real libmpv (headless video output).
-// MPV_QUEUE_INTEGRATION=1 flutter test test/ios_mpv_queue_player_test.dart
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final enabled = Platform.environment['MPV_QUEUE_INTEGRATION'] == '1';
@@ -172,9 +170,6 @@ void main() {
       final version = await player.getProperty('mpv-version');
       final expectedVersion = Platform.environment['MPV_EXPECTED_VERSION'];
       if (expectedVersion != null) expect(version, contains(expectedVersion));
-      // The pinned Apple build has no Lua/OSC. media_kit's initialization
-      // attempts to disable OSC anyway; keep this existing startup warning
-      // separate from errors during decryption and the queued transition.
       expect(
         errors,
         everyElement('error: property not found _setProperty(osc, 1)'),

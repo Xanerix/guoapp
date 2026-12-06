@@ -218,7 +218,6 @@ def _prepare(platform, arch):
     edit(source, 'scripts/ffmpeg/meson.build', "find_program('pkgconfig')",
          "find_program('pkg-config')")
 
-    # Newer Meson emits versioned dylibs without the names used by mbedtls.pc.
     edit(source, 'scripts/mbedtls/build.sh', '## install pkgconfig file',
          """for library in mbedtls mbedcrypto mbedx509; do
     unversioned="dist/lib/lib${library}.dylib"
@@ -235,7 +234,6 @@ done
 
     prepare_downloads(source)
 
-    # Use the host executable with isolated target package metadata.
     wrapper = source / 'guoapp-pkgconfig/bin/pkg-config'
     wrapper.parent.mkdir(parents=True, exist_ok=True)
     sdk = Path(subprocess.check_output(
@@ -253,7 +251,6 @@ done
                        + '${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}\nexec '
                        + shlex.quote(tools['pkgconf']) + ' "$@"\n')
     wrapper.chmod(0o755)
-    # Match the application's deployment targets for all C/C++ dependencies.
     text = cross_file.read_text()
     text = re.sub(r'-miphoneos-version-min=[0-9.]+', '-miphoneos-version-min=15.5', text)
     text = re.sub(r'-mios-simulator-version-min=[0-9.]+', '-mios-simulator-version-min=15.5', text)

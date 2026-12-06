@@ -76,6 +76,7 @@ class PictureInPicture extends ChangeNotifier {
   Timer? _timer;
   Map<String, Object>? _sent;
   IOSPictureInPicturePlayback? _iosSent;
+  DateTime? _iosSentAt;
   int _iosUpdate = 0;
   ({Rect bounds, bool maximized, bool fullScreen})? _macRestore;
 
@@ -214,14 +215,49 @@ class PictureInPicture extends ChangeNotifier {
     );
   }
 
+  bool _shouldCoalesceIOSUpdate(
+    IOSPictureInPicturePlayback previous,
+    IOSPictureInPicturePlayback next,
+    DateTime now,
+  ) {
+    if (previous == next) return true;
+    if (!identical(previous.player, next.player) ||
+        previous.generation != next.generation ||
+        previous.acceptingFrames != next.acceptingFrames ||
+        previous.opened != next.opened ||
+        previous.failed != next.failed ||
+        previous.playing != next.playing ||
+        previous.autoEnter != next.autoEnter ||
+        previous.continues != next.continues ||
+        previous.duration != next.duration ||
+        previous.rate != next.rate ||
+        next.rate <= 0) {
+      return false;
+    }
+    final sentAt = _iosSentAt;
+    if (sentAt == null) return false;
+    final elapsed = now.difference(sentAt);
+    if (elapsed >= const Duration(seconds: 1)) return false;
+    if (next.position < previous.position) return false;
+    final expectedMicros =
+        previous.position.inMicroseconds +
+        (elapsed.inMicroseconds * next.rate).round();
+    return (next.position.inMicroseconds - expectedMicros).abs() < 200000;
+  }
+
   void updateIOS(IOSPictureInPicturePlayback? playback) {
     if (!_ios || !_supported) return;
     if (playback == null) {
       clear();
       return;
     }
-    if (_iosSent == playback) return;
+    final now = DateTime.now();
+    if (_iosSent case final previous?
+        when _shouldCoalesceIOSUpdate(previous, playback, now)) {
+      return;
+    }
     _iosSent = playback;
+    _iosSentAt = now;
     unawaited(_sendIOSPlayback(playback, ++_iosUpdate));
   }
 
@@ -252,6 +288,7 @@ class PictureInPicture extends ChangeNotifier {
     if (_ios) {
       if (_iosSent == null) return;
       _iosSent = null;
+      _iosSentAt = null;
       _iosUpdate++;
     } else {
       if (_sent == null) return;
