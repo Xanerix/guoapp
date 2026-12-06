@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import plistlib
 import zipfile
@@ -54,6 +55,21 @@ def required(info, key):
     return value
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def source_url_for(channel, repository, tag, filename):
+    encoded = quote(filename, safe='')
+    if channel == 'stable':
+        return f'https://github.com/{repository}/releases/latest/download/{encoded}'
+    return f'https://github.com/{repository}/releases/download/{quote(tag, safe="")}/{encoded}'
+
+
 def main():
     parser = argparse.ArgumentParser(description='生成 AltStore / SideStore 更新源 JSON')
     parser.add_argument('--channel', choices=sorted(CHANNELS), required=True)
@@ -81,41 +97,54 @@ def main():
         f'https://github.com/{options.repository}/releases/download/'
         f'{quote(options.tag, safe="")}/{quote(ipa.name, safe="")}'
     )
+    release_date = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    size = ipa.stat().st_size
     channel = CHANNELS[options.channel]
     release = {
         'version': version,
         'buildVersion': build_version,
-        'date': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'date': release_date,
         'downloadURL': download_url,
-        'size': ipa.stat().st_size,
+        'size': size,
+        'sha256': sha256_file(ipa),
         'minOSVersion': minimum_os,
     }
     if description:
         release['localizedDescription'] = description
+    app_entry = {
+        'name': DISPLAY_NAME,
+        'bundleIdentifier': bundle_identifier,
+        'developerName': DEVELOPER_NAME,
+        'subtitle': channel['subtitle'],
+        'localizedDescription': DESCRIPTION,
+        'iconURL': icon_url,
+        'tintColor': TINT_COLOR,
+        'category': 'entertainment',
+        'beta': options.channel == 'nightly',
+        'version': version,
+        'versionDate': release_date,
+        'downloadURL': download_url,
+        'size': size,
+        'screenshots': [],
+        'appPermissions': {'entitlements': [], 'privacy': {}},
+        'versions': [release],
+    }
+    if description:
+        app_entry['versionDescription'] = description
     source = {
         'name': channel['name'],
         'identifier': channel['identifier'],
+        'sourceURL': source_url_for(
+            options.channel, options.repository, options.tag, options.output.name
+        ),
         'subtitle': channel['subtitle'],
         'description': DESCRIPTION,
         'iconURL': icon_url,
         'website': f'https://github.com/{options.repository}',
         'tintColor': TINT_COLOR,
         'featuredApps': [bundle_identifier],
-        'apps': [
-            {
-                'name': DISPLAY_NAME,
-                'bundleIdentifier': bundle_identifier,
-                'developerName': DEVELOPER_NAME,
-                'subtitle': channel['subtitle'],
-                'localizedDescription': DESCRIPTION,
-                'iconURL': icon_url,
-                'tintColor': TINT_COLOR,
-                'category': 'entertainment',
-                'screenshots': [],
-                'appPermissions': {'entitlements': [], 'privacy': {}},
-                'versions': [release],
-            }
-        ],
+        'apps': [app_entry],
+        'news': [],
     }
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(
