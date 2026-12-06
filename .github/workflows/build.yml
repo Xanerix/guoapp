@@ -225,12 +225,15 @@ jobs:
           if ! command -v pod >/dev/null 2>&1; then
             brew install cocoapods
           fi
+          brew install cmake pkgconf
           pod --version
           go version
           flutter --version
           flutter precache --ios
       - name: Build unsigned iOS packages
-        run: python scripts/build_ios.py
+        run: |
+          python -m pip install -r native/darwin_mpv/requirements.txt
+          python scripts/build_ios.py
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned
@@ -258,13 +261,16 @@ jobs:
           if ! command -v pod >/dev/null 2>&1; then
             brew install cocoapods
           fi
+          brew install cmake pkgconf
           pod --version
           python -m pip install dmgbuild Pillow
           go version
           flutter --version
           flutter precache --macos
       - name: Build macOS packages
-        run: python scripts/build_macos.py
+        run: |
+          python -m pip install -r native/darwin_mpv/requirements.txt
+          python scripts/build_macos.py
       - uses: actions/upload-artifact@v4
         with:
           name: macos

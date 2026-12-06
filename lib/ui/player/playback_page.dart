@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../app_device.dart';
 import '../../app_language.dart';
+import '../../diary_service.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
@@ -40,7 +41,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   bool _shown = false;
   bool _locked = false;
   Player? _bound;
-  StreamSubscription<bool>? _playing;
+  final _playbackStreams = <StreamSubscription<Object>>[];
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -57,6 +58,8 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _padFullscreen.addListener(_padFullscreenChanged);
     _pip.addListener(_pipChanged);
     _pip.onAction = _action;
+    _pip.onDiagnostic = _recordPiPDiagnostic;
+    if (Platform.isIOS) _pip.onSeek = _seekInPictureInPicture;
     _bind();
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
   }
@@ -66,9 +69,11 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _session.removeListener(_changed);
     _pip.removeListener(_pipChanged);
     if (_pip.onAction == _action) _pip.onAction = null;
+    if (_pip.onDiagnostic == _recordPiPDiagnostic) _pip.onDiagnostic = null;
+    if (_pip.onSeek == _seekInPictureInPicture) _pip.onSeek = null;
     _pip.clear();
     if (_pip.window) unawaited(_restore());
-    unawaited(_playing?.cancel());
+    _unbind();
     _pageScope.dispose();
     if (_padFullscreen.value) _applyPadFullscreen(false);
     _padFullscreen.dispose();
@@ -108,32 +113,133 @@ class _PlaybackPageState extends State<PlaybackPage> {
   void _bind() {
     final player = _session.player;
     if (identical(player, _bound)) return;
+    _unbind();
     _bound = player;
-    unawaited(_playing?.cancel());
-    _playing = player.stream.playing.listen((_) => _sync());
+    final stream = player.stream;
+    for (final changes in <Stream<Object>>[
+      stream.playing,
+      if (Platform.isIOS) ...[
+        stream.position,
+        stream.duration,
+        stream.buffering,
+        stream.rate,
+        stream.completed,
+      ],
+    ]) {
+      _playbackStreams.add(changes.listen((_) => _sync()));
+    }
+  }
+
+  void _unbind() {
+    for (final subscription in _playbackStreams) {
+      unawaited(subscription.cancel());
+    }
+    _playbackStreams.clear();
   }
 
   void _sync() {
     if (!mounted) return;
     final session = _session;
-    final playing = session.player.state.playing;
-    final iosVideo =
-        Platform.isIOS &&
+    final state = session.player.state;
+    final autoEnter =
+        state.playing &&
+        !_television &&
         !session.audio &&
-        (session.ready && session.aspectKnown || _pip.active);
-    _pip.update(
-      aspectRatio: session.aspectRatio,
-      playing: playing,
-      hasPrevious: session.hasPrevious,
-      hasNext: session.hasNext,
-      iosPlayer: iosVideo ? session.player : null,
-      autoEnter:
-          playing &&
-          !_television &&
-          !_audio &&
-          widget.store.playbackPreferences.autoPictureInPicture,
-    );
+        widget.store.playbackPreferences.autoPictureInPicture;
+    if (Platform.isIOS) {
+      final opened = session.videoOpened;
+      final hasVideo =
+          !session.audio && (opened && session.aspectKnown || _pip.active);
+      final playing = !session.paused && session.error == null;
+      _pip.updateIOS(
+        hasVideo
+            ? (
+                player: session.player,
+                generation: session.videoGeneration,
+                acceptingFrames: opened || session.openingVideo,
+                opened: opened,
+                failed: session.error != null,
+                playing: playing,
+                autoEnter: opened && autoEnter,
+                continues:
+                    !session.sleepAtEpisodeEnd &&
+                    (session.hasNext || session.detail.nextSeason != null),
+                position: opened ? state.position : Duration.zero,
+                duration: opened ? state.duration : Duration.zero,
+                rate:
+                    opened &&
+                        playing &&
+                        state.playing &&
+                        !state.buffering &&
+                        !state.completed
+                    ? state.rate
+                    : 0.0,
+              )
+            : null,
+      );
+    } else {
+      _pip.update(
+        aspectRatio: session.aspectRatio,
+        playing: state.playing,
+        hasPrevious: session.hasPrevious,
+        hasNext: session.hasNext,
+        autoEnter: autoEnter,
+      );
+    }
     _pip.resize(session.aspectRatio);
+  }
+
+  void _recordPiPDiagnostic(String message) {
+    DiaryService.add('[PiP] $message');
+    unawaited(
+      _session.repository
+          .recordVideoDiagnostic('PiP $message')
+          .catchError((Object _) {}),
+    );
+  }
+
+  Future<Duration?> _seekInPictureInPicture(
+    int generation,
+    Duration offset,
+  ) async {
+    final session = _session;
+    bool current() =>
+        mounted &&
+        _pip.systemWindowActive &&
+        generation == session.videoGeneration &&
+        session.videoOpened;
+
+    if (!current()) return null;
+    final player = session.player;
+    final state = player.state;
+    if (state.duration <= Duration.zero) return null;
+    final target = Duration(
+      microseconds: (state.position + offset).inMicroseconds.clamp(
+        0,
+        state.duration.inMicroseconds,
+      ),
+    );
+    const tolerance = Duration(milliseconds: 600);
+    bool reached(Duration position) => (position - target).abs() <= tolerance;
+
+    if (target == state.position) return state.position;
+    if (!await session.seekTo(target) || !current()) return null;
+    if (!reached(player.state.position)) {
+      final reachedTarget = Completer<void>();
+      final subscription = player.stream.position.listen((position) {
+        if (!reachedTarget.isCompleted && (!current() || reached(position))) {
+          reachedTarget.complete();
+        }
+      });
+      try {
+        await reachedTarget.future.timeout(const Duration(seconds: 3));
+      } on TimeoutException {
+        return null;
+      } finally {
+        await subscription.cancel();
+      }
+    }
+    return current() ? player.state.position : null;
   }
 
   void _pipChanged() {
@@ -160,9 +266,13 @@ class _PlaybackPageState extends State<PlaybackPage> {
   void _action(String action) {
     switch (action) {
       case 'play':
-        if (!_session.player.state.playing) _session.togglePlayback();
+        if (_session.paused || !_session.player.state.playing) {
+          _session.setPlaying(true);
+        }
       case 'pause':
-        if (_session.player.state.playing) _session.togglePlayback();
+        if (!_session.paused || _session.player.state.playing) {
+          _session.setPlaying(false);
+        }
       case 'toggle':
         _session.togglePlayback();
       case 'previous':

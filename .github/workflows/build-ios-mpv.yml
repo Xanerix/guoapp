@@ -1,4 +1,4 @@
-name: Build iOS prebuilt libmpv
+name: Build Apple libmpv dependencies
 
 on:
   workflow_dispatch:
@@ -17,8 +17,11 @@ permissions:
 
 jobs:
   build:
+    strategy:
+      matrix:
+        platform: [ios, macos, iossimulator]
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,27 +37,30 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
-          brew install meson ninja cmake pkgconf
+          brew install cmake pkgconf
+          python -m pip install -r native/darwin_mpv/requirements.txt
           flutter pub get --enforce-lockfile
-      - name: Build and package iOS libmpv
+      - name: Build and package Apple libmpv
         id: build
         env:
           ASSET_TAG: ${{ inputs.asset_tag }}
+          MPV_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           tag="${ASSET_TAG:-$(date -u +%Y%m%d)}"
-          asset="mpv-ios-arm64-v0.6.0-${tag}.tar.gz"
-          output="dist/ios-mpv/${asset}"
-          line="$(python native/ios_mpv/build.py --from-source --package "${output}")"
-          sha256="${line##* }"
+          arch=universal
+          if [[ "${MPV_PLATFORM}" == ios ]]; then arch=arm64; fi
+          asset="mpv-${MPV_PLATFORM}-${arch}-0.42.0-${tag}.tar.gz"
+          output="dist/apple-mpv/${asset}"
+          python native/darwin_mpv/build.py --platform "${MPV_PLATFORM}" --arch "${arch}" --package "${output}"
+          sha256="$(shasum -a 256 "${output}" | cut -d ' ' -f 1)"
           echo "asset=${asset}" >> "$GITHUB_OUTPUT"
           echo "path=${output}" >> "$GITHUB_OUTPUT"
           echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
-          echo "已打包 ${asset} (SHA256: ${sha256})"
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-prebuilt-libmpv
-          path: dist/ios-mpv/*
+          name: apple-libmpv-${{ matrix.platform }}
+          path: dist/apple-mpv/*
           if-no-files-found: error
           retention-days: 14
       - name: Upload to ios-native-deps prerelease
@@ -74,4 +80,4 @@ jobs:
               --title "iOS 构建依赖镜像" \
               --notes "iOS 构建用的原生依赖镜像，不是应用发布。"
           fi
-          echo "已上传 ${ASSET_NAME} 到 ios-native-deps，更新 native/ios_mpv/build.py 中 PREBUILT_ASSET=${ASSET_NAME} 与 PREBUILT_SHA256=${ASSET_SHA256} 即可生效。"
+          echo "已上传完整依赖集 ${ASSET_NAME} (SHA256: ${ASSET_SHA256})；不可与旧版本框架混用。"

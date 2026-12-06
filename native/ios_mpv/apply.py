@@ -1,4 +1,4 @@
-"""Add GuoApp's pixel-buffer render backend to an mpv 0.36.0 source tree."""
+"""Add GuoApp's pixel-buffer render backend to an mpv 0.42.0 source tree."""
 
 import argparse
 from pathlib import Path
@@ -12,7 +12,7 @@ def apply(source: Path) -> None:
     include = '#include "guoapp_pixelbuffer.inc"'
     if include not in original:
         if original.count(marker) != 1:
-            raise SystemExit('Expected the mpv 0.36.0 render backend registry')
+            raise SystemExit('Expected the mpv render backend registry')
         updated = original.replace(
             marker,
             '#include "config.h"\n#if HAVE_IOS_GL\n' + include + '\n#endif\n\n' + marker

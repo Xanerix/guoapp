@@ -11,6 +11,7 @@ class FakeSeamlessPlatform extends PlatformPlayer
   var clearCalls = 0;
   var advanceCalls = 0;
   var speedBytesPerSecond = 0;
+  Object? enqueueError;
   final _transitions = StreamController<({String tag, bool auto})>.broadcast(
     sync: true,
   );
@@ -29,6 +30,7 @@ class FakeSeamlessPlatform extends PlatformPlayer
     Map<String, String> headers = const {},
     required String tag,
   }) async {
+    if (enqueueError case final error?) throw error;
     queued.add((url: url, headers: headers, tag: tag));
   }
 

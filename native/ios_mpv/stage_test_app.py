@@ -18,6 +18,13 @@ def prepare_framework_binary(original: Path, library: Path, output: Path) -> Non
     framework_paths = re.findall(r'\s(@rpath/(\w+)\.framework/\w+)\s', original_dependencies)
     paths_by_name = {name.lower(): path for path, name in framework_paths}
     library_dependencies = run('otool', '-L', str(library)).decode().splitlines()[2:]
+    # A matching basename does not imply that the bundled library is new enough.
+    # Reject standalone swaps that require newer dependencies; use the full build.
+    original_versions = {}
+    for line in original_dependencies.splitlines()[2:]:
+        match = re.search(r'@rpath/(\w+)\.framework/\w+ .*current version ([0-9.]+)', line)
+        if match:
+            original_versions[match[1].lower()] = tuple(map(int, match[2].split('.')))
     changes = []
     for line in library_dependencies:
         dependency = line.strip().split(' (compatibility version', 1)[0]
@@ -26,6 +33,10 @@ def prepare_framework_binary(original: Path, library: Path, output: Path) -> Non
         dylib_name = re.fullmatch(r'lib(\w+)\.\d+\.dylib', Path(dependency).name)
         if dylib_name is None:
             raise SystemExit(f'Unexpected dependency: {dependency}')
+        required = re.search(r'current version ([0-9.]+)', line)
+        bundled = original_versions.get(dylib_name[1].lower())
+        if required and bundled and tuple(map(int, required[1].split('.'))) > bundled:
+            raise SystemExit(f'{dependency} requires newer bundled dependencies; build the full Apple framework set')
         framework = paths_by_name.get(dylib_name[1].lower())
         if framework is None:
             raise SystemExit(f'No bundled framework for {dependency}')
