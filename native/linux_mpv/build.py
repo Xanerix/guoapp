@@ -78,7 +78,12 @@ SOURCES = {
 }
 
 PREBUILT_BASE = 'https://github.com/Xanerix/guoapp/releases/download/linux-native-deps'
-PREBUILT_ASSETS: dict[str, tuple[str, str]] = {}
+PREBUILT_ASSETS: dict[str, tuple[str, str]] = {
+    'x86_64': (
+        'mpv-linux-x86_64-0.42.0-20261206.tar.gz',
+        'b9544e882e2fda7ac4f0e1247e7e39705982ecfd5f3cea476fdee917e1a98ae1',
+    ),
+}
 
 
 def run(*args, **kwargs):
