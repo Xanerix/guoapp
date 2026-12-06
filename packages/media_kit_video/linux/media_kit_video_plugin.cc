@@ -91,17 +91,22 @@ static void media_kit_video_plugin_handle_method_call(
           } IdleCallbackData;
           
           IdleCallbackData* idle_data = g_new0(IdleCallbackData, 1);
-          idle_data->channel = channel;
+          idle_data->channel = FL_METHOD_CHANNEL(g_object_ref(channel));
           idle_data->result = result;
 
-          // `fl_method_channel_invoke_method` should be called from PlatformThread.
-          g_idle_add([](gpointer user_data) -> gboolean {
-            IdleCallbackData* idle_data = (IdleCallbackData*)user_data;
-            fl_method_channel_invoke_method(idle_data->channel, "VideoOutput.Resize", 
-                                          idle_data->result, NULL, NULL, NULL);
-            g_free(idle_data);
-            return G_SOURCE_REMOVE;
-          }, idle_data);
+          g_idle_add(
+              [](gpointer user_data) -> gboolean {
+                IdleCallbackData* idle_data = (IdleCallbackData*)user_data;
+                fl_method_channel_invoke_method(idle_data->channel,
+                                                "VideoOutput.Resize",
+                                                idle_data->result, NULL, NULL,
+                                                NULL);
+                fl_value_unref(idle_data->result);
+                g_object_unref(idle_data->channel);
+                g_free(idle_data);
+                return G_SOURCE_REMOVE;
+              },
+              idle_data);
         },
         data);
     FlValue* result = fl_value_new_null();
@@ -151,6 +156,8 @@ static void media_kit_video_plugin_handle_method_call(
 }
 
 static void media_kit_video_plugin_dispose(GObject* object) {
+  MediaKitVideoPlugin* self = MEDIA_KIT_VIDEO_PLUGIN(object);
+  g_clear_object(&self->video_output_manager);
   G_OBJECT_CLASS(media_kit_video_plugin_parent_class)->dispose(object);
 }
 

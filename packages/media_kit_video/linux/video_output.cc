@@ -11,9 +11,176 @@
 #include "include/media_kit_video/texture_sw.h"
 
 #include <epoxy/egl.h>
-#include <epoxy/glx.h>
+#include <epoxy/gl.h>
 #include <gdk/gdkwayland.h>
 #include <gdk/gdkx.h>
+
+#ifndef EGL_PLATFORM_X11_KHR
+#define EGL_PLATFORM_X11_KHR 0x31D5
+#endif
+#ifndef EGL_PLATFORM_WAYLAND_KHR
+#define EGL_PLATFORM_WAYLAND_KHR 0x31D8
+#endif
+#ifndef EGL_OPENGL_ES3_BIT
+#define EGL_OPENGL_ES3_BIT 0x0040
+#endif
+
+typedef EGLDisplay (*PFNEGLGETPLATFORMDISPLAYEXTPROC)(
+    EGLenum platform,
+    void* native_display,
+    const EGLint* attrib_list);
+
+typedef struct {
+  EGLDisplay egl_display;
+  EGLSurface egl_draw;
+  EGLSurface egl_read;
+  EGLContext egl_context;
+  GdkGLContext* gdk_context;
+} SavedGLContext;
+
+static SavedGLContext save_and_clear_gl_context(void) {
+  SavedGLContext saved = {
+      eglGetCurrentDisplay(),
+      eglGetCurrentSurface(EGL_DRAW),
+      eglGetCurrentSurface(EGL_READ),
+      eglGetCurrentContext(),
+      gdk_gl_context_get_current(),
+  };
+  if (saved.gdk_context != NULL) {
+    g_object_ref(saved.gdk_context);
+    if (saved.egl_context == EGL_NO_CONTEXT) {
+      gdk_gl_context_clear_current();
+    }
+  }
+  return saved;
+}
+
+static void restore_gl_context(EGLDisplay fallback_display,
+                               SavedGLContext* saved) {
+  if (saved->egl_display != EGL_NO_DISPLAY &&
+      saved->egl_context != EGL_NO_CONTEXT) {
+    eglMakeCurrent(saved->egl_display, saved->egl_draw, saved->egl_read,
+                   saved->egl_context);
+  } else {
+    if (fallback_display != EGL_NO_DISPLAY) {
+      eglMakeCurrent(fallback_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                     EGL_NO_CONTEXT);
+    }
+    if (saved->gdk_context != NULL) {
+      gdk_gl_context_make_current(saved->gdk_context);
+    }
+  }
+  g_clear_object(&saved->gdk_context);
+}
+
+static EGLDisplay acquire_egl_display(GdkDisplay* gdk_display) {
+  EGLDisplay current = eglGetCurrentDisplay();
+  if (current != EGL_NO_DISPLAY) {
+    return current;
+  }
+  auto get_platform_display =
+      (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress(
+          "eglGetPlatformDisplayEXT");
+  EGLDisplay display = EGL_NO_DISPLAY;
+  if (gdk_display != NULL && GDK_IS_WAYLAND_DISPLAY(gdk_display)) {
+    void* wl = gdk_wayland_display_get_wl_display(gdk_display);
+    if (wl != NULL) {
+      if (get_platform_display != NULL) {
+        display = get_platform_display(EGL_PLATFORM_WAYLAND_KHR, wl, NULL);
+      }
+      if (display == EGL_NO_DISPLAY) {
+        display = eglGetDisplay((EGLNativeDisplayType)wl);
+      }
+    }
+  } else if (gdk_display != NULL && GDK_IS_X11_DISPLAY(gdk_display)) {
+    void* x11 = gdk_x11_display_get_xdisplay(gdk_display);
+    if (x11 != NULL) {
+      if (get_platform_display != NULL) {
+        display = get_platform_display(EGL_PLATFORM_X11_KHR, x11, NULL);
+      }
+      if (display == EGL_NO_DISPLAY) {
+        display = eglGetDisplay((EGLNativeDisplayType)x11);
+      }
+    }
+  }
+  if (display == EGL_NO_DISPLAY) {
+    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  }
+  if (display != EGL_NO_DISPLAY && !eglInitialize(display, NULL, NULL)) {
+    return EGL_NO_DISPLAY;
+  }
+  return display;
+}
+
+static EGLConfig choose_egl_config(EGLDisplay display,
+                                   EGLContext flutter_context,
+                                   gboolean require_pbuffer) {
+  EGLConfig config = NULL;
+  EGLint num_configs = 0;
+  if (!require_pbuffer && flutter_context != EGL_NO_CONTEXT) {
+    EGLint config_id = 0;
+    if (eglQueryContext(display, flutter_context, EGL_CONFIG_ID, &config_id)) {
+      EGLint attribs[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
+      if (eglChooseConfig(display, attribs, &config, 1, &num_configs) &&
+          num_configs > 0) {
+        return config;
+      }
+    }
+  }
+  const EGLint surface_type =
+      require_pbuffer ? EGL_PBUFFER_BIT : EGL_DONT_CARE;
+  const EGLint es3_rgba[] = {
+      EGL_SURFACE_TYPE, surface_type,
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+      EGL_RED_SIZE, 8,
+      EGL_GREEN_SIZE, 8,
+      EGL_BLUE_SIZE, 8,
+      EGL_ALPHA_SIZE, 8,
+      EGL_NONE,
+  };
+  if (eglChooseConfig(display, es3_rgba, &config, 1, &num_configs) &&
+      num_configs > 0) {
+    return config;
+  }
+  const EGLint es2_rgba[] = {
+      EGL_SURFACE_TYPE, surface_type,
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+      EGL_RED_SIZE, 8,
+      EGL_GREEN_SIZE, 8,
+      EGL_BLUE_SIZE, 8,
+      EGL_ALPHA_SIZE, 8,
+      EGL_NONE,
+  };
+  if (eglChooseConfig(display, es2_rgba, &config, 1, &num_configs) &&
+      num_configs > 0) {
+    return config;
+  }
+  const EGLint es2_rgb[] = {
+      EGL_SURFACE_TYPE, surface_type,
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+      EGL_RED_SIZE, 8,
+      EGL_GREEN_SIZE, 8,
+      EGL_BLUE_SIZE, 8,
+      EGL_NONE,
+  };
+  if (eglChooseConfig(display, es2_rgb, &config, 1, &num_configs) &&
+      num_configs > 0) {
+    return config;
+  }
+  return NULL;
+}
+
+static EGLContext create_isolated_egl_context(EGLDisplay display,
+                                              EGLConfig config) {
+  const EGLint es3_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  EGLContext context =
+      eglCreateContext(display, config, EGL_NO_CONTEXT, es3_attribs);
+  if (context != EGL_NO_CONTEXT) {
+    return context;
+  }
+  const EGLint es2_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+  return eglCreateContext(display, config, EGL_NO_CONTEXT, es2_attribs);
+}
 
 struct _VideoOutput {
   GObject parent_instance;
@@ -39,64 +206,70 @@ G_DEFINE_TYPE(VideoOutput, video_output, G_TYPE_OBJECT)
 
 static void video_output_dispose(GObject* object) {
   VideoOutput* self = VIDEO_OUTPUT(object);
-  self->destroyed = TRUE;
-  
-  // Make sure that no more callbacks are invoked from mpv.
-  if (self->render_context) {
-    mpv_render_context_set_update_callback(self->render_context, NULL, NULL);
+  if (!self->destroyed) {
+    self->destroyed = TRUE;
+
+    if (self->render_context) {
+      mpv_render_context_set_update_callback(self->render_context, NULL, NULL);
+    }
+
+    if (self->texture_gl) {
+      fl_texture_registrar_unregister_texture(self->texture_registrar,
+                                              FL_TEXTURE(self->texture_gl));
+
+      SavedGLContext saved = save_and_clear_gl_context();
+
+      if (self->render_context != NULL) {
+        if (self->egl_context != EGL_NO_CONTEXT) {
+          eglMakeCurrent(self->egl_display, self->egl_surface,
+                         self->egl_surface, self->egl_context);
+        }
+        mpv_render_context_free(self->render_context);
+        self->render_context = NULL;
+        if (self->egl_display != EGL_NO_DISPLAY) {
+          eglMakeCurrent(self->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                         EGL_NO_CONTEXT);
+        }
+      }
+
+      g_clear_object(&self->texture_gl);
+
+      if (self->egl_context != EGL_NO_CONTEXT) {
+        eglDestroyContext(self->egl_display, self->egl_context);
+        self->egl_context = EGL_NO_CONTEXT;
+      }
+      if (self->egl_surface != EGL_NO_SURFACE) {
+        eglDestroySurface(self->egl_display, self->egl_surface);
+        self->egl_surface = EGL_NO_SURFACE;
+      }
+
+      restore_gl_context(self->egl_display, &saved);
+    }
+
+    if (self->texture_sw) {
+      fl_texture_registrar_unregister_texture(self->texture_registrar,
+                                              FL_TEXTURE(self->texture_sw));
+      if (self->render_context != NULL) {
+        mpv_render_context_free(self->render_context);
+        self->render_context = NULL;
+      }
+      g_clear_object(&self->texture_sw);
+      g_clear_pointer(&self->pixel_buffer, g_free);
+    }
   }
 
-  // H/W
-  if (self->texture_gl) {
-    fl_texture_registrar_unregister_texture(self->texture_registrar,
-                                            FL_TEXTURE(self->texture_gl));
-    
-    // Save Flutter's current context before cleanup
-    EGLDisplay current_display = eglGetCurrentDisplay();
-    EGLContext flutter_context = eglGetCurrentContext();
-    EGLSurface flutter_draw_surface = eglGetCurrentSurface(EGL_DRAW);
-    EGLSurface flutter_read_surface = eglGetCurrentSurface(EGL_READ);
-    
-    // Free mpv_render_context with our own isolated EGL context
-    if (self->render_context != NULL) {
-      if (self->egl_context != EGL_NO_CONTEXT) {
-        eglMakeCurrent(self->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, self->egl_context);
-      }
-      mpv_render_context_free(self->render_context);
-      self->render_context = NULL;
-      
-      // Restore Flutter's context
-      if (flutter_context != EGL_NO_CONTEXT) {
-        eglMakeCurrent(current_display, flutter_draw_surface, flutter_read_surface, flutter_context);
-      }
-    }
-    
-    // Clean up EGL resources
-    if (self->egl_context != EGL_NO_CONTEXT) {
-      eglDestroyContext(self->egl_display, self->egl_context);
-      self->egl_context = EGL_NO_CONTEXT;
-    }
-    
-    g_object_unref(self->texture_gl);
-  }
-  // S/W
-  if (self->texture_sw) {
-    fl_texture_registrar_unregister_texture(self->texture_registrar,
-                                            FL_TEXTURE(self->texture_sw));
-    g_free(self->pixel_buffer);
-    g_object_unref(self->texture_sw);
-    if (self->render_context != NULL) {
-      mpv_render_context_free(self->render_context);
-      self->render_context = NULL;
-    }
-  }
-  
-  g_mutex_clear(&self->mutex);
   G_OBJECT_CLASS(video_output_parent_class)->dispose(object);
+}
+
+static void video_output_finalize(GObject* object) {
+  VideoOutput* self = VIDEO_OUTPUT(object);
+  g_mutex_clear(&self->mutex);
+  G_OBJECT_CLASS(video_output_parent_class)->finalize(object);
 }
 
 static void video_output_class_init(VideoOutputClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = video_output_dispose;
+  G_OBJECT_CLASS(klass)->finalize = video_output_finalize;
 }
 
 static void video_output_init(VideoOutput* self) {
@@ -140,59 +313,63 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
   // mpv_set_option_string(self->handle, "video-timing-offset", "0");
   gboolean hardware_acceleration_supported = FALSE;
   if (self->configuration.enable_hardware_acceleration) {
-    // Get Flutter's current EGL display (DO NOT share context)
-    EGLDisplay flutter_display = eglGetCurrentDisplay();
-    EGLContext flutter_context = eglGetCurrentContext();
-    EGLSurface flutter_draw_surface = eglGetCurrentSurface(EGL_DRAW);
-    EGLSurface flutter_read_surface = eglGetCurrentSurface(EGL_READ);
-    
-    if (flutter_display != EGL_NO_DISPLAY && flutter_context != EGL_NO_CONTEXT) {
-      self->egl_display = flutter_display;
-      
-      // Bind OpenGL ES API (Flutter uses OpenGL ES on Linux)
+    SavedGLContext saved = save_and_clear_gl_context();
+
+    GdkDisplay* gdk_display = gdk_display_get_default();
+    self->egl_display = acquire_egl_display(gdk_display);
+
+    if (self->egl_display != EGL_NO_DISPLAY) {
       eglBindAPI(EGL_OPENGL_ES_API);
-      
-      // Query Flutter's EGL config and reuse it for compatibility
-      EGLConfig config = NULL;
-      EGLint config_id = 0;
-      
-      if (eglQueryContext(self->egl_display, flutter_context, EGL_CONFIG_ID, &config_id)) {
-        g_print("media_kit: VideoOutput: Flutter's EGL config ID: %d\n", config_id);
-        
-        // Get Flutter's exact config
-        EGLint num_configs = 0;
-        EGLint config_attribs[] = { EGL_CONFIG_ID, config_id, EGL_NONE };
-        
-        if (eglChooseConfig(self->egl_display, config_attribs, &config, 1, &num_configs) && num_configs > 0) {
-          g_print("media_kit: VideoOutput: Using Flutter's EGL config.\n");
-        } else {
-          g_printerr("media_kit: VideoOutput: Failed to get Flutter's EGL config by ID.\n");
-          config = NULL;
-        }
-      } else {
-        g_printerr("media_kit: VideoOutput: Failed to query Flutter's EGL config ID.\n");
-      }
-      
-      if (config != NULL) {        
-        // Create an isolated EGL context (NOT shared with Flutter)
-        // This prevents OpenGL state pollution and resource contention
-        EGLint context_attribs[] = {
-            EGL_CONTEXT_CLIENT_VERSION, 2,
-            EGL_NONE,
-        };
-        
-        self->egl_context = eglCreateContext(self->egl_display, config, 
-                                             EGL_NO_CONTEXT, context_attribs);
-        
+      EGLConfig config =
+          choose_egl_config(self->egl_display, saved.egl_context, FALSE);
+
+      if (config != NULL) {
+        self->egl_context =
+            create_isolated_egl_context(self->egl_display, config);
+
         if (self->egl_context != EGL_NO_CONTEXT) {
-          // Make our isolated context current for initialization (surfaceless)
-          if (eglMakeCurrent(self->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, self->egl_context)) {
-            // Create texture with our isolated context
+          gboolean context_current = eglMakeCurrent(
+              self->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+              self->egl_context);
+          EGLint make_current_error =
+              context_current ? EGL_SUCCESS : eglGetError();
+          if (!context_current) {
+            EGLConfig pbuffer_config =
+                choose_egl_config(self->egl_display, EGL_NO_CONTEXT, TRUE);
+            if (pbuffer_config != NULL) {
+              EGLContext pbuffer_context = create_isolated_egl_context(
+                  self->egl_display, pbuffer_config);
+              if (pbuffer_context != EGL_NO_CONTEXT) {
+                const EGLint pbuffer_attribs[] = {
+                    EGL_WIDTH, 1,
+                    EGL_HEIGHT, 1,
+                    EGL_NONE,
+                };
+                EGLSurface pbuffer_surface = eglCreatePbufferSurface(
+                    self->egl_display, pbuffer_config, pbuffer_attribs);
+                if (pbuffer_surface != EGL_NO_SURFACE &&
+                    eglMakeCurrent(self->egl_display, pbuffer_surface,
+                                   pbuffer_surface, pbuffer_context)) {
+                  eglDestroyContext(self->egl_display, self->egl_context);
+                  self->egl_context = pbuffer_context;
+                  self->egl_surface = pbuffer_surface;
+                  context_current = TRUE;
+                } else {
+                  make_current_error = eglGetError();
+                  if (pbuffer_surface != EGL_NO_SURFACE) {
+                    eglDestroySurface(self->egl_display, pbuffer_surface);
+                  }
+                  eglDestroyContext(self->egl_display, pbuffer_context);
+                }
+              }
+            }
+          }
+
+          if (context_current) {
             if (texture_gl_egl_image_supported()) {
               self->texture_gl = texture_gl_new(self);
               if (fl_texture_registrar_register_texture(
                       texture_registrar, FL_TEXTURE(self->texture_gl))) {
-                // Initialize mpv with our isolated EGL context
                 mpv_opengl_init_params gl_init_params{
                     [](auto, auto name) {
                       return (void*)eglGetProcAddress(name);
@@ -201,23 +378,27 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                 };
 
                 mpv_render_param params[] = {
-                    {MPV_RENDER_PARAM_API_TYPE, (void*)MPV_RENDER_API_TYPE_OPENGL},
-                    {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, (void*)&gl_init_params},
+                    {MPV_RENDER_PARAM_API_TYPE,
+                     (void*)MPV_RENDER_API_TYPE_OPENGL},
+                    {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                     (void*)&gl_init_params},
                     {MPV_RENDER_PARAM_INVALID, (void*)0},
                     {MPV_RENDER_PARAM_INVALID, (void*)0},
                 };
 
-                // VAAPI acceleration requires passing X11/Wayland display
-                GdkDisplay* display = gdk_display_get_default();
-                if (GDK_IS_WAYLAND_DISPLAY(display)) {
+                if (gdk_display != NULL &&
+                    GDK_IS_WAYLAND_DISPLAY(gdk_display)) {
                   params[2].type = MPV_RENDER_PARAM_WL_DISPLAY;
-                  params[2].data = gdk_wayland_display_get_wl_display(display);
-                } else if (GDK_IS_X11_DISPLAY(display)) {
+                  params[2].data =
+                      gdk_wayland_display_get_wl_display(gdk_display);
+                } else if (gdk_display != NULL &&
+                           GDK_IS_X11_DISPLAY(gdk_display)) {
                   params[2].type = MPV_RENDER_PARAM_X11_DISPLAY;
-                  params[2].data = gdk_x11_display_get_xdisplay(display);
+                  params[2].data = gdk_x11_display_get_xdisplay(gdk_display);
                 }
 
-                if (mpv_render_context_create(&self->render_context, self->handle, params) == 0) {
+                if (mpv_render_context_create(&self->render_context,
+                                              self->handle, params) == 0) {
                   mpv_render_context_set_update_callback(
                       self->render_context,
                       [](void* data) {
@@ -226,16 +407,33 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                           return;
                         }
                         fl_texture_registrar_mark_texture_frame_available(
-                            self->texture_registrar, FL_TEXTURE(self->texture_gl));
+                            self->texture_registrar,
+                            FL_TEXTURE(self->texture_gl));
                       },
                       self);
                   hardware_acceleration_supported = TRUE;
-                  g_print("media_kit: VideoOutput: H/W rendering with isolated EGL context.\n");
+                  const char* backend =
+                      gdk_display != NULL && GDK_IS_WAYLAND_DISPLAY(gdk_display)
+                          ? "Wayland"
+                          : (gdk_display != NULL &&
+                                     GDK_IS_X11_DISPLAY(gdk_display)
+                                 ? "X11"
+                                 : "EGL");
+                  const char* version = (const char*)glGetString(GL_VERSION);
+                  const char* renderer = (const char*)glGetString(GL_RENDERER);
+                  g_print(
+                      "media_kit: VideoOutput: H/W rendering with isolated EGL "
+                      "context (%s, %s, %s).\n",
+                      backend, version ? version : "unknown",
+                      renderer ? renderer : "unknown");
                 } else {
-                  g_printerr("media_kit: VideoOutput: Failed to create mpv_render_context.\n");
+                  g_printerr(
+                      "media_kit: VideoOutput: Failed to create "
+                      "mpv_render_context.\n");
                 }
               } else {
-                g_printerr("media_kit: VideoOutput: Failed to register texture.\n");
+                g_printerr(
+                    "media_kit: VideoOutput: Failed to register texture.\n");
               }
               if (!hardware_acceleration_supported) {
                 fl_texture_registrar_unregister_texture(
@@ -243,32 +441,50 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                 g_clear_object(&self->texture_gl);
               }
             } else {
-              g_printerr("media_kit: VideoOutput: EGLImage extensions unavailable.\n");
+              g_printerr(
+                  "media_kit: VideoOutput: EGLImage extensions unavailable.\n");
             }
+          } else {
+            g_printerr(
+                "media_kit: VideoOutput: Failed to make isolated EGL context "
+                "current. Error: 0x%x\n",
+                make_current_error);
+          }
 
-            // Restore Flutter's context
-            eglMakeCurrent(flutter_display, flutter_draw_surface, flutter_read_surface, flutter_context);
-            if (!hardware_acceleration_supported && self->egl_context != EGL_NO_CONTEXT) {
+          if (!hardware_acceleration_supported) {
+            if (self->egl_display != EGL_NO_DISPLAY) {
+              eglMakeCurrent(self->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                             EGL_NO_CONTEXT);
+            }
+            if (self->egl_context != EGL_NO_CONTEXT) {
               eglDestroyContext(self->egl_display, self->egl_context);
               self->egl_context = EGL_NO_CONTEXT;
             }
-          } else {
-            g_printerr("media_kit: VideoOutput: Failed to make isolated EGL context current. Error: 0x%x\n", eglGetError());
+            if (self->egl_surface != EGL_NO_SURFACE) {
+              eglDestroySurface(self->egl_display, self->egl_surface);
+              self->egl_surface = EGL_NO_SURFACE;
+            }
           }
         } else {
-          g_printerr("media_kit: VideoOutput: Failed to create isolated EGL context. Error: 0x%x\n", eglGetError());
+          g_printerr(
+              "media_kit: VideoOutput: Failed to create isolated EGL context. "
+              "Error: 0x%x\n",
+              eglGetError());
         }
       } else {
-        g_printerr("media_kit: VideoOutput: Could not obtain Flutter's EGL config.\n");
+        g_printerr(
+            "media_kit: VideoOutput: Could not obtain a compatible EGL "
+            "config.\n");
       }
     } else {
-      g_printerr("media_kit: VideoOutput: EGL display or context is invalid.\n");
+      g_printerr("media_kit: VideoOutput: EGL display is unavailable.\n");
     }
+
+    restore_gl_context(self->egl_display, &saved);
   }
 #ifdef MPV_RENDER_API_TYPE_SW
   if (!hardware_acceleration_supported) {
     g_printerr("media_kit: VideoOutput: S/W rendering.\n");
-    // H/W rendering failed. Fallback to S/W rendering.
     self->pixel_buffer = g_new0(guint8, SW_RENDERING_PIXEL_BUFFER_SIZE);
     self->texture_gl = NULL;
     self->texture_sw = texture_sw_new(self);
@@ -283,7 +499,12 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
         mpv_render_context_set_update_callback(
             self->render_context,
             [](void* data) {
-              gdk_threads_add_idle(
+              VideoOutput* self = (VideoOutput*)data;
+              if (self->destroyed) {
+                return;
+              }
+              gdk_threads_add_idle_full(
+                  G_PRIORITY_DEFAULT_IDLE,
                   [](gpointer data) -> gboolean {
                     VideoOutput* self = (VideoOutput*)data;
                     if (self->destroyed) {
@@ -310,7 +531,7 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
                     g_mutex_unlock(&self->mutex);
                     return FALSE;
                   },
-                  data);
+                  g_object_ref(self), g_object_unref);
             },
             self);
       }

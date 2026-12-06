@@ -8,7 +8,7 @@ Flutter `3.47.9`、Dart `3.12+`、Go `1.24.1+`、Python `3.10+`。
 - Windows：Visual Studio C++ 桌面组件、MinGW-w64 x64、Inno Setup 6.5+（`winget install JRSoftware.InnoSetup`）
 - iOS：macOS、完整 Xcode、CocoaPods
 - macOS：完整 Xcode、CocoaPods，打 dmg 需 `pip install dmgbuild Pillow`；`xcode-select` 指向 Command Line Tools 时 `build_macos.py` 会自动改用 `/Applications/Xcode*.app`，也可以在系统层面执行 `sudo xcode-select -s`
-- Linux：Ubuntu 22.04（或兼容 glibc 2.35 环境）、`clang`、`cmake`、`ninja-build`、`pkg-config`、`libgtk-3-dev`、`libmpv-dev`、`libepoxy-dev`、`libjson-glib-dev`、`libx265-dev`、`libvidstab-dev`、`patchelf` 及 `appimagetool`
+- Linux：Ubuntu 22.04（或兼容 glibc 2.35 环境）、`clang`、`cmake`、`ninja-build`、`pkg-config`、`libgtk-3-dev`、`libepoxy-dev`、`libjson-glib-dev`、`libx265-dev`、`libvidstab-dev`、`libxvidcore4`、`patchelf` 及 `appimagetool`；从源码编译 `libmpv` 时另需 `nasm`、`libva-dev`、`libdrm-dev`、`libasound2-dev`、`libpulse-dev`、`libssl-dev`、`libfribidi-dev` 与 `pip install -r native/linux_mpv/requirements.txt`
 
 构建脚本对子进程默认设置 `GOPROXY=https://goproxy.cn,direct`、`GOSUMDB=off`，同名环境变量可覆盖。
 

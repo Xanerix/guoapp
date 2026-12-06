@@ -1,0 +1,74 @@
+name: Build Linux libmpv dependencies
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 上传产物到 linux-native-deps 预发布
+        type: boolean
+        default: false
+      asset_tag:
+        description: 文件名后缀（留空默认当天日期 YYYYMMDD）
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ make nasm pkg-config \
+            libva-dev libdrm-dev libasound2-dev libpulse-dev libssl-dev \
+            libfreetype-dev libfontconfig-dev libharfbuzz-dev libfribidi-dev \
+            libx11-dev libegl-dev
+          python -m pip install -r native/linux_mpv/requirements.txt
+      - name: Build and package Linux libmpv
+        id: build
+        env:
+          ASSET_TAG: ${{ inputs.asset_tag }}
+        run: |
+          set -euo pipefail
+          tag="${ASSET_TAG:-$(date -u +%Y%m%d)}"
+          asset="mpv-linux-x86_64-0.42.0-${tag}.tar.gz"
+          output="dist/linux-mpv/${asset}"
+          python native/linux_mpv/build.py --from-source --arch x86_64 --package "${output}"
+          sha256="$(sha256sum "${output}" | awk '{print $1}')"
+          echo "asset=${asset}" >> "$GITHUB_OUTPUT"
+          echo "path=${output}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-libmpv-x86_64
+          path: dist/linux-mpv/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload to linux-native-deps prerelease
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_NAME: ${{ steps.build.outputs.asset }}
+          ASSET_PATH: ${{ steps.build.outputs.path }}
+          ASSET_SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if gh release view linux-native-deps >/dev/null 2>&1; then
+            gh release upload linux-native-deps "${ASSET_PATH}" --clobber
+          else
+            gh release create linux-native-deps "${ASSET_PATH}" \
+              --prerelease \
+              --title "Linux 构建依赖镜像" \
+              --notes "Linux 构建用的原生依赖镜像，不是应用发布。"
+          fi
+          echo "已上传完整依赖集 ${ASSET_NAME} (SHA256: ${ASSET_SHA256})，更新 native/linux_mpv/build.py 中 PREBUILT_ASSETS 后生效。"

@@ -330,7 +330,7 @@ void main() {
   });
 
   test(
-    'macOS exit waits for a closing session and disposes an open session',
+    'macOS and Linux exit waits for a closing session and disposes an open session',
     () async {
       final repository = _PlaybackRepository();
       final store = await openStore();
@@ -357,7 +357,7 @@ void main() {
       }
       expect(standby.disposed, isTrue);
     },
-    skip: !Platform.isMacOS,
+    skip: !Platform.isMacOS && !Platform.isLinux,
   );
 
   test('video size sets the aspect ratio', () async {

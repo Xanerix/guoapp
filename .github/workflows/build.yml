@@ -287,10 +287,14 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang cmake ninja-build pkg-config \
+            clang cmake ninja-build pkg-config nasm make \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
-            libmpv-dev mpv libepoxy-dev libjson-glib-dev \
-            libx265-dev libvidstab-dev patchelf file
+            libepoxy-dev libjson-glib-dev \
+            libva-dev libdrm-dev libasound2-dev libpulse-dev libssl-dev \
+            libfreetype-dev libfontconfig-dev libharfbuzz-dev libfribidi-dev \
+            libx11-dev libegl-dev \
+            libx265-dev libvidstab-dev libxvidcore4 patchelf file
+          python -m pip install -r native/linux_mpv/requirements.txt
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool"

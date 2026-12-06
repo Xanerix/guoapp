@@ -135,5 +135,14 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/libduanju_core.so"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 
+if(DEFINED ENV{GUOAPP_LINUX_MPV_DIR} AND NOT "$ENV{GUOAPP_LINUX_MPV_DIR}" STREQUAL "")
+  get_filename_component(BUNDLED_MPV_LIB
+    "$ENV{GUOAPP_LINUX_MPV_DIR}/lib/libmpv.so.2" REALPATH)
+  install(FILES "${BUNDLED_MPV_LIB}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    RENAME "libmpv.so.2"
+    COMPONENT Runtime)
+endif()
+
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/resources/app_icon.png"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)

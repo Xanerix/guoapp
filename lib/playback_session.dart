@@ -133,21 +133,21 @@ class PlaybackSession extends ChangeNotifier {
         unawaited(_recover('position_stalled_20s'));
       }
     });
-    if (Platform.isMacOS) _macOSSessions.add(this);
+    if (Platform.isMacOS || Platform.isLinux) _exitTrackedSessions.add(this);
     unawaited(play(index, position: position, playWhenReady: autoplay));
   }
 
-  static final _macOSSessions = <PlaybackSession>{};
+  static final _exitTrackedSessions = <PlaybackSession>{};
   Future<void>? _disposal;
 
   static Future<void> disposeForAppExit() async {
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (_macOSSessions.isNotEmpty) {
+    while (_exitTrackedSessions.isNotEmpty) {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) break;
       try {
         await Future.wait([
-          for (final session in _macOSSessions.toList())
+          for (final session in _exitTrackedSessions.toList())
             session._disposeForAppExit().catchError((Object _) {}),
         ]).timeout(remaining);
       } on TimeoutException {
@@ -1039,6 +1039,9 @@ class PlaybackSession extends ChangeNotifier {
       ].join(','),
     );
     await platform.setProperty('network-timeout', '20');
+    if (Platform.isLinux) {
+      await platform.setProperty('audio-stream-silence', 'yes');
+    }
     if (Platform.isIOS) {
       await platform.setProperty('vid', _videoHidden ? 'no' : 'auto');
     }
@@ -1517,7 +1520,9 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> _selectAudio(Player target, bool enabled) async {
     final platform = target.platform;
-    if (platform is! NativePlayer || !Platform.isIOS) return;
+    if (platform is! NativePlayer || (!Platform.isIOS && !Platform.isLinux)) {
+      return;
+    }
     await platform.setProperty('aid', enabled ? 'auto' : 'no');
   }
 
@@ -2190,7 +2195,9 @@ class PlaybackSession extends ChangeNotifier {
       }
       await progress.catchError((Object _) {});
     } finally {
-      if (Platform.isMacOS) _macOSSessions.remove(this);
+      if (Platform.isMacOS || Platform.isLinux) {
+        _exitTrackedSessions.remove(this);
+      }
     }
   }
 }

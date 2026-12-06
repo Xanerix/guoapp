@@ -28,7 +28,7 @@ import 'windows_data_migration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isMacOS) {
+  if (Platform.isMacOS || Platform.isLinux) {
     AppLifecycleListener(
       onExitRequested: () async {
         await PlaybackSession.disposeForAppExit();
@@ -61,6 +61,9 @@ Future<void> main() async {
         },
       );
     } catch (_) {}
+    if (Platform.isLinux) {
+      await _installLinuxExitGuard();
+    }
   }
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await restoreWindowOnTop();
@@ -88,6 +91,29 @@ String? _bundledLinuxLibmpv() {
     if (File(candidate).existsSync()) return candidate;
   }
   return null;
+}
+
+Future<void> _installLinuxExitGuard() async {
+  try {
+    await windowManager.setPreventClose(true);
+    windowManager.addListener(_LinuxExitGuard());
+  } catch (_) {}
+}
+
+class _LinuxExitGuard with WindowListener {
+  bool _closing = false;
+
+  @override
+  Future<void> onWindowClose() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await PlaybackSession.disposeForAppExit();
+    } finally {
+      windowManager.removeListener(this);
+      await windowManager.destroy();
+    }
+  }
 }
 
 class AppBootstrap extends StatefulWidget {
