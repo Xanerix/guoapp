@@ -178,11 +178,7 @@ const englishTexts = <String, String>{
   '密码输入过于频繁，请稍后再试': 'Too many password attempts. Try again later',
   '密码不正确': 'Incorrect password',
   '用户名需要 1 至 40 个字符': 'Username must be 1 to 40 characters',
-  '请先为管理员设置密码，再创建或修改其他用户':
-      'Set an admin password before creating or editing other users',
   '最多支持 20 个本地用户': 'Up to 20 local users are supported',
-  '存在其他用户时不能取消管理员密码':
-      'The admin password can\'t be removed while other users exist',
   '密码需要 6 至 128 个字符': 'Password must be 6 to 128 characters',
   '不能删除管理员': 'The admin can\'t be deleted',
   '备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件':
@@ -1153,8 +1149,6 @@ const englishTexts = <String, String>{
       'Without a password, switching to this user needs no verification',
   '新密码': 'New password',
   '留空保留原密码': 'Leave blank to keep the current password',
-  '设置密码': 'Set password',
-  '设置后才能添加其他用户': 'Required before adding other users',
   '至少 6 位': 'At least 6 characters',
   '再次输入密码': 'Re-enter password',
   '用户名': 'Username',
@@ -1170,8 +1164,8 @@ const englishTexts = <String, String>{
   '允许下载': 'Allow downloads',
   '可下载和管理本机视频；关闭后仅在线观看，下载入口置灰':
       'Can download and manage videos on this device; when off, online only and download options are disabled',
-  '管理员可以访问全部站源和功能。存在其他用户时不能取消管理员密码。':
-      'The admin can access all sources and features. The admin password can\'t be removed while other users exist.',
+  '管理员可以访问全部站源和功能；如需限制其他用户切回管理员，可为管理员设置密码。':
+      'The admin can access all sources and features. Set an admin password if you want to prevent other users from switching back.',
   '删除用户': 'Delete user',
   '正在保存…': 'Saving…',
   '管理员 · 全部权限': 'Admin · Full access',
@@ -1190,20 +1184,21 @@ const englishTexts = <String, String>{
   '编辑管理员': 'Edit admin',
   '编辑用户': 'Edit user',
   '编辑 {0}': 'Edit {0}',
-  '需要先为管理员设置密码': 'Set an admin password first',
   '最多 {0} 个用户': 'Up to {0} users',
   '启动时需要登录': 'Require sign-in on launch',
   '无痕浏览': 'Incognito browsing',
   '不保存观看记录、搜索记录与本地缓存，退出或关闭后回到原站源':
       'Does not save watch history, search history, or local cache; returns to the previous source when closed or restarted',
   '备份无痕浏览设置无效': 'Invalid incognito browsing setting in backup',
-  '每次打开应用先选择用户并输入密码':
-      'Choose a user and enter a password every time the app opens',
+  '每次打开应用先选择用户，有密码的用户需验证':
+      'Choose a user every time the app opens; users with a password must verify',
   '锁定当前用户': 'Lock current user',
   '回到登录页，再次使用需要输入密码':
       'Returns to the sign-in page; a password is required to continue',
   '各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。':
       'Each user\'s follows and watch history are kept separately; downloads are shared on this device. Tap a user to switch; users with a password must verify first.',
+  '管理员当前未设置密码，其他用户可直接切回管理员。':
+      'The admin has no password; other users can switch back directly.',
   '有密码': 'Has password',
   '{0} 个': '{0} items',
   '重试海报': 'Retry poster',

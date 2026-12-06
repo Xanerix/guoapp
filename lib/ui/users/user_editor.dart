@@ -121,7 +121,7 @@ class _UserEditorState extends State<UserEditor> {
     final profile = _profile;
     if (profile == null) return (tr('设置密码（可选）'), tr('不设密码时切换到该用户无需验证'));
     if (profile.protected) return (tr('新密码'), tr('留空保留原密码'));
-    return (tr('设置密码'), _admin ? tr('设置后才能添加其他用户') : tr('不设密码时切换到该用户无需验证'));
+    return (tr('设置密码（可选）'), tr('不设密码时切换到该用户无需验证'));
   }
 
   @override
@@ -129,7 +129,7 @@ class _UserEditorState extends State<UserEditor> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (pinLabel, pinHint) = _pinText;
-    final canClear = _profile?.protected == true && !_admin;
+    final canClear = _profile?.protected == true;
     final pinFields = [
       _Field(
         label: pinLabel,
@@ -297,7 +297,7 @@ class _UserEditorState extends State<UserEditor> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              tr('管理员可以访问全部站源和功能。存在其他用户时不能取消管理员密码。'),
+              tr('管理员可以访问全部站源和功能；如需限制其他用户切回管理员，可为管理员设置密码。'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
                 height: 1.6,

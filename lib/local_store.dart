@@ -146,7 +146,9 @@ class LocalStore extends ChangeNotifier {
       _current = _profiles.firstWhere((profile) => profile.admin).id;
     }
     _configurationError = null;
-    _locked = forceLogin && profile.protected;
+    _locked =
+        (forceLogin && profile.protected) ||
+        (_forceLogin == true && _profiles.length > 1);
     await _loadUser();
   }
 
@@ -320,9 +322,7 @@ class LocalStore extends ChangeNotifier {
         profiles.length > 20 ||
         profiles.map((profile) => profile.id).toSet().length !=
             profiles.length ||
-        profiles.where((profile) => profile.admin).length != 1 ||
-        (profiles.length > 1 &&
-            !profiles.firstWhere((profile) => profile.admin).protected)) {
+        profiles.where((profile) => profile.admin).length != 1) {
       throw FormatException(tr('用户配置无效'));
     }
     return profiles;
@@ -1504,19 +1504,12 @@ class LocalStore extends ChangeNotifier {
     if (sources.any((source) => !validSourceId(source))) {
       throw StateError(tr('站源无效'));
     }
-    if (targetId != 'default' &&
-        !_profiles.firstWhere((profile) => profile.admin).protected) {
-      throw StateError(tr('请先为管理员设置密码，再创建或修改其他用户'));
-    }
     if (old == null && _profiles.length >= 20) {
       throw StateError(tr('最多支持 20 个本地用户'));
     }
     var salt = old?.salt ?? '', hash = old?.pinHash ?? '';
     if (pin != null) {
       if (pin.isEmpty) {
-        if (targetId == 'default' && _profiles.length > 1) {
-          throw StateError(tr('存在其他用户时不能取消管理员密码'));
-        }
         salt = '';
         hash = '';
       } else {

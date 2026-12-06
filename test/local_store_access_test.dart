@@ -45,22 +45,53 @@ void main() {
   final huangdou = drama('2', source: 'huangdou', title: '黄豆剧');
 
   group('profiles', () {
-    test('users need an administrator password first', () async {
+    test('users can be added and switched without an admin password', () async {
       final store = await openStore();
-      await expectLater(
-        store.saveProfile(name: '访客', sources: ['hongguo'], download: false),
-        throwsStateError,
-      );
       await store.saveProfile(
+        name: '访客',
+        sources: ['hongguo'],
+        download: false,
+      );
+      expect(store.profiles, hasLength(2));
+      expect(store.forceLogin, isFalse);
+
+      final visitor = store.profiles.firstWhere((profile) => !profile.admin);
+      await store.switchProfile(visitor.id);
+      expect(store.profile.id, visitor.id);
+      await store.switchProfile('default');
+      expect(store.profile.id, 'default');
+
+      final restarted = await restartStore(store);
+      expect(restarted.locked, isFalse);
+      expect(restarted.profiles, hasLength(2));
+
+      await restarted.setForceLogin(true);
+      final prompted = await restartStore(restarted);
+      expect(prompted.locked, isTrue);
+      await prompted.switchProfile(visitor.id);
+      expect(prompted.locked, isFalse);
+
+      await prompted.switchProfile('default');
+      await prompted.saveProfile(
         id: 'default',
         name: '管理员',
         sources: [],
         download: true,
         pin: 'abcdef12',
       );
-      await store.saveProfile(name: '访客', sources: [], download: false);
-      expect(store.profiles, hasLength(2));
-      expect(jsonEncode(await store.files.dump()), isNot(contains('abcdef12')));
+      expect(prompted.adminProtected, isTrue);
+      expect(
+        jsonEncode(await prompted.files.dump()),
+        isNot(contains('abcdef12')),
+      );
+      await prompted.saveProfile(
+        id: 'default',
+        name: '管理员',
+        sources: [],
+        download: true,
+        pin: '',
+      );
+      expect(prompted.adminProtected, isFalse);
     });
 
     test('each user sees only their own records and sources', () async {
@@ -135,7 +166,9 @@ void main() {
         download: false,
         browse: false,
       );
-      final child = store.profiles.firstWhere((profile) => profile.name == '孩子');
+      final child = store.profiles.firstWhere(
+        (profile) => profile.name == '孩子',
+      );
       expect(child.browse, isFalse);
       expect(store.canBrowse, isTrue);
 
@@ -177,11 +210,7 @@ void main() {
       expect(store.canManageOtherFollows, isTrue);
       expect(await store.profilesFollowing(hongguo.id), isEmpty);
 
-      await store.setFavoriteForProfile(
-        visitor.id,
-        hongguo,
-        following: true,
-      );
+      await store.setFavoriteForProfile(visitor.id, hongguo, following: true);
       expect(await store.profilesFollowing(hongguo.id), {visitor.id});
       expect(store.favorites, isEmpty);
 
@@ -194,17 +223,10 @@ void main() {
       expect(store.canManageOtherFollows, isFalse);
       expect(store.favorites.single.id, hongguo.id);
       expect(store.following(hongguo.id), isNotNull);
-      await expectLater(
-        store.profilesFollowing(hongguo.id),
-        throwsStateError,
-      );
+      await expectLater(store.profilesFollowing(hongguo.id), throwsStateError);
 
       await store.switchProfile('default', pin: 'abcdef12');
-      await store.setFavoriteForProfile(
-        visitor.id,
-        hongguo,
-        following: false,
-      );
+      await store.setFavoriteForProfile(visitor.id, hongguo, following: false);
       expect(await store.profilesFollowing(hongguo.id), isEmpty);
 
       await store.switchProfile(visitor.id);

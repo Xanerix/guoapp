@@ -95,13 +95,9 @@ class UsersView extends StatelessWidget {
               if (admin)
                 SettingsTile(
                   title: tr('添加用户'),
-                  subtitle: !adminProtected
-                      ? tr('需要先为管理员设置密码')
-                      : full
-                      ? tr('最多 {0} 个用户', [maxProfiles])
-                      : null,
+                  subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
                   icon: Icons.person_add_alt_rounded,
-                  enabled: adminProtected && !full,
+                  enabled: !full,
                   onTap: _edit,
                 ),
             ],
@@ -118,7 +114,7 @@ class UsersView extends StatelessWidget {
               ),
               SwitchTile(
                 title: tr('启动时需要登录'),
-                subtitle: admin ? tr('每次打开应用先选择用户并输入密码') : adminOnly,
+                subtitle: admin ? tr('每次打开应用先选择用户，有密码的用户需验证') : adminOnly,
                 value: store.forceLogin,
                 onChanged: admin
                     ? (value) =>
@@ -137,7 +133,11 @@ class UsersView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              tr('各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。'),
+              [
+                tr('各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。'),
+                if (admin && profiles.length > 1 && !adminProtected)
+                  tr('管理员当前未设置密码，其他用户可直接切回管理员。'),
+              ].join('\n'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.6,
