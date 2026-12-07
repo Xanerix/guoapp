@@ -86,6 +86,68 @@ class _SlowDisposalPlayer extends FakePlayer {
   }
 }
 
+class _BufferPlayer extends FakePlayer {
+  final _buffer = StreamController<Duration>.broadcast(sync: true);
+  final _playing = StreamController<bool>.broadcast(sync: true);
+  final _completed = StreamController<bool>.broadcast(sync: true);
+  final _position = StreamController<Duration>.broadcast(sync: true);
+  final _duration = StreamController<Duration>.broadcast(sync: true);
+  final _error = StreamController<String>.broadcast(sync: true);
+  final _buffering = StreamController<bool>.broadcast(sync: true);
+
+  late final PlayerStream _stream = PlayerStream(
+    const Stream.empty(),
+    _playing.stream,
+    _completed.stream,
+    _position.stream,
+    _duration.stream,
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    _buffering.stream,
+    const Stream.empty(),
+    _buffer.stream,
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    const Stream.empty(),
+    _error.stream,
+  );
+
+  @override
+  PlayerStream get stream => _stream;
+
+  void emitBuffer(Duration buffer) {
+    state = state.copyWith(buffer: buffer);
+    _buffer.add(buffer);
+  }
+
+  @override
+  void progress(Duration position, {Duration? duration}) {
+    state = state.copyWith(
+      position: position,
+      duration: duration ?? state.duration,
+    );
+    if (duration != null) _duration.add(duration);
+    _position.add(position);
+  }
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    await super.open(playable, play: play);
+    _playing.add(play);
+  }
+}
+
 Future<(PlaybackSession, FakePlayer)> _open(
   _PlaybackRepository repository,
   LocalStore store, {
@@ -1171,6 +1233,84 @@ void main() {
       expect(session.index, 1);
       expect(repository.resolved, hasLength(1));
       expect(player.opened.last.uri, '/downloads/ep2.mp4');
+    },
+  );
+
+  test(
+    'health timer runs only during active foreground playback',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final (session, player) = await _open(repository, store, index: 2);
+
+      expect(session.healthTimerActive, isTrue);
+
+      session.togglePlayback();
+      expect(session.healthTimerActive, isFalse);
+
+      session.togglePlayback();
+      expect(session.healthTimerActive, isTrue);
+
+      session.setForeground(false);
+      expect(session.healthTimerActive, isFalse);
+
+      session.setForeground(true);
+      expect(session.healthTimerActive, isFalse);
+
+      session.start(2);
+      expect(session.healthTimerActive, isTrue);
+
+      player.progress(_seconds(100), duration: _seconds(100));
+      player.finish();
+      expect(session.healthTimerActive, isFalse);
+
+      repository.resolveFailure = '播放失败';
+      await session.retryFromStart();
+      expect(session.healthTimerActive, isFalse);
+
+      _close(session);
+      await pumpEventQueue();
+      expect(session.healthTimerActive, isFalse);
+    },
+  );
+
+  test(
+    'buffer updates trigger preload without re-syncing danmaku',
+    () async {
+      final repository = _PlaybackRepository(
+        planBuilder: (episode, session, _) => PlaybackPlan(
+          url: 'https://media.test/$session.m3u8',
+          session: 'session-$session',
+          danmakuId: 'dm-$episode',
+        ),
+      );
+      final store = await openStore();
+      final player = _BufferPlayer();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 3),
+        player: player,
+        index: 0,
+      );
+      addTearDown(() {
+        if (_closed.add(session)) session.dispose();
+      });
+      await pumpEventQueue();
+
+      player.progress(_seconds(60), duration: _seconds(100));
+      await pumpEventQueue();
+      expect(repository.preloaded, isEmpty);
+
+      var danmakuNotifications = 0;
+      session.danmaku.addListener(() => danmakuNotifications++);
+
+      player.emitBuffer(_seconds(75));
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await pumpEventQueue();
+
+      expect(repository.preloaded, [2]);
+      expect(danmakuNotifications, 0);
     },
   );
 }

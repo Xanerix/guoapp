@@ -247,3 +247,103 @@ func TestStreamLocalCENCDecrypt(t *testing.T) {
 		t.Fatalf("local decrypted payload mismatch status=%d", resp.StatusCode)
 	}
 }
+
+func TestCENCKeystreamMatchesStdCTR(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := &cencLayout{block: block}
+	ivs := []struct {
+		name string
+		iv   [16]byte
+	}{
+		{
+			name: "iv8",
+			iv:   [16]byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88},
+		},
+		{
+			name: "iv16",
+			iv:   [16]byte{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe},
+		},
+		{
+			name: "carry64",
+			iv:   [16]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+		},
+		{
+			name: "wrap128",
+			iv:   [16]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+		},
+	}
+	positions := []int{0, 1, 2, 7, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65}
+	lengths := []int{0, 1, 2, 7, 15, 16, 17, 31, 32, 33, 48, 63, 64, 65, 257}
+	const totalSize = 512
+	plain := make([]byte, totalSize)
+	for i := range plain {
+		plain[i] = byte(i*31 + 17)
+	}
+
+	for _, tc := range ivs {
+		expected := append([]byte(nil), plain...)
+		cipher.NewCTR(block, tc.iv[:]).XORKeyStream(expected, expected)
+		sample := &cencSample{iv: tc.iv}
+
+		for _, pos := range positions {
+			for _, length := range lengths {
+				if pos+length > totalSize {
+					continue
+				}
+				got := append([]byte(nil), plain[pos:pos+length]...)
+				layout.keystream(sample, int64(pos), got)
+				if !bytes.Equal(got, expected[pos:pos+length]) {
+					t.Fatalf("%s pos=%d len=%d mismatch", tc.name, pos, length)
+				}
+			}
+		}
+
+		for _, step := range []int{1, 3, 7, 15, 16, 17, 31, 33, 64} {
+			got := append([]byte(nil), plain...)
+			for offset := 0; offset < len(got); offset += step {
+				end := min(len(got), offset+step)
+				layout.keystream(sample, int64(offset), got[offset:end])
+			}
+			if !bytes.Equal(got, expected) {
+				t.Fatalf("%s chunk step=%d mismatch", tc.name, step)
+			}
+		}
+	}
+}
+
+func BenchmarkCENCApply(b *testing.B) {
+	key := []byte("0123456789abcdef")
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		b.Fatal(err)
+	}
+	const chunkSize = 64 << 10
+	const sampleSize = 4096
+	samples := make([]cencSample, 0, chunkSize/sampleSize)
+	for offset := int64(0); offset < chunkSize; offset += sampleSize {
+		var iv [16]byte
+		binary.BigEndian.PutUint64(iv[:8], uint64(offset+1))
+		samples = append(samples, cencSample{
+			offset: offset,
+			size:   sampleSize,
+			iv:     iv,
+			spans:  []uint32{12, 1012, 8, 1016, 16, 1008, 6, 1018},
+		})
+	}
+	layout := &cencLayout{
+		block:   block,
+		total:   chunkSize,
+		samples: samples,
+	}
+	buf := make([]byte, chunkSize)
+	b.SetBytes(chunkSize)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		layout.apply(0, buf)
+	}
+}

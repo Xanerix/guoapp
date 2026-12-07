@@ -44,6 +44,10 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val DEFAULT_PROGRESS_INTERVAL_MS = 500L
+private const val MIN_PROGRESS_INTERVAL_MS = 100L
+private const val MAX_PROGRESS_INTERVAL_MS = 5_000L
+
 @OptIn(UnstableApi::class)
 class ExoPlayerBridge(
     context: Context,
@@ -78,6 +82,7 @@ class ExoPlayerBridge(
                 val id = nextId++
                 val software = call.argument<Boolean>("software") == true
                 val lowMemory = call.argument<Boolean>("lowMemory") == true || isLowMemoryDevice()
+                val useSurfaceView = !software && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 val instance = ExoPlayerInstance(
                     id = id,
                     context = appContext,
@@ -85,11 +90,18 @@ class ExoPlayerBridge(
                     handler = mainHandler,
                     software = software,
                     lowMemory = lowMemory,
-                    useImageReader = software && shouldUseImageReaderSurface(),
+                    useSurfaceView = useSurfaceView,
+                    useImageReader = !useSurfaceView && software && shouldUseImageReaderSurface(),
                     emit = ::emitEvent,
                 )
                 instances.put(id, instance)
-                result.success(mapOf("id" to id, "textureId" to instance.textureId))
+                result.success(
+                    mapOf(
+                        "id" to id,
+                        "textureId" to instance.textureId,
+                        "useSurfaceView" to instance.useSurfaceView,
+                    ),
+                )
             }
             "open" -> withInstance(call, result) { instance ->
                 val url = call.argument<String>("url").orEmpty()
@@ -150,6 +162,12 @@ class ExoPlayerBridge(
                 instance.setVolume(volume)
                 result.success(null)
             }
+            "setProgressInterval" -> withInstance(call, result) { instance ->
+                val intervalMs = call.argument<Number>("intervalMs")?.toLong()
+                    ?: DEFAULT_PROGRESS_INTERVAL_MS
+                instance.setProgressInterval(intervalMs)
+                result.success(null)
+            }
             "networkSpeed" -> withInstance(call, result) { instance ->
                 result.success(instance.networkSpeed())
             }
@@ -206,6 +224,14 @@ class ExoPlayerBridge(
         return headers
     }
 
+    internal fun attachSurface(playerId: Int, surface: Surface) {
+        instances.get(playerId)?.attachSurface(surface)
+    }
+
+    internal fun detachSurface(playerId: Int, surface: Surface) {
+        instances.get(playerId)?.detachSurface(surface)
+    }
+
     fun dispose() {
         channel.setMethodCallHandler(null)
         for (i in 0 until instances.size()) {
@@ -223,12 +249,15 @@ private class ExoPlayerInstance(
     private val handler: Handler,
     private val software: Boolean,
     private val lowMemory: Boolean,
+    val useSurfaceView: Boolean,
     useImageReader: Boolean,
     private val emit: (Int, Map<String, Any?>) -> Unit,
 ) : Player.Listener {
 
-    private val surfaceHost: VideoSurfaceHost =
-        if (useImageReader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private val surfaceHost: VideoSurfaceHost? =
+        if (useSurfaceView) {
+            null
+        } else if (useImageReader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ImageReaderSurfaceHost(
                 textures = textures,
                 handler = handler,
@@ -242,7 +271,7 @@ private class ExoPlayerInstance(
                 onCleanup = ::handleSurfaceCleanup,
             )
         }
-    val textureId: Long = surfaceHost.textureId
+    val textureId: Long? = surfaceHost?.textureId
 
     private val bytesTransferred = AtomicLong(0L)
     private var lastBytes = 0L
@@ -275,8 +304,10 @@ private class ExoPlayerInstance(
         .setTransferListener(transferListener)
 
     private val player: ExoPlayer
+    private var activeSurface: Surface? = null
     private var needsSurface = true
     private var disposed = false
+    private var progressIntervalMs = DEFAULT_PROGRESS_INTERVAL_MS
     private var lastPositionMs = -1L
     private var lastBufferedMs = -1L
     private var lastDurationMs = -1L
@@ -313,8 +344,8 @@ private class ExoPlayerInstance(
         override fun run() {
             if (disposed) return
             emitProgress(force = false)
-            if (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING) {
-                handler.postDelayed(this, 250L)
+            if (shouldPollProgress()) {
+                handler.postDelayed(this, progressIntervalMs)
             }
         }
     }
@@ -340,11 +371,17 @@ private class ExoPlayerInstance(
         player = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
 
-        val surface = surfaceHost.surface
-        player.setVideoSurface(surface)
-        needsSurface = surface == null
+        val initialSurface = surfaceHost?.surface
+        if (initialSurface != null) {
+            activeSurface = initialSurface
+            player.setVideoSurface(initialSurface)
+            needsSurface = false
+        } else {
+            needsSurface = true
+        }
         player.addListener(this)
     }
 
@@ -352,7 +389,7 @@ private class ExoPlayerInstance(
         if (disposed) return
         applyHeaders(headers)
         resetVideoTrackState()
-        surfaceHost.resetCrop()
+        surfaceHost?.resetCrop()
         lastPositionMs = -1L
         lastBufferedMs = -1L
         lastDurationMs = -1L
@@ -376,7 +413,7 @@ private class ExoPlayerInstance(
                 "durationMs" to 0L,
             ),
         )
-        scheduleProgress()
+        updateProgressPolling()
     }
 
     fun setNext(url: String, headers: Map<String, String>, tag: String?) {
@@ -406,24 +443,33 @@ private class ExoPlayerInstance(
         if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
         }
-        scheduleProgress()
+        emitProgress(force = true)
+        updateProgressPolling()
         return true
     }
 
     fun play() {
         if (disposed) return
+        val wasPlaying = player.isPlaying
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0L)
         }
         player.playWhenReady = true
         player.play()
-        scheduleProgress()
+        if (wasPlaying == player.isPlaying) {
+            emitProgress(force = true)
+            updateProgressPolling()
+        }
     }
 
     fun pause() {
         if (disposed) return
+        val wasPlaying = player.isPlaying
         player.pause()
-        emitProgress(force = true)
+        if (wasPlaying == player.isPlaying) {
+            emitProgress(force = true)
+            updateProgressPolling()
+        }
     }
 
     fun stop() {
@@ -454,6 +500,7 @@ private class ExoPlayerInstance(
         if (disposed) return
         player.seekTo(positionMs)
         emitProgress(force = true)
+        updateProgressPolling()
     }
 
     fun setRate(rate: Float) {
@@ -466,6 +513,30 @@ private class ExoPlayerInstance(
         if (disposed) return
         player.volume = (volume / 100f).coerceIn(0f, 1f)
         emit(id, mapOf("type" to "volume", "volume" to volume.toDouble()))
+    }
+
+    fun setProgressInterval(intervalMs: Long) {
+        if (disposed) return
+        progressIntervalMs = intervalMs.coerceIn(MIN_PROGRESS_INTERVAL_MS, MAX_PROGRESS_INTERVAL_MS)
+        updateProgressPolling()
+    }
+
+    fun attachSurface(surface: Surface) {
+        if (disposed || !useSurfaceView || !surface.isValid) return
+        if (activeSurface === surface) return
+        activeSurface = surface
+        needsSurface = false
+        player.setVideoSurface(surface)
+        updateFirstFrameWatchdog()
+    }
+
+    fun detachSurface(surface: Surface) {
+        if (disposed || !useSurfaceView) return
+        if (activeSurface !== surface) return
+        cancelFirstFrameWatchdog()
+        activeSurface = null
+        needsSurface = true
+        player.clearVideoSurface(surface)
     }
 
     fun networkSpeed(): Long {
@@ -528,13 +599,19 @@ private class ExoPlayerInstance(
         return builder.build()
     }
 
-    private fun scheduleProgress() {
+    private fun shouldPollProgress(): Boolean {
+        return !disposed && (player.isPlaying || player.playbackState == Player.STATE_BUFFERING)
+    }
+
+    private fun updateProgressPolling() {
         handler.removeCallbacks(progressPoller)
-        handler.post(progressPoller)
+        if (shouldPollProgress()) {
+            handler.postDelayed(progressPoller, progressIntervalMs)
+        }
     }
 
     private fun hasNewRenderedFrame(): Boolean {
-        if (surfaceHost.tracksFrameDelivery) return false
+        if (surfaceHost?.tracksFrameDelivery == true) return false
         val counters = player.videoDecoderCounters ?: return false
         return if (counters === renderedCountersRef) {
             counters.renderedOutputBufferCount > renderedFramesBaseline
@@ -647,13 +724,14 @@ private class ExoPlayerInstance(
         if (par > 0f && par != 1f) {
             width = max(1, (width * par).roundToInt())
         }
-        val rotation = if (!surfaceHost.handlesCropAndRotation) {
+        val handlesCropAndRotation = surfaceHost?.handlesCropAndRotation ?: true
+        val rotation = if (!handlesCropAndRotation) {
             val raw = player.videoFormat?.rotationDegrees ?: 0
             if (raw == 0 || raw == 90 || raw == 180 || raw == 270) raw else 0
         } else {
             0
         }
-        surfaceHost.setSize(rawWidth, rawHeight)
+        surfaceHost?.setSize(rawWidth, rawHeight)
         if (width == lastVideoWidth && height == lastVideoHeight && rotation == lastVideoRotation) {
             return
         }
@@ -685,23 +763,20 @@ private class ExoPlayerInstance(
                 "playing" to player.isPlaying,
             ),
         )
-        if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) {
-            scheduleProgress()
-        } else {
-            handler.removeCallbacks(progressPoller)
-        }
+        updateProgressPolling()
         updateFirstFrameWatchdog()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (disposed) return
         emit(id, mapOf("type" to "playing", "playing" to isPlaying))
-        if (isPlaying) scheduleProgress()
+        emitProgress(force = true)
+        updateProgressPolling()
         updateFirstFrameWatchdog()
     }
 
     override fun onRenderedFirstFrame() {
-        if (disposed || surfaceHost.tracksFrameDelivery) return
+        if (disposed || surfaceHost?.tracksFrameDelivery == true) return
         videoFrameObserved = true
         cancelFirstFrameWatchdog()
     }
@@ -779,7 +854,7 @@ private class ExoPlayerInstance(
         ) {
             currentTag = nextTag
             resetVideoTrackState()
-            surfaceHost.resetCrop()
+            surfaceHost?.resetCrop()
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex > 0) {
                 player.removeMediaItems(0, currentIndex)
@@ -796,6 +871,7 @@ private class ExoPlayerInstance(
                 ),
             )
             emitProgress(force = true)
+            updateProgressPolling()
         }
     }
 
@@ -822,19 +898,25 @@ private class ExoPlayerInstance(
     }
 
     private fun handleSurfaceAvailable() {
-        if (!disposed && needsSurface) {
-            player.setVideoSurface(surfaceHost.surface)
-            needsSurface = false
-            updateFirstFrameWatchdog()
-        }
+        if (disposed || !needsSurface) return
+        val surface = surfaceHost?.surface ?: return
+        activeSurface = surface
+        player.setVideoSurface(surface)
+        needsSurface = false
+        updateFirstFrameWatchdog()
     }
 
     private fun handleSurfaceCleanup() {
-        if (!disposed) {
-            cancelFirstFrameWatchdog()
-            player.setVideoSurface(null)
-            needsSurface = true
+        if (disposed) return
+        cancelFirstFrameWatchdog()
+        val surface = activeSurface
+        activeSurface = null
+        if (surface != null) {
+            player.clearVideoSurface(surface)
+        } else {
+            player.clearVideoSurface()
         }
+        needsSurface = true
     }
 
     fun dispose() {
@@ -843,9 +925,10 @@ private class ExoPlayerInstance(
         handler.removeCallbacks(progressPoller)
         cancelFirstFrameWatchdog()
         player.removeListener(this)
-        player.setVideoSurface(null)
+        activeSurface = null
+        player.clearVideoSurface()
         player.release()
-        surfaceHost.release()
+        surfaceHost?.release()
     }
 }
 

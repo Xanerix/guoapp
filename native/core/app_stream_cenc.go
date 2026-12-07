@@ -283,24 +283,33 @@ func (stream *nativeStreamServer) nativeServeDecrypted(ctx context.Context, writ
 		defer response.Body.Close()
 	}
 	respond()
-	if len(cached) > 0 {
-		chunk := make([]byte, min(len(cached), 64<<10))
-		for offset := int64(0); offset < int64(len(cached)); {
-			size := copy(chunk, cached[offset:])
-			layout.apply(start+offset, chunk[:size])
-			if _, writeErr := writer.Write(chunk[:size]); writeErr != nil {
-				return
-			}
-			offset += int64(size)
-		}
+	if len(cached) > 0 && !cencWriteCached(writer, cached, layout, start) {
+		return
 	}
 	if response != nil {
 		cencWriteDecrypted(writer, response.Body, layout, upstreamStart, end)
 	}
 }
 
+func cencWriteCached(writer http.ResponseWriter, cached []byte, layout *cencLayout, start int64) bool {
+	buf := getStreamCopyBuffer()
+	defer putStreamCopyBuffer(buf)
+	chunk := buf[:]
+	for offset := int64(0); offset < int64(len(cached)); {
+		size := copy(chunk, cached[offset:])
+		layout.apply(start+offset, chunk[:size])
+		if _, writeErr := writer.Write(chunk[:size]); writeErr != nil {
+			return false
+		}
+		offset += int64(size)
+	}
+	return true
+}
+
 func cencWriteDecrypted(writer http.ResponseWriter, reader io.Reader, layout *cencLayout, start, end int64) {
-	buffer := make([]byte, 64<<10)
+	buf := getStreamCopyBuffer()
+	defer putStreamCopyBuffer(buf)
+	buffer := buf[:]
 	for offset := start; offset <= end; {
 		size, err := io.ReadFull(reader, buffer[:min(int64(len(buffer)), end-offset+1)])
 		if size > 0 {

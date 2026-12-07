@@ -102,7 +102,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> {
+class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _navigators = [
     for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
   ];
@@ -139,6 +139,7 @@ class AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addListener(_followFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -153,10 +154,17 @@ class AppShellState extends State<AppShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _downloads ??= DownloadOverview(
-      AppScope.of(context).repository,
-      widget.store,
-    );
+    if (_downloads == null) {
+      final overview = DownloadOverview(
+        AppScope.of(context).repository,
+        widget.store,
+      );
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+        overview.setForeground(false);
+      }
+      _downloads = overview;
+    }
     _converter ??= DownloadConverter(
       AppScope.of(context).repository,
       _downloads!,
@@ -170,7 +178,21 @@ class AppShellState extends State<AppShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _downloads?.setForeground(true);
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _downloads?.setForeground(false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_followFocus);
     for (final node in _tabFocus) {
       node.dispose();

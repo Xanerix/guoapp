@@ -134,9 +134,32 @@ class DanmakuController extends ChangeNotifier {
   }) {
     if (_closed) return;
     final wasVisible = visible, wasMoving = moving;
+    final wasCanRetry = canRetry;
     final previousRate = rate;
+    final previousDataRevision = dataRevision;
+    final previousPending = _pendingStart;
     final nextPosition = position.inMilliseconds.clamp(0, danmakuMaxDurationMs);
     final nextDuration = duration.inMilliseconds;
+    final normalizedDuration =
+        nextDuration > 0 && nextDuration <= danmakuMaxDurationMs
+        ? nextDuration
+        : 0;
+    final nextRate = speed.isFinite && speed > 0 ? speed : 1.0;
+    if (!_enabled || !supported) {
+      if (!_seeking) positionMs = nextPosition;
+      durationMs = normalizedDuration;
+      rate = nextRate;
+      _playing = playing;
+      _buffering = buffering;
+      _foreground = foreground;
+      _available = available;
+      if (wasVisible) {
+        _cancel();
+        _resetMotion();
+        notifyListeners();
+      }
+      return;
+    }
     final elapsed = _anchorTime == null
         ? 0
         : _now()
@@ -146,7 +169,7 @@ class DanmakuController extends ChangeNotifier {
     final expected =
         _anchorPosition + (_anchorMoving ? elapsed * _anchorRate : 0);
     final drift = !_seeking && (nextPosition - expected).abs() > 600;
-    final durationChanged = nextDuration != durationMs && durationMs > 0;
+    final durationChanged = normalizedDuration != durationMs && durationMs > 0;
     final jumped =
         !_seeking &&
         (discontinuity ||
@@ -161,24 +184,37 @@ class DanmakuController extends ChangeNotifier {
       _cancel();
     }
     if (!_seeking) positionMs = nextPosition;
-    durationMs = nextDuration > 0 && nextDuration <= danmakuMaxDurationMs
-        ? nextDuration
-        : 0;
-    rate = speed.isFinite && speed > 0 ? speed : 1;
+    durationMs = normalizedDuration;
+    rate = nextRate;
     _playing = playing;
     _buffering = buffering;
     _foreground = foreground;
     _available = available;
     if (wasVisible && !visible) _cancel();
-    if (drift ||
+    if (!wasVisible && !visible) {
+      if (dataRevision != previousDataRevision ||
+          _pendingStart != previousPending ||
+          canRetry != wasCanRetry) {
+        notifyListeners();
+      }
+      return;
+    }
+    final motionChanged =
+        (visible && drift) ||
         jumped ||
         durationChanged ||
         wasVisible != visible ||
         wasMoving != moving ||
-        previousRate != rate) {
+        previousRate != rate;
+    if (motionChanged) {
       _resetMotion();
     }
-    notifyListeners();
+    if (motionChanged ||
+        dataRevision != previousDataRevision ||
+        _pendingStart != previousPending ||
+        canRetry != wasCanRetry) {
+      notifyListeners();
+    }
     _ensureWindow();
   }
 

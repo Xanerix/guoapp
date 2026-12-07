@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestDownloadManager(t *testing.T, source string) *nativeDownloads {
@@ -388,5 +389,165 @@ func TestNativeDownloadsInUseSupportsV2AndLegacyIndex(t *testing.T) {
 	}
 	if !nativeDownloadsInUse(writeIndex(`x`)) {
 		t.Fatal("损坏的索引文件应保守判为使用中")
+	}
+}
+
+func TestDownloadSnapshotSinceCache(t *testing.T) {
+	source := "dl-snapshot-cache-test"
+	manager := newTestDownloadManager(t, source)
+
+	drama := testDownloadDrama(source, "cache-drama")
+	added, err := manager.enqueueContext(context.Background(), nativeInput{
+		Drama:   drama,
+		Quality: 1080,
+		Entries: []nativeDownloadEpisode{
+			{Index: 1, Chapter: testDownloadChapter(source, "ep1", 1)},
+		},
+	})
+	if err != nil || added != 1 {
+		t.Fatalf("enqueue failed: added=%d err=%v", added, err)
+	}
+	id := nativeDownloadID(drama.ID, 1)
+
+	first, err := manager.snapshotSince("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp1, ok := first["fingerprint"].(string)
+	if !ok || fp1 == "" {
+		t.Fatalf("missing fingerprint: %+v", first)
+	}
+	raw1, ok := first["jobs"].(json.RawMessage)
+	if !ok || len(raw1) == 0 {
+		t.Fatalf("expected jobs payload on first snapshot: %+v", first)
+	}
+
+	unchanged, err := manager.snapshotSince(fp1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, hasJobs := unchanged["jobs"]; hasJobs {
+		t.Fatalf("unchanged snapshot should omit jobs: %+v", unchanged)
+	}
+	if unchanged["fingerprint"] != fp1 {
+		t.Fatalf("fingerprint=%v want %s", unchanged["fingerprint"], fp1)
+	}
+
+	fullCached, err := manager.snapshotSince("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawCached, ok := fullCached["jobs"].(json.RawMessage)
+	if !ok || string(rawCached) != string(raw1) || fullCached["fingerprint"] != fp1 {
+		t.Fatalf("cached full snapshot mismatch")
+	}
+
+	manager.mu.Lock()
+	manager.lastSaved = time.Now()
+	manager.mu.Unlock()
+	manager.progress(id, 4096, 8192, 0.5)
+
+	afterProgress, err := manager.snapshotSince(fp1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp2, _ := afterProgress["fingerprint"].(string)
+	if fp2 == "" || fp2 == fp1 {
+		t.Fatalf("progress update should invalidate cached fingerprint: fp1=%s fp2=%s", fp1, fp2)
+	}
+	raw2, ok := afterProgress["jobs"].(json.RawMessage)
+	if !ok {
+		t.Fatalf("expected jobs after progress update")
+	}
+	var jobs2 []nativeDownloadJob
+	if err := json.Unmarshal(raw2, &jobs2); err != nil || len(jobs2) != 1 || jobs2[0].Bytes != 4096 || jobs2[0].Progress != 0.5 {
+		t.Fatalf("unexpected jobs after progress: err=%v jobs=%+v", err, jobs2)
+	}
+
+	if err := manager.control(id, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	afterPause, err := manager.snapshotSince(fp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp3, _ := afterPause["fingerprint"].(string)
+	if fp3 == "" || fp3 == fp2 {
+		t.Fatalf("control pause should invalidate cached fingerprint")
+	}
+	var jobs3 []nativeDownloadJob
+	if err := json.Unmarshal(afterPause["jobs"].(json.RawMessage), &jobs3); err != nil || len(jobs3) != 1 || jobs3[0].State != "paused" {
+		t.Fatalf("unexpected jobs after pause: err=%v jobs=%+v", err, jobs3)
+	}
+
+	Unregister(source)
+	afterUnregister, err := manager.snapshotSince(fp3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp4, _ := afterUnregister["fingerprint"].(string)
+	if fp4 == "" || fp4 == fp3 {
+		t.Fatalf("provider unregister should invalidate cached snapshot")
+	}
+	if string(afterUnregister["jobs"].(json.RawMessage)) != "[]" {
+		t.Fatalf("expected empty jobs after unregister, got %s", string(afterUnregister["jobs"].(json.RawMessage)))
+	}
+
+	descriptor := SourceDescriptor{ID: source, Name: "测试源"}
+	Register(descriptor, func(Host) Provider {
+		return &registryTestProvider{descriptor: descriptor}
+	})
+	afterRegister, err := manager.snapshotSince(fp4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRegister["fingerprint"] != fp3 {
+		t.Fatalf("expected fingerprint %s after re-register, got %v", fp3, afterRegister["fingerprint"])
+	}
+}
+
+func BenchmarkDownloadSnapshotSinceHit(b *testing.B) {
+	source := "dl-snapshot-bench"
+	descriptor := SourceDescriptor{ID: source, Name: "测试源"}
+	Register(descriptor, func(Host) Provider {
+		return &registryTestProvider{descriptor: descriptor}
+	})
+	b.Cleanup(func() { Unregister(source) })
+
+	manager := &nativeDownloads{
+		root:       b.TempDir(),
+		jobs:       map[string]*nativeDownloadRecord{},
+		active:     map[string]context.CancelFunc{},
+		converting: map[string]bool{},
+	}
+	drama := testDownloadDrama(source, "bench")
+	for ep := 1; ep <= 100; ep++ {
+		id := nativeDownloadID(drama.ID, ep)
+		manager.jobs[id] = &nativeDownloadRecord{
+			nativeDownloadJob: nativeDownloadJob{
+				ID:       id,
+				Drama:    drama,
+				Chapter:  testDownloadChapter(source, "ep", ep),
+				Index:    ep,
+				Quality:  1080,
+				State:    "completed",
+				Bytes:    1024,
+				Total:    1024,
+				Progress: 1,
+				Created:  int64(ep),
+			},
+		}
+	}
+	res, err := manager.snapshotSince("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	fp := res["fingerprint"].(string)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := manager.snapshotSince(fp); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

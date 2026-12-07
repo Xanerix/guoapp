@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -179,8 +183,19 @@ class _ExoVideoState extends State<_ExoVideo> {
   Widget build(BuildContext context) {
     final platform = widget.platform;
     return ListenableBuilder(
-      listenable: Listenable.merge([platform.textureId, platform.videoCrop]),
+      listenable: Listenable.merge([
+        platform.surfaceViewId,
+        platform.textureId,
+        platform.videoCrop,
+      ]),
       builder: (context, _) {
+        final surfaceViewId = platform.surfaceViewId.value;
+        if (surfaceViewId != null) {
+          return _ExoSurfaceView(
+            key: ValueKey(surfaceViewId),
+            playerId: surfaceViewId,
+          );
+        }
         final textureId = platform.textureId.value;
         if (textureId == null) return const ColoredBox(color: Colors.black);
         final rotation = widget.player.state.videoParams.rotate ?? 0;
@@ -220,6 +235,46 @@ class _ExoVideoState extends State<_ExoVideo> {
         if (rotation % 360 == 0) return content;
         return RotatedBox(quarterTurns: (rotation ~/ 90) % 4, child: content);
       },
+    );
+  }
+}
+
+class _ExoSurfaceView extends StatelessWidget {
+  const _ExoSurfaceView({super.key, required this.playerId});
+
+  static const _viewType = 'duanju/exo_surface_view';
+
+  final int playerId;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ExcludeFocus(
+        child: PlatformViewLink(
+          viewType: _viewType,
+          surfaceFactory: (context, controller) => AndroidViewSurface(
+            controller: controller as AndroidViewController,
+            gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+            hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+          ),
+          onCreatePlatformView: (params) {
+            final controller = PlatformViewsService.initExpensiveAndroidView(
+              id: params.id,
+              viewType: _viewType,
+              layoutDirection:
+                  Directionality.maybeOf(context) ?? TextDirection.ltr,
+              creationParams: <String, Object>{'playerId': playerId},
+              creationParamsCodec: const StandardMessageCodec(),
+              onFocus: () => params.onFocusChanged(true),
+            );
+            controller.addOnPlatformViewCreatedListener(
+              params.onPlatformViewCreated,
+            );
+            unawaited(controller.create());
+            return controller;
+          },
+        ),
+      ),
     );
   }
 }

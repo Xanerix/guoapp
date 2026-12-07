@@ -19,6 +19,7 @@ class _FailingFiles extends LocalFiles {
   _FailingFiles(super.root);
   String failure = '';
   int writes = 0;
+  final flushes = <bool>[];
   bool unreadable = false;
 
   @override
@@ -28,16 +29,17 @@ class _FailingFiles extends LocalFiles {
   }
 
   @override
-  Future<void> persist(File file, String content) async {
+  Future<void> persist(File file, String content, {bool flush = true}) async {
     writes++;
+    flushes.add(flush);
     switch (failure) {
       case 'throw':
         throw const FileSystemException('写入失败');
       case 'after':
-        await super.persist(file, content);
+        await super.persist(file, content, flush: flush);
         throw const FileSystemException('写入后确认失败');
     }
-    return super.persist(file, content);
+    return super.persist(file, content, flush: flush);
   }
 }
 
@@ -794,6 +796,53 @@ void main() {
       expect(notified, 5);
       expect((await restartStore(store)).watched(first.id)?.position, 15);
     });
+
+    test('quiet watch saves skip fsync while critical saves flush', () async {
+      final files = _FailingFiles(temporaryFiles().root);
+      final store = await openStore(const {}, null, files);
+      files.flushes.clear();
+
+      await store.saveWatch(watching(first, position: 15), quiet: true);
+      expect(files.flushes, [false]);
+      expect((await restartStore(store)).watched(first.id)?.position, 15);
+
+      await store.saveWatch(watching(first, position: 25), quiet: false);
+      expect(files.flushes, [false, true]);
+
+      await store.toggleFavorite(first);
+      expect(files.flushes.last, isTrue);
+
+      await store.setThemeMode('dark');
+      expect(files.flushes.last, isTrue);
+    });
+
+    test(
+      'quiet watch saves detect drama and follow updates without jsonEncode',
+      () async {
+        final store = await _open();
+        await store.toggleFavorite(first);
+        var notified = 0;
+        store.addListener(() => notified++);
+
+        await store.saveWatch(watching(first, position: 10), quiet: true);
+        expect(notified, 1);
+
+        await store.saveWatch(watching(first, position: 20), quiet: true);
+        expect(notified, 1);
+
+        final updated = Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          episodes: 85,
+          tags: const ['热播'],
+        );
+        await store.saveWatch(watching(updated, position: 30), quiet: true);
+        expect(notified, 2);
+        expect(store.favorites.single.tags, ['热播']);
+        expect(store.following(first.id)?.newEpisodes, 5);
+      },
+    );
   });
 
   test('a recent search can be forgotten on its own', () async {

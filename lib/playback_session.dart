@@ -113,27 +113,9 @@ class PlaybackSession extends ChangeNotifier {
     }
     _bind();
     _saveTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(seconds: 30),
       (_) => saveProgress(quiet: true),
     );
-    _healthTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_closed || !_acceptErrors || _loading || _error != null) return;
-      if (_health.stalled(
-        position: player.state.position,
-        playing:
-            (player.state.playing || player.state.buffering) &&
-            _playIntent &&
-            !player.state.completed,
-        foreground: _foreground,
-        now: DateTime.now(),
-      )) {
-        _diary(
-          '[Play] 停滞检测 位置=${player.state.position.inSeconds}s '
-          '播放=${player.state.playing} 缓冲=${player.state.buffering}',
-        );
-        unawaited(_recover('position_stalled_20s'));
-      }
-    });
     if (Platform.isMacOS || Platform.isLinux) _exitTrackedSessions.add(this);
     unawaited(play(index, position: position, playWhenReady: autoplay));
   }
@@ -171,7 +153,10 @@ class PlaybackSession extends ChangeNotifier {
     _subscriptions.addAll([
       if (queue != null) queue.onQueueTransition.listen(_handleQueueTransition),
       stream.error.listen(_playerError),
-      stream.completed.listen(_completed),
+      stream.completed.listen((completed) {
+        _syncHealthTimer();
+        _completed(completed);
+      }),
       stream.position.listen((position) {
         if (!_closed && _openedIndex == _index && position > Duration.zero) {
           if (!_isUnexpectedPositionDrop(position)) {
@@ -194,7 +179,8 @@ class PlaybackSession extends ChangeNotifier {
         _buffering(buffering);
         _sync();
       }),
-      for (final changes in [stream.duration, stream.buffer, stream.rate])
+      stream.buffer.listen((_) => _syncPreload()),
+      for (final changes in [stream.duration, stream.rate])
         changes.listen((_) => _sync()),
       stream.tracks.listen((tracks) {
         final next = _hasVideoTrack(tracks)
@@ -428,6 +414,8 @@ class PlaybackSession extends ChangeNotifier {
   bool get loginRequired => _loginRequired;
   String? get saveWarning => _saveWarning;
   bool get ready => !_loading && _error == null;
+  @visibleForTesting
+  bool get healthTimerActive => _healthTimer?.isActive ?? false;
   int get videoGeneration => _generation;
   bool get openingVideo => _openingVideoGeneration == _generation;
   bool get videoOpened {
@@ -529,8 +517,53 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  bool get _shouldMonitorHealth =>
+      !_closed &&
+      _acceptErrors &&
+      _playIntent &&
+      _foreground &&
+      !_loading &&
+      _error == null &&
+      !player.state.completed;
+
+  void _syncHealthTimer() {
+    if (_shouldMonitorHealth) {
+      _healthTimer ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _checkHealth(),
+      );
+    } else {
+      _healthTimer?.cancel();
+      _healthTimer = null;
+      _health.reset();
+    }
+  }
+
+  void _checkHealth() {
+    if (!_shouldMonitorHealth) {
+      _syncHealthTimer();
+      return;
+    }
+    if (_health.stalled(
+      position: player.state.position,
+      playing:
+          (player.state.playing || player.state.buffering) &&
+          _playIntent &&
+          !player.state.completed,
+      foreground: _foreground,
+      now: DateTime.now(),
+    )) {
+      _diary(
+        '[Play] 停滞检测 位置=${player.state.position.inSeconds}s '
+        '播放=${player.state.playing} 缓冲=${player.state.buffering}',
+      );
+      unawaited(_recover('position_stalled_20s'));
+    }
+  }
+
   void _notify() {
     if (_closed) return;
+    _syncHealthTimer();
     notifyListeners();
     _syncMedia();
   }
@@ -796,6 +829,7 @@ class PlaybackSession extends ChangeNotifier {
 
   void _stop() {
     _playIntent = false;
+    _syncHealthTimer();
     endBoost();
     unawaited(player.pause());
     unawaited(saveProgress());
@@ -932,6 +966,7 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     _acceptErrors = false;
+    _syncHealthTimer();
     danmaku.setPlan(null);
     _errorTimer?.cancel();
     _pendingError = false;
@@ -1585,6 +1620,7 @@ class PlaybackSession extends ChangeNotifier {
       failed = true;
       if (_current(ticket)) {
         _acceptErrors = true;
+        _syncHealthTimer();
         _queueRecovery('engine_fallback');
       }
     } finally {
@@ -2087,6 +2123,7 @@ class PlaybackSession extends ChangeNotifier {
       unawaited(saveProgress());
       _notify();
     } else {
+      _syncHealthTimer();
       _holdNetworkSpeed();
       if (_pendingError) _queueRecovery('foreground_pending_error');
     }
@@ -2176,7 +2213,9 @@ class PlaybackSession extends ChangeNotifier {
     store.removeListener(_syncMedia);
     MediaControls.instance.release(this);
     _saveTimer?.cancel();
+    _saveTimer = null;
     _healthTimer?.cancel();
+    _healthTimer = null;
     _errorTimer?.cancel();
     _boostTimer?.cancel();
     _stallTimer?.cancel();

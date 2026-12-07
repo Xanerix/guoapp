@@ -93,33 +93,83 @@ class SourceProxy {
 }
 
 class SystemProxyMonitor with WidgetsBindingObserver {
-  SystemProxyMonitor._(this.update);
+  SystemProxyMonitor._(
+    this.update, {
+    this.interval = _defaultInterval,
+    Future<Map<String, dynamic>?> Function()? readProxy,
+  }) : _readProxy = readProxy ?? _defaultReadProxy;
+
+  static const _defaultInterval = Duration(seconds: 60);
   final Future<void> Function(Map<String, dynamic>) update;
+  final Duration interval;
+  final Future<Map<String, dynamic>?> Function() _readProxy;
   static SystemProxyMonitor? _current;
   Timer? _timer;
   bool _reading = false;
 
+  static Future<Map<String, dynamic>?> _defaultReadProxy() =>
+      const MethodChannel(
+        'duanju/device',
+      ).invokeMapMethod<String, dynamic>('systemProxy');
+
   static void start(Future<void> Function(Map<String, dynamic>) update) {
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;
-    _current?._timer?.cancel();
-    if (_current != null) WidgetsBinding.instance.removeObserver(_current!);
-    final monitor = SystemProxyMonitor._(update);
+    _start(update);
+  }
+
+  @visibleForTesting
+  static SystemProxyMonitor startForTesting(
+    Future<void> Function(Map<String, dynamic>) update, {
+    Duration interval = _defaultInterval,
+    Future<Map<String, dynamic>?> Function()? readProxy,
+  }) => _start(update, interval: interval, readProxy: readProxy);
+
+  static SystemProxyMonitor _start(
+    Future<void> Function(Map<String, dynamic>) update, {
+    Duration interval = _defaultInterval,
+    Future<Map<String, dynamic>?> Function()? readProxy,
+  }) {
+    stop();
+    final monitor = SystemProxyMonitor._(
+      update,
+      interval: interval,
+      readProxy: readProxy,
+    );
     _current = monitor;
     WidgetsBinding.instance.addObserver(monitor);
-    monitor._timer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => monitor.refresh(),
-    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == null || state == AppLifecycleState.resumed) {
+      monitor._startTimer();
+    }
     unawaited(monitor.refresh());
+    return monitor;
+  }
+
+  static void stop() {
+    final current = _current;
+    if (current == null) return;
+    _current = null;
+    current._stopTimer();
+    WidgetsBinding.instance.removeObserver(current);
+  }
+
+  @visibleForTesting
+  bool get polling => _timer?.isActive ?? false;
+
+  void _startTimer() {
+    _timer ??= Timer.periodic(interval, (_) => unawaited(refresh()));
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
   }
 
   Future<void> refresh() async {
     if (_reading) return;
     _reading = true;
     try {
-      final result = await const MethodChannel(
-        'duanju/device',
-      ).invokeMapMethod<String, dynamic>('systemProxy');
+      final result = await _readProxy();
       if (result != null) await update(result);
     } catch (_) {
     } finally {
@@ -129,6 +179,15 @@ class SystemProxyMonitor with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(refresh());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _startTimer();
+        unawaited(refresh());
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _stopTimer();
+    }
   }
 }

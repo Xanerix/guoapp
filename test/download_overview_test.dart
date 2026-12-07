@@ -73,5 +73,112 @@ void main() {
 
     expect(repository.downloadRequests, 0);
     expect(overview.completed, 0);
+    expect(overview.polling, isFalse);
+  });
+
+  test(
+    'stops polling when idle and resumes automatically on active changes',
+    () async {
+      final repository = FakeRepository()..jobs = [downloadJob(first, 1)];
+      final store = await openStore();
+      final overview = DownloadOverview(
+        repository,
+        store,
+        interval: const Duration(milliseconds: 25),
+      );
+      addTearDown(overview.dispose);
+      await pumpEventQueue();
+
+      expect(repository.downloadRequests, 1);
+      expect(overview.polling, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(repository.downloadRequests, 1);
+
+      repository.jobs = [
+        downloadJob(first, 1),
+        downloadJob(second, 2, state: 'downloading', progress: .2),
+      ];
+      repository.notifyDownloadsChanged();
+      await pumpEventQueue();
+
+      expect(overview.active, 1);
+      expect(overview.polling, isTrue);
+      final beforeTick = repository.downloadRequests;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(repository.downloadRequests, greaterThan(beforeTick));
+
+      repository.jobs = [
+        downloadJob(first, 1),
+        downloadJob(second, 2, state: 'paused', progress: .5),
+      ];
+      repository.notifyDownloadsChanged();
+      await pumpEventQueue();
+
+      expect(overview.active, 0);
+      expect(overview.polling, isFalse);
+      final afterPause = repository.downloadRequests;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(repository.downloadRequests, afterPause);
+    },
+  );
+
+  test(
+    'watches foreground subscribers, pauses in background when idle, and refreshes on resume',
+    () async {
+      final repository = FakeRepository()..jobs = const [];
+      final overview = DownloadOverview(
+        repository,
+        await openStore(),
+        interval: const Duration(milliseconds: 25),
+      );
+      addTearDown(overview.dispose);
+      await pumpEventQueue();
+
+      expect(overview.polling, isFalse);
+      final initialRequests = repository.downloadRequests;
+
+      overview.watch();
+      await pumpEventQueue();
+      expect(overview.polling, isTrue);
+      expect(repository.downloadRequests, greaterThan(initialRequests));
+
+      overview.setForeground(false);
+      expect(overview.polling, isFalse);
+      final pausedRequests = repository.downloadRequests;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(repository.downloadRequests, pausedRequests);
+
+      repository.jobs = [downloadJob(first, 1)];
+      overview.setForeground(true);
+      await pumpEventQueue();
+      expect(overview.polling, isTrue);
+      expect(overview.completed, 1);
+
+      overview.unwatch();
+      expect(overview.polling, isFalse);
+
+      repository.jobs = [downloadJob(first, 1, state: 'downloading')];
+      repository.notifyDownloadsChanged();
+      await pumpEventQueue();
+      expect(overview.polling, isTrue);
+
+      overview.setForeground(false);
+      expect(overview.polling, isTrue);
+    },
+  );
+
+  test('unrelated store changes do not trigger download refreshes', () async {
+    final repository = FakeRepository()..jobs = [downloadJob(first, 1)];
+    final store = await openStore();
+    final overview = _watch(repository, store);
+    await pumpEventQueue();
+
+    expect(repository.downloadRequests, 1);
+    await store.setThemeMode('dark');
+    await store.saveWatch(watching(first, position: 15), quiet: true);
+    await pumpEventQueue();
+
+    expect(repository.downloadRequests, 1);
+    expect(overview.polling, isFalse);
   });
 }

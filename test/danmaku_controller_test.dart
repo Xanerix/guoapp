@@ -474,4 +474,93 @@ void main() {
     controller.setBlockedWords(const ['剧透']);
     expect(controller.dataRevision, revision);
   });
+
+  test(
+    'disabled controller ignores progress ticks and resumes cleanly at latest state',
+    () async {
+      var now = DateTime(2026);
+      final repository = _DanmakuRepository();
+      final controller = _open(repository, now: () => now)..setEnabled(false);
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final initialMotion = controller.motionRevision;
+
+      for (var i = 1; i <= 20; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(
+          controller,
+          position: 60000 + i * 250,
+          duration: 180000,
+          speed: 1.5,
+        );
+      }
+
+      expect(notifications, 0);
+      expect(controller.motionRevision, initialMotion);
+      expect(repository.calls, isEmpty);
+      expect(controller.positionMs, 65000);
+      expect(controller.durationMs, 180000);
+      expect(controller.rate, 1.5);
+
+      controller.setEnabled(true);
+      await _flush();
+      expect(notifications, greaterThan(0));
+      expect(controller.visible, isTrue);
+      expect(controller.moving, isTrue);
+      expect(controller.motionRevision, initialMotion + 1);
+      expect(repository.calls, hasLength(1));
+      expect(repository.calls.single.startMs, 60000);
+      expect(controller.items, isNotEmpty);
+    },
+  );
+
+  test(
+    'unsupported and hidden states skip redundant notifications and drift resets',
+    () async {
+      var now = DateTime(2026);
+      final repository = _DanmakuRepository();
+      final controller = DanmakuController(repository, now: () => now);
+      addTearDown(controller.dispose);
+      controller.setPlan(
+        const PlaybackPlan(
+          url: 'https://media.example.test/no-danmaku.mp4',
+          session: 'plain',
+        ),
+      );
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final unsupportedMotion = controller.motionRevision;
+
+      for (var i = 1; i <= 10; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(controller, position: i * 250);
+      }
+      expect(notifications, 0);
+      expect(controller.motionRevision, unsupportedMotion);
+
+      controller.setPlan(_plan);
+      _update(controller, position: 1000);
+      await _flush();
+      expect(controller.visible, isTrue);
+
+      notifications = 0;
+      _update(controller, position: 1250, foreground: false);
+      expect(controller.visible, isFalse);
+      expect(notifications, 1);
+      final hiddenMotion = controller.motionRevision;
+
+      notifications = 0;
+      for (var i = 1; i <= 12; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(controller, position: 1250 + i * 250, foreground: false);
+      }
+      expect(notifications, 0);
+      expect(controller.motionRevision, hiddenMotion);
+
+      _update(controller, position: 4250, foreground: true);
+      expect(controller.visible, isTrue);
+      expect(notifications, 1);
+      expect(controller.motionRevision, hiddenMotion + 1);
+    },
+  );
 }

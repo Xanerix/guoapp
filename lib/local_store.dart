@@ -68,6 +68,57 @@ Map<String, Object?> _map(Object? value) =>
 Iterable<Map<String, dynamic>> _rows(Object? value) =>
     _list(value).whereType<Map>().map(Map<String, dynamic>.from);
 
+bool _sameDrama(Drama a, Drama b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.source == b.source &&
+        a.sourceId == b.sourceId &&
+        a.title == b.title &&
+        a.description == b.description &&
+        a.cover == b.cover &&
+        a.episodes == b.episodes &&
+        a.category == b.category &&
+        a.vipStatus == b.vipStatus &&
+        a.heat == b.heat &&
+        a.views == b.views &&
+        a.onlineDate == b.onlineDate &&
+        a.score == b.score &&
+        a.releaseStatus == b.releaseStatus &&
+        a.badge == b.badge &&
+        listEquals(a.tags, b.tags);
+
+bool _sameSeriesSeasonNotice(SeriesSeasonNotice a, SeriesSeasonNotice b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.title == b.title &&
+        a.season == b.season &&
+        a.unit == b.unit &&
+        a.read == b.read;
+
+bool _sameSeriesSeasons(
+  Map<String, SeriesSeasonNotice> a,
+  Map<String, SeriesSeasonNotice> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    final other = b[entry.key];
+    if (other == null || !_sameSeriesSeasonNotice(entry.value, other)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameFollowState(FollowState a, FollowState b) =>
+    identical(a, b) ||
+    a.knownEpisodes == b.knownEpisodes &&
+        a.readEpisodes == b.readEpisodes &&
+        a.seasonsSeeded == b.seasonsSeeded &&
+        a.seasonsCataloged == b.seasonsCataloged &&
+        _sameSeriesSeasons(a.seriesSeasons, b.seriesSeasons) &&
+        sameSeriesCatalog(a.seriesCatalog, b.seriesCatalog);
+
 class LocalStore extends ChangeNotifier {
   LocalStore._(this.preferences, this.files, this._pinHasher);
 
@@ -387,9 +438,11 @@ class LocalStore extends ChangeNotifier {
     );
   }
 
-  Future<void> _write(String name, Object? value) async {
+  Future<void> _write(String name, Object? value, {bool flush = true}) async {
     try {
-      await files.write(name, value);
+      await (flush
+          ? files.write(name, value)
+          : files.writeUnflushed(name, value));
     } catch (_) {
       throw StateError(tr('未能保存，原有记录已保留；请检查存储空间和权限后重试'));
     }
@@ -918,11 +971,16 @@ class LocalStore extends ChangeNotifier {
     _followStates = states;
   }
 
-  Future<void> _saveHistory(Iterable<WatchEntry> entries) async {
+  Future<void> _saveHistory(
+    Iterable<WatchEntry> entries, {
+    bool flush = true,
+  }) async {
     final rows = entries.toList();
-    await _write(_userFile(_current, 'history'), [
-      for (final entry in rows) entry.toJson(),
-    ]);
+    await _write(
+      _userFile(_current, 'history'),
+      [for (final entry in rows) entry.toJson()],
+      flush: flush,
+    );
     _history
       ..clear()
       ..addEntries(rows.map((entry) => MapEntry(entry.drama.id, entry)));
@@ -1126,7 +1184,7 @@ class LocalStore extends ChangeNotifier {
           continue;
         }
         final marked = current.markRead();
-        if (jsonEncode(marked) != jsonEncode(current)) {
+        if (!_sameFollowState(marked, current)) {
           states[id] = marked;
           changed = true;
         }
@@ -1219,7 +1277,7 @@ class LocalStore extends ChangeNotifier {
           if (other.drama.id != id) other,
         current,
       ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      await _saveHistory(sorted.take(300));
+      await _saveHistory(sorted.take(300), flush: !quiet);
       if (_syncMeta.historyDeletedAt.containsKey(id)) {
         final historyDeleted = Map<String, int>.of(_syncMeta.historyDeletedAt)
           ..remove(id);
@@ -1232,17 +1290,17 @@ class LocalStore extends ChangeNotifier {
           latest == null ||
           latest.drama.id != id ||
           latest.episode != current.episode ||
-          jsonEncode(latest.drama) != jsonEncode(current.drama);
+          !_sameDrama(latest.drama, current.drama);
       var favorites = _favorites;
       var states = _followStates;
       if (states[id] case final following?) {
         final state = following.observe(current.drama);
-        if (jsonEncode(state) != jsonEncode(following)) {
+        if (!_sameFollowState(state, following)) {
           states = Map.of(states)..[id] = state;
         }
         final favorite = _favorites[id]!;
         final merged = favorite.merge(current.drama);
-        if (jsonEncode(merged) != jsonEncode(favorite)) {
+        if (!_sameDrama(merged, favorite)) {
           favorites = Map.of(_favorites)..[id] = merged;
         }
       }
@@ -1319,20 +1377,27 @@ class LocalStore extends ChangeNotifier {
       final favorites = Map.of(_favorites);
       final history = Map.of(_history);
       final states = Map.of(_followStates);
-      var favoritesChanged = false, historyChanged = false;
+      var favoritesChanged = false,
+          historyChanged = false,
+          statesChanged = false;
       for (final drama in updates) {
         if (!allowsSource(drama.source) || isIncognito(drama.source)) continue;
         if (favorites[drama.id] case final favorite?) {
           final merged = favorite.merge(drama);
-          if (jsonEncode(merged) != jsonEncode(favorite)) {
+          if (!_sameDrama(merged, favorite)) {
             favorites[drama.id] = merged;
             favoritesChanged = true;
           }
-          states[drama.id] = states[drama.id]!.observe(merged);
+          final previousState = states[drama.id]!;
+          final nextState = previousState.observe(merged);
+          if (!_sameFollowState(nextState, previousState)) {
+            states[drama.id] = nextState;
+            statesChanged = true;
+          }
         }
         if (history[drama.id] case final watched?) {
           final merged = watched.drama.merge(drama);
-          if (jsonEncode(merged) != jsonEncode(watched.drama)) {
+          if (!_sameDrama(merged, watched.drama)) {
             history[drama.id] = WatchEntry(
               drama: merged,
               episode: watched.episode,
@@ -1344,7 +1409,6 @@ class LocalStore extends ChangeNotifier {
           }
         }
       }
-      final statesChanged = jsonEncode(states) != jsonEncode(_followStates);
       if (!favoritesChanged && !historyChanged && !statesChanged) return;
       if (statesChanged || favoritesChanged) {
         await _saveFavorites(favorites, states);

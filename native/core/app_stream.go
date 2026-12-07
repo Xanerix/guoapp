@@ -22,6 +22,23 @@ import (
 	"time"
 )
 
+const streamCopyBufferSize = 64 << 10
+
+var streamCopyBufferPool = sync.Pool{
+	New: func() any { return new([streamCopyBufferSize]byte) },
+}
+
+type streamWriterOnly struct{ io.Writer }
+type streamReaderOnly struct{ io.Reader }
+
+func getStreamCopyBuffer() *[streamCopyBufferSize]byte {
+	return streamCopyBufferPool.Get().(*[streamCopyBufferSize]byte)
+}
+
+func putStreamCopyBuffer(buf *[streamCopyBufferSize]byte) {
+	streamCopyBufferPool.Put(buf)
+}
+
 type nativeStreamAsset struct {
 	kind        string
 	address     string
@@ -508,6 +525,8 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 	}
 	writer.WriteHeader(response.StatusCode)
 	if request.Method == http.MethodGet {
-		_, _ = io.Copy(writer, reader)
+		buf := getStreamCopyBuffer()
+		defer putStreamCopyBuffer(buf)
+		_, _ = io.CopyBuffer(streamWriterOnly{writer}, streamReaderOnly{reader}, buf[:])
 	}
 }

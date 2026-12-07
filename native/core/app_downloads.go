@@ -142,20 +142,65 @@ type nativeDownloadResult struct {
 	quality int
 }
 
+type providerRegistryStamp struct {
+	count int
+	hash  uint64
+}
+
+func currentProviderRegistryStamp() providerRegistryStamp {
+	providerRegistry.RLock()
+	defer providerRegistry.RUnlock()
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	hash := uint64(offset64)
+	for _, id := range providerRegistry.order {
+		for i := 0; i < len(id); i++ {
+			hash ^= uint64(id[i])
+			hash *= prime64
+		}
+		hash ^= 0xff
+		hash *= prime64
+		var active uint64
+		if _, ok := providerRegistry.descriptors[id]; ok {
+			active = 1
+		}
+		hash ^= active
+		hash *= prime64
+		hash ^= providerRegistry.revisions[id]
+		hash *= prime64
+	}
+	return providerRegistryStamp{count: len(providerRegistry.descriptors), hash: hash}
+}
+
 type nativeDownloads struct {
-	mu          sync.Mutex
-	root        string
-	engine      *nativeEngine
-	jobs        map[string]*nativeDownloadRecord
-	active      map[string]context.CancelFunc
-	converting  map[string]bool
-	moving      bool
-	loadErr     error
-	workers     sync.WaitGroup
-	lastSaved   time.Time
-	concurrency int
-	bySource    bool
-	resolve     func(context.Context, nativeDownloadJob) (ProviderMedia, error)
+	mu            sync.Mutex
+	root          string
+	engine        *nativeEngine
+	jobs          map[string]*nativeDownloadRecord
+	active        map[string]context.CancelFunc
+	converting    map[string]bool
+	moving        bool
+	loadErr       error
+	workers       sync.WaitGroup
+	lastSaved     time.Time
+	concurrency   int
+	bySource      bool
+	resolve       func(context.Context, nativeDownloadJob) (ProviderMedia, error)
+	version       uint64
+	cachedValid   bool
+	cachedVersion uint64
+	cachedSources providerRegistryStamp
+	cachedData    []byte
+	cachedFP      string
+}
+
+func (manager *nativeDownloads) invalidateSnapshotLocked() {
+	manager.version++
+	manager.cachedValid = false
+	manager.cachedData = nil
+	manager.cachedFP = ""
 }
 
 func nativeDownloadID(drama string, episode int) string {
@@ -227,6 +272,7 @@ func (manager *nativeDownloads) load() error {
 			return errors.New("下载记录状态无效，原索引和文件已保留")
 		}
 	}
+	manager.invalidateSnapshotLocked()
 	for _, record := range records {
 		record.Drama = migrateNativeDrama(record.Drama)
 		if !nativeDownloadAvailable(record.nativeDownloadJob) {
@@ -278,6 +324,7 @@ func (manager *nativeDownloads) saveLocked() error {
 	if manager.loadErr != nil {
 		return manager.loadErr
 	}
+	manager.invalidateSnapshotLocked()
 	data, err := encodeNativeDownloadIndex(manager.jobs)
 	if err != nil {
 		return err
@@ -292,9 +339,16 @@ func (manager *nativeDownloads) saveLocked() error {
 	return nil
 }
 
-func (manager *nativeDownloads) snapshot() ([]nativeDownloadJob, error) {
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
+func sortNativeDownloadJobs(jobs []nativeDownloadJob) {
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].Created == jobs[j].Created {
+			return jobs[i].Index < jobs[j].Index
+		}
+		return jobs[i].Created > jobs[j].Created
+	})
+}
+
+func (manager *nativeDownloads) snapshotLocked() ([]nativeDownloadJob, error) {
 	if manager.loadErr != nil {
 		return nil, manager.loadErr
 	}
@@ -304,26 +358,59 @@ func (manager *nativeDownloads) snapshot() ([]nativeDownloadJob, error) {
 			jobs = append(jobs, record.nativeDownloadJob)
 		}
 	}
-	sort.Slice(jobs, func(i, j int) bool {
-		if jobs[i].Created == jobs[j].Created {
-			return jobs[i].Index < jobs[j].Index
-		}
-		return jobs[i].Created > jobs[j].Created
-	})
+	return jobs, nil
+}
+
+func (manager *nativeDownloads) snapshot() ([]nativeDownloadJob, error) {
+	manager.mu.Lock()
+	jobs, err := manager.snapshotLocked()
+	manager.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	sortNativeDownloadJobs(jobs)
 	return jobs, nil
 }
 
 func (manager *nativeDownloads) snapshotSince(since string) (map[string]any, error) {
-	jobs, err := manager.snapshot()
+	manager.mu.Lock()
+	if manager.loadErr != nil {
+		err := manager.loadErr
+		manager.mu.Unlock()
+		return nil, err
+	}
+	sources := currentProviderRegistryStamp()
+	if manager.cachedValid && manager.cachedVersion == manager.version && manager.cachedSources == sources {
+		fingerprint := manager.cachedFP
+		data := manager.cachedData
+		manager.mu.Unlock()
+		if since == fingerprint {
+			return map[string]any{"fingerprint": fingerprint}, nil
+		}
+		return map[string]any{"jobs": json.RawMessage(data), "fingerprint": fingerprint}, nil
+	}
+	version := manager.version
+	jobs, err := manager.snapshotLocked()
+	manager.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	sortNativeDownloadJobs(jobs)
 	data, err := json.Marshal(jobs)
 	if err != nil {
 		return nil, err
 	}
 	hash := sha256.Sum256(data)
 	fingerprint := hex.EncodeToString(hash[:8])
+	manager.mu.Lock()
+	if manager.loadErr == nil && manager.version == version && currentProviderRegistryStamp() == sources {
+		manager.cachedValid = true
+		manager.cachedVersion = version
+		manager.cachedSources = sources
+		manager.cachedData = data
+		manager.cachedFP = fingerprint
+	}
+	manager.mu.Unlock()
 	if since == fingerprint {
 		return map[string]any{"fingerprint": fingerprint}, nil
 	}
@@ -544,7 +631,11 @@ func (manager *nativeDownloads) progress(id string, downloaded, total int64, pro
 	if job == nil || job.State != "downloading" {
 		return
 	}
-	job.Bytes, job.Total, job.Progress = downloaded, total, max(0, min(progress, 1))
+	clamped := max(0, min(progress, 1))
+	if job.Bytes != downloaded || job.Total != total || job.Progress != clamped {
+		job.Bytes, job.Total, job.Progress = downloaded, total, clamped
+		manager.invalidateSnapshotLocked()
+	}
 	if time.Since(manager.lastSaved) >= time.Second {
 		_ = manager.saveLocked()
 	}

@@ -17,7 +17,6 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import io.flutter.plugin.common.BinaryMessenger
@@ -43,10 +42,6 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
     private val session = MediaSession(this.context, "guoapp")
     private val wakeLock = this.context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "guoapp:playback")
-        .apply { setReferenceCounted(false) }
-    @Suppress("DEPRECATION")
-    private val wifiLock = this.context.getSystemService(WifiManager::class.java)
-        .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "guoapp:playback")
         .apply { setReferenceCounted(false) }
 
     private var title = ""
@@ -224,9 +219,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         if (remote) abandonFocus()
         if (value) {
             if (!wakeLock.isHeld) wakeLock.acquire()
-            if (!wifiLock.isHeld) wifiLock.acquire()
         } else {
-            releaseLocks()
+            releaseWakeLock()
         }
     }
 
@@ -372,9 +366,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         runCatching { context.unregisterReceiver(noisyReceiver) }
     }
 
-    private fun releaseLocks() {
+    private fun releaseWakeLock() {
         if (wakeLock.isHeld) wakeLock.release()
-        if (wifiLock.isHeld) wifiLock.release()
     }
 
     private fun register(receiver: BroadcastReceiver, filter: IntentFilter) {

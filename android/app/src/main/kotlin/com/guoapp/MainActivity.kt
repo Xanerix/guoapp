@@ -379,6 +379,10 @@ class MainActivity : FlutterActivity() {
         mediaControls = MediaControls(this, flutterEngine.dartExecutor.binaryMessenger)
         exoPlayer?.dispose()
         exoPlayer = ExoPlayerBridge(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            ExoSurfaceViewFactory.VIEW_TYPE,
+            ExoSurfaceViewFactory { exoPlayer },
+        )
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/device")
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->

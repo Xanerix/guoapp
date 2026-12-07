@@ -508,9 +508,11 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                       ),
                     ),
                   ),
-                  IgnorePointer(
-                    ignoring: _scrolling,
-                    child: _controls(context),
+                  RepaintBoundary(
+                    child: IgnorePointer(
+                      ignoring: _scrolling,
+                      child: _controls(context),
+                    ),
                   ),
                   PlayerLockOverlay(
                     locked: _session.locked,
@@ -554,18 +556,20 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
         fit: StackFit.expand,
         children: [
           if (!waiting)
-            ClipRect(
-              child: AnimatedScale(
-                scale: _zoom,
-                duration: _pinching || _snapping
-                    ? Duration.zero
-                    : Motion.of(context, Motion.medium),
-                curve: Motion.standard,
-                child: PlayerVideo(
-                  key: ValueKey(player),
-                  handle: widget.handle,
-                  player: player,
-                  fit: session.videoFit,
+            RepaintBoundary(
+              child: ClipRect(
+                child: AnimatedScale(
+                  scale: _zoom,
+                  duration: _pinching || _snapping
+                      ? Duration.zero
+                      : Motion.of(context, Motion.medium),
+                  curve: Motion.standard,
+                  child: PlayerVideo(
+                    key: ValueKey(player),
+                    handle: widget.handle,
+                    player: player,
+                    fit: session.videoFit,
+                  ),
                 ),
               ),
             ),
@@ -975,10 +979,12 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     ),
   );
 
-  Widget _progress(BuildContext context) => PlaybackProgressBuilder(
-    player: _session.player,
-    active: _chromeShown,
-    builder: _progressBar,
+  Widget _progress(BuildContext context) => RepaintBoundary(
+    child: PlaybackProgressBuilder(
+      player: _session.player,
+      active: _chromeShown,
+      builder: _progressBar,
+    ),
   );
 
   Widget _progressBar(BuildContext context) {

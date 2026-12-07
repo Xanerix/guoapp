@@ -62,11 +62,21 @@ class _DownloadsPageState extends State<DownloadsPage>
   @override
   void initState() {
     super.initState();
-    widget.downloads.refresh();
+    widget.downloads.watch();
+  }
+
+  @override
+  void didUpdateWidget(DownloadsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.downloads != widget.downloads) {
+      oldWidget.downloads.unwatch();
+      widget.downloads.watch();
+    }
   }
 
   @override
   void dispose() {
+    widget.downloads.unwatch();
     _tabs.dispose();
     super.dispose();
   }
