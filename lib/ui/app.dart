@@ -10,6 +10,7 @@ import '../app_build.dart';
 import '../app_device.dart';
 import '../app_language.dart';
 import '../background_downloads.dart';
+import '../background_playback.dart';
 import '../content_translation.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
@@ -60,6 +61,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
   WebDavSyncController? _webDavSync;
+  final _backgroundPlayback = BackgroundPlaybackController();
   String? _syncedLanguage;
   (String, int)? _syncedIncognito;
 
@@ -91,6 +93,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _backgroundPlayback.dispose();
     _webDavSync?.dispose();
     FocusManager.instance
       ..removeEarlyKeyEventHandler(_blockKeyboardFocus)
@@ -103,6 +106,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _backgroundPlayback.syncAppLifecycle(state);
     if (state == AppLifecycleState.resumed) {
       _loadSystemColor();
       _webDavSync?.onResumed();
@@ -368,6 +372,18 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       unawaited(AppDevice.setTelevisionMode(television));
     }
     _television = television;
+    if (_backgroundPlayback.active) {
+      final locked =
+          store == null || store.locked || store.acceptedTerms < termsVersion;
+      final profileEpoch = store?.profileEpoch;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _backgroundPlayback.syncEnvironment(
+          locked: locked,
+          television: television,
+          profileEpoch: profileEpoch,
+        ),
+      );
+    }
     if (store != null) {
       _coverBlur ??= store.blurCoversButton
           ? CoverBlur.values.byName(store.blurCoversLaunch)
@@ -425,6 +441,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
             child: AppScope(
               repository: widget.repository,
               webDavSync: _webDavSync,
+              backgroundPlayback: _backgroundPlayback,
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,
               version: widget.version,

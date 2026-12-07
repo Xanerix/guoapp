@@ -354,6 +354,7 @@ class PlaybackSession extends ChangeNotifier {
   bool _acceptErrors = false;
   bool _foreground = true;
   bool _visible = true;
+  bool _docked = false;
   bool _playIntent = true;
   bool _pendingError = false;
   bool _boosting = false;
@@ -453,6 +454,9 @@ class PlaybackSession extends ChangeNotifier {
       _plan?.hasDanmaku == true || SourceSite.byId(detail.drama.source).danmaku;
   bool get danmakuEnabled => _danmakuEnabled;
   bool get backgroundPlayback => _backgroundPlayback;
+  bool get keepPlayingOnExit => store.playbackPreferences.keepPlayingOnExit;
+  bool get docked => _docked;
+  bool get usable => _usable;
   PlaybackPreferences get preferences => _preferences;
   DanmakuStyle get danmakuStyle => DanmakuStyle.of(store.playbackPreferences);
   bool get hasPrevious => _index > 0;
@@ -601,7 +605,8 @@ class PlaybackSession extends ChangeNotifier {
 
   bool get _backgroundPlayback => store.playbackPreferences.backgroundPlayback;
 
-  bool get _videoHidden => Platform.isIOS && !_visible && _backgroundPlayback;
+  bool get _videoHidden =>
+      Platform.isIOS && (_docked || !_visible && _backgroundPlayback);
 
   void _syncMedia() {
     if (_closed) return;
@@ -682,7 +687,7 @@ class PlaybackSession extends ChangeNotifier {
       speed: state.rate,
       playing: state.playing && _playIntent && !state.completed,
       buffering: state.buffering,
-      foreground: _foreground,
+      foreground: _foreground && !_docked,
       available:
           ready &&
           _openedIndex == _index &&
@@ -2101,6 +2106,19 @@ class PlaybackSession extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> setKeepPlayingOnExit(bool value) async {
+    if (value == keepPlayingOnExit) return;
+    await _savePreferences(_preferences.copyWith(keepPlayingOnExit: value));
+    _notify();
+  }
+
+  void setDocked(bool docked) {
+    if (_closed || _docked == docked) return;
+    _docked = docked;
+    _syncVideoVisibility();
+    _sync();
+  }
+
   void setForeground(bool visible) {
     if (_closed) return;
     _setVisible(visible);
@@ -2140,6 +2158,11 @@ class PlaybackSession extends ChangeNotifier {
       _dropStandby();
       _preloader.clear();
     }
+    _syncVideoVisibility();
+  }
+
+  void _syncVideoVisibility() {
+    if (!Platform.isIOS) return;
     for (final target in [_player, ?_standby]) {
       final platform = target.platform;
       if (platform is! NativePlayer) continue;

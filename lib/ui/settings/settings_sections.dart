@@ -394,19 +394,29 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
-      if (MediaControls.supported)
+      if (MediaControls.supported || !television)
         SettingsCard(
           children: [
-            SwitchTile(
-              title: tr('后台播放'),
-              subtitle: Platform.isAndroid || Platform.isIOS
-                  ? tr('离开应用或锁屏后继续播放，可在通知栏、锁屏和耳机上控制')
-                  : tr('最小化后继续播放，可用键盘媒体键和系统媒体控件控制'),
-              value: preferences.backgroundPlayback,
-              onChanged: (value) => savePreferences(
-                preferences.copyWith(backgroundPlayback: value),
+            if (MediaControls.supported)
+              SwitchTile(
+                title: tr('后台播放'),
+                subtitle: Platform.isAndroid || Platform.isIOS
+                    ? tr('离开应用或锁屏后继续播放，可在通知栏、锁屏和耳机上控制')
+                    : tr('最小化后继续播放，可用键盘媒体键和系统媒体控件控制'),
+                value: preferences.backgroundPlayback,
+                onChanged: (value) => savePreferences(
+                  preferences.copyWith(backgroundPlayback: value),
+                ),
               ),
-            ),
+            if (!television)
+              SwitchTile(
+                title: tr('退出播放页后继续播放'),
+                subtitle: tr('播放中返回主界面时保持音频播放，在底部显示控制条'),
+                value: preferences.keepPlayingOnExit,
+                onChanged: (value) => savePreferences(
+                  preferences.copyWith(keepPlayingOnExit: value),
+                ),
+              ),
           ],
         ),
       if ((Platform.isAndroid || Platform.isIOS) && !television)

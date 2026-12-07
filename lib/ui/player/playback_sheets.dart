@@ -7,6 +7,7 @@ import '../../app_language.dart';
 import '../../media_controls.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
+import '../app_scope.dart';
 import '../theme/app_theme.dart';
 import 'cast_page.dart';
 import 'danmaku_settings.dart';
@@ -259,21 +260,34 @@ class PlaybackSettingsList extends StatelessWidget {
               ],
             ),
           ],
-          if (MediaControls.supported) ...[
+          if (MediaControls.supported || !AppScope.of(context).television) ...[
             if (!session.danmakuSupported) const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tr('后台播放')),
-              subtitle: Text(
-                Platform.isAndroid || Platform.isIOS
-                    ? tr('离开应用或锁屏后继续播放')
-                    : tr('最小化后继续播放'),
-                style: TextStyle(fontSize: 12, color: label.color),
+            if (MediaControls.supported)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('后台播放')),
+                subtitle: Text(
+                  Platform.isAndroid || Platform.isIOS
+                      ? tr('离开应用或锁屏后继续播放')
+                      : tr('最小化后继续播放'),
+                  style: TextStyle(fontSize: 12, color: label.color),
+                ),
+                value: session.backgroundPlayback,
+                onChanged: (value) =>
+                    _change(() => session.setBackgroundPlayback(value)),
               ),
-              value: session.backgroundPlayback,
-              onChanged: (value) =>
-                  _change(() => session.setBackgroundPlayback(value)),
-            ),
+            if (!AppScope.of(context).television)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('退出播放页后继续播放')),
+                subtitle: Text(
+                  tr('播放中返回主界面时继续播放'),
+                  style: TextStyle(fontSize: 12, color: label.color),
+                ),
+                value: session.keepPlayingOnExit,
+                onChanged: (value) =>
+                    _change(() => session.setKeepPlayingOnExit(value)),
+              ),
           ],
           if (onMiniWindow case final onMiniWindow?)
             ListTile(

@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../app_device.dart';
 import '../../app_language.dart';
+import '../../background_playback.dart';
 import '../../diary_service.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
@@ -40,6 +41,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
   MediaQueryData? _media;
   bool _shown = false;
   bool _locked = false;
+  bool _forceDispose = false;
+  bool _televisionCached = false;
+  BackgroundPlaybackController? _backgroundPlayback;
   Player? _bound;
   final _playbackStreams = <StreamSubscription<Object>>[];
 
@@ -54,6 +58,10 @@ class _PlaybackPageState extends State<PlaybackPage> {
   @override
   void initState() {
     super.initState();
+    _session.setDocked(false);
+    _session.setForeground(
+      playerVisible(WidgetsBinding.instance.lifecycleState),
+    );
     _session.addListener(_changed);
     widget.store.addListener(_sync);
     _padFullscreen.addListener(_padFullscreenChanged);
@@ -63,6 +71,13 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (Platform.isIOS) _pip.onSeek = _seekInPictureInPicture;
     _bind();
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _backgroundPlayback = AppScope.of(context).backgroundPlayback;
+    _televisionCached = _television;
   }
 
   @override
@@ -90,7 +105,20 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (_padFullscreen.value) _applyPadFullscreen(false);
     _padFullscreen.dispose();
     unawaited(AppDevice.resetBrightness());
-    widget.handle.dispose();
+    final canDock =
+        !_forceDispose &&
+        !_televisionCached &&
+        widget.store.playbackPreferences.keepPlayingOnExit &&
+        _session.usable &&
+        !widget.store.locked &&
+        !_session.paused &&
+        _session.error == null &&
+        _backgroundPlayback != null;
+    if (canDock) {
+      _backgroundPlayback!.dock(widget.handle, deferNotify: true);
+    } else {
+      widget.handle.dispose();
+    }
     super.dispose();
   }
 
@@ -315,6 +343,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   }
 
   Future<void> _close() async {
+    _forceDispose = true;
     await _restore();
     if (mounted) Navigator.pop(context);
   }

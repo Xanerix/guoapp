@@ -128,6 +128,7 @@ class PlaybackPreferences {
     this.directPlay = false,
     this.autoPictureInPicture = false,
     this.backgroundPlayback = false,
+    this.keepPlayingOnExit = false,
     this.videoFit = VideoFit.auto,
     this.desktopBindings = const DesktopPlayerBindings(),
   });
@@ -166,6 +167,7 @@ class PlaybackPreferences {
   final bool directPlay;
   final bool autoPictureInPicture;
   final bool backgroundPlayback;
+  final bool keepPlayingOnExit;
   final VideoFit videoFit;
   final DesktopPlayerBindings desktopBindings;
 
@@ -203,6 +205,7 @@ class PlaybackPreferences {
     bool? directPlay,
     bool? autoPictureInPicture,
     bool? backgroundPlayback,
+    bool? keepPlayingOnExit,
     VideoFit? videoFit,
     DesktopPlayerBindings? desktopBindings,
   }) => PlaybackPreferences(
@@ -237,6 +240,7 @@ class PlaybackPreferences {
     directPlay: directPlay ?? this.directPlay,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    keepPlayingOnExit: keepPlayingOnExit ?? this.keepPlayingOnExit,
     videoFit: videoFit ?? this.videoFit,
     desktopBindings: desktopBindings ?? this.desktopBindings,
   );
@@ -274,6 +278,7 @@ class PlaybackPreferences {
     'directPlay': directPlay,
     'autoPictureInPicture': autoPictureInPicture,
     'backgroundPlayback': backgroundPlayback,
+    if (keepPlayingOnExit) 'keepPlayingOnExit': keepPlayingOnExit,
     'videoFit': videoFit.name,
     if (!desktopBindings.isDefault) 'desktopBindings': desktopBindings.toJson(),
   };
@@ -344,6 +349,7 @@ class PlaybackPreferences {
       directPlay: value['directPlay'] as bool? ?? false,
       autoPictureInPicture: value['autoPictureInPicture'] as bool? ?? false,
       backgroundPlayback: value['backgroundPlayback'] as bool? ?? false,
+      keepPlayingOnExit: value['keepPlayingOnExit'] as bool? ?? false,
       videoFit: VideoFit.values.asNameMap()[value['videoFit']] ?? VideoFit.auto,
       desktopBindings: DesktopPlayerBindings.fromJson(value['desktopBindings']),
     );

@@ -12,6 +12,7 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../downloads/download_picker_page.dart';
+import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
 import '../shell/app_shell.dart';
@@ -338,7 +339,12 @@ class _DetailPageState extends State<DetailPage> {
         _watching ||
         !mounted ||
         !_ready ||
-        !details.allowed) {
+        !details.allowed ||
+        (AppScope.of(context).backgroundPlayback?.matchesDrama(
+              details.drama.id,
+              episodeCount: details.episodes.length,
+            ) ??
+            false)) {
       return;
     }
     final index = details.resumeIndex;
@@ -376,10 +382,31 @@ class _DetailPageState extends State<DetailPage> {
     }
     if (!mounted || !details.allowed) return false;
     final position = _startAt(index, resume: resume);
-    final handle = _handle ?? _open(index, position: position);
-    _handle = null;
-    handle.session.syncSeasons(details.seasons);
-    handle.session.start(index, position: position);
+    final background = AppScope.of(context).backgroundPlayback;
+    final docked = background?.takeMatching(
+      details.drama.id,
+      episodeCount: details.episodes.length,
+      index: index,
+      episodeNumber: episode.number,
+    );
+    final PlaybackHandle handle;
+    if (docked != null) {
+      _handle?.dispose();
+      _handle = null;
+      handle = docked;
+      handle.session.syncSeasons(details.seasons);
+      if (index != handle.session.index || !resume) {
+        handle.session.start(index, position: position);
+      } else if (handle.session.paused) {
+        handle.session.setPlaying(true);
+      }
+    } else {
+      background?.stop();
+      handle = _handle ?? _open(index, position: position);
+      _handle = null;
+      handle.session.syncSeasons(details.seasons);
+      handle.session.start(index, position: position);
+    }
     _watching = true;
     _watched = handle;
     final route = MaterialPageRoute<void>(
@@ -646,32 +673,38 @@ class _DetailPageState extends State<DetailPage> {
           ],
         ),
       ),
-      bottomNavigationBar: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-            child: Row(
-              spacing: 12,
-              children: [
-                if (_canDownload)
-                  FocusRing(
-                    radius: m.button / 2,
-                    child: IconButton.filledTonal(
-                      tooltip: tr('下载选集'),
-                      onPressed: _ready ? _download : null,
-                      style: IconButton.styleFrom(
-                        minimumSize: Size.square(m.button),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DockedPlaybackBar(store: widget.store),
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    if (_canDownload)
+                      FocusRing(
+                        radius: m.button / 2,
+                        child: IconButton.filledTonal(
+                          tooltip: tr('下载选集'),
+                          onPressed: _ready ? _download : null,
+                          style: IconButton.styleFrom(
+                            minimumSize: Size.square(m.button),
+                          ),
+                          icon: const Icon(Icons.download_rounded),
+                        ),
                       ),
-                      icon: const Icon(Icons.download_rounded),
-                    ),
-                  ),
-                Expanded(child: _playButton(details, m)),
-              ],
+                    Expanded(child: _playButton(details, m)),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
