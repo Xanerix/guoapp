@@ -59,6 +59,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   private var clockHandoffExpired = false
   private var clockRate: Double = 1
   private var starting = false
+  private var restoring = false
+  private var stopping = false
   private var possibleObservation: NSKeyValueObservation?
 
   var selectedHandle: Int64? { playback?.handle }
@@ -82,6 +84,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     layer.controlTimebase = timebase
     controller.delegate = self
     controller.requiresLinearPlayback = false
+    controller.canStartPictureInPictureAutomaticallyFromInline = false
     possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) {
       [weak self] _, _ in
       DispatchQueue.main.async { self?.publishAvailability() }
@@ -96,6 +99,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
       setAutoEnter(false)
       if previous != nil { resetTimeline() }
       if controller.isPictureInPictureActive {
+        stopping = true
         controller.stopPictureInPicture()
       } else if !starting {
         layer.removeFromSuperlayer()
@@ -123,7 +127,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
         resetTimeline()
       }
     }
-    if !presenting { setAutoEnter(next.autoEnter) }
+    setAutoEnter(next.autoEnter)
 
     if next.failed {
       cancelClockHandoff()
@@ -280,12 +284,16 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   func start() -> Bool {
     guard possible else { return false }
     starting = true
+    restoring = false
+    stopping = false
     controller.startPictureInPicture()
     return true
   }
 
   func stop() {
-    if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+    guard controller.isPictureInPictureActive else { return }
+    stopping = true
+    controller.stopPictureInPicture()
   }
 
   private func publishAvailability() {
@@ -386,6 +394,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
 
   func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
     starting = true
+    restoring = false
+    stopping = false
     channel.invokeMethod("pictureInPicturePending", arguments: nil)
   }
 
@@ -393,6 +403,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     trace("started")
     starting = false
     if selectedHandle == nil {
+      stopping = true
       controller.stopPictureInPicture()
       return
     }
@@ -406,15 +417,28 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
   }
 
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-    trace("stopped")
-    finish()
+    let dismissed = selectedHandle != nil && !restoring && !stopping
+    trace("stopped dismissed=\(dismissed)")
+    finish(dismissed: dismissed)
   }
 
-  private func finish() {
+  private func finish(dismissed: Bool = false) {
     starting = false
+    restoring = false
+    stopping = false
     cancelClockHandoff()
     finishSeek()
-    setAutoEnter(playback?.autoEnter ?? false)
+    if dismissed {
+      setAutoEnter(false)
+      if let timebase { CMTimebaseSetRate(timebase, rate: 0) }
+      if playing {
+        playing = false
+        invalidatePlaybackStateIfNeeded()
+      }
+      channel.invokeMethod("pictureInPictureAction", arguments: ["action": "pause"])
+    } else {
+      setAutoEnter(playback?.autoEnter ?? false)
+    }
     if selectedHandle == nil { layer.removeFromSuperlayer() }
     publishAvailability()
     channel.invokeMethod("pictureInPictureChanged", arguments: ["active": false])
@@ -424,6 +448,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate,
     _ controller: AVPictureInPictureController,
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void
   ) {
+    restoring = true
     completion(selectedHandle != nil)
   }
 

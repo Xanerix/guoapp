@@ -33,6 +33,9 @@ func newCDNTransport(base *http.Transport, resolver *dnsResolver) *cdnTransport 
 func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.URL.Scheme != "https" || (!protectedCDNHost(request.URL.Hostname()) && request.Context().Value(nativeCoverNetworkKey{}) != true) || (request.Method != http.MethodGet && request.Method != http.MethodHead) {
 		response, err := transport.base.RoundTrip(request)
+		if err != nil && shouldResetOnTransportError(request.Context(), err) {
+			transport.base.CloseIdleConnections()
+		}
 		if err == nil || !blockedHostLookup(request, err) {
 			return response, err
 		}
@@ -66,16 +69,36 @@ func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response,
 		if err == nil {
 			return response, nil
 		}
+		if shouldResetOnTransportError(request.Context(), err) {
+			transport.invalidateRoute(routeKey, preferred.address)
+		}
 	} else {
 		response, err = transport.base.RoundTrip(request)
 		if err == nil {
 			return response, nil
+		}
+		if shouldResetOnTransportError(request.Context(), err) {
+			transport.base.CloseIdleConnections()
 		}
 	}
 	if request.Context().Err() != nil {
 		return nil, request.Context().Err()
 	}
 	return transport.roundTripResolved(request, proxyURL, routeKey, []string{dnsAlternateSubnet, ""}, tried, err)
+}
+
+func (transport *cdnTransport) invalidateRoute(routeKey, address string) {
+	transport.mu.Lock()
+	if current, ok := transport.preferred[routeKey]; ok && current.address == address {
+		delete(transport.preferred, routeKey)
+	}
+	key := routeKey + "|" + address
+	pinned := transport.transports[key]
+	delete(transport.transports, key)
+	transport.mu.Unlock()
+	if pinned != nil {
+		pinned.CloseIdleConnections()
+	}
 }
 
 func (transport *cdnTransport) roundTripResolved(request *http.Request, proxyURL *url.URL, routeKey string, subnets []string, tried map[string]bool, lastErr error) (*http.Response, error) {
@@ -100,6 +123,9 @@ func (transport *cdnTransport) roundTripResolved(request *http.Request, proxyURL
 				transport.preferred[routeKey] = cdnRoute{address: address, expires: entry.expires}
 				transport.mu.Unlock()
 				return response, nil
+			}
+			if shouldResetOnTransportError(request.Context(), err) {
+				transport.invalidateRoute(routeKey, address)
 			}
 			if request.Context().Err() != nil {
 				return nil, request.Context().Err()
@@ -175,7 +201,7 @@ func (transport *cdnTransport) tlsProxyDialer(host string) func(context.Context,
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		dial := transport.base.DialContext
 		if dial == nil {
-			dialer := &net.Dialer{Timeout: 10 * time.Second}
+			dialer := &net.Dialer{Timeout: coreDialTimeout, KeepAlive: coreDialKeepAlive}
 			dial = dialer.DialContext
 		}
 		connection, err := dial(ctx, network, address)
@@ -204,7 +230,9 @@ func (transport *cdnTransport) tlsProxyDialer(host string) func(context.Context,
 
 func (transport *cdnTransport) CloseIdleConnections() {
 	transport.base.CloseIdleConnections()
-	transport.resolver.client.CloseIdleConnections()
+	if transport.resolver != nil {
+		transport.resolver.reset()
+	}
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
 	for key, pinned := range transport.transports {

@@ -167,6 +167,7 @@ class CoverAsset {
 
 abstract class AppRepository {
   Future<void> syncIncognito(String mode, {bool clear = false}) async {}
+  Future<void> resetNetwork() async {}
   Future<void> recordVideoDiagnostic(
     String message, {
     String source = '',
@@ -359,6 +360,7 @@ class NativeRepository extends AppRepository {
   final _readOwner = DateTime.now().microsecondsSinceEpoch.toString();
   int _readSequence = 0;
   final _activeReads = <String, int>{};
+  bool _initialized = false;
 
   void _adminPermission() {
     if (access != null && (access!.locked || !access!.profile.admin)) {
@@ -705,6 +707,12 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<void> resetNetwork() async {
+    if (!_initialized) return;
+    await _call({'action': 'resetNetwork'});
+  }
+
+  @override
   Future<List<String>> deleteAllData() async {
     if (access != null && !access!.profile.admin) {
       throw AppFailure(tr('仅管理员可删除全部数据'));
@@ -923,6 +931,7 @@ class NativeRepository extends AppRepository {
             'cancelPlayback',
             'cancelRead',
             'updateSystemProxy',
+            'resetNetwork',
             'recordVideoDiagnostic',
             'setIncognito',
           }.contains(action) ||
@@ -1201,6 +1210,7 @@ class NativeRepository extends AppRepository {
       'cache': (await getApplicationCacheDirectory()).path,
       if (external != null) 'downloads': path.join(external.path, 'downloads'),
     });
+    _initialized = true;
     _installSources(build['sources']);
     if (!background) await BackgroundDownloads.prepare();
     if (!background) {

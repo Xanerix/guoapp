@@ -230,6 +230,6 @@ func (engine *nativeEngine) saveResourceSettings(settings nativeResourceSettings
 	}
 	engine.settings = settings
 	engine.applyResourceSettings(settings)
-	engine.downloader.client.CloseIdleConnections()
+	engine.resetNetwork()
 	return settings, nil
 }

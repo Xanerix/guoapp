@@ -31,11 +31,24 @@ type dnsResolver struct {
 func newDNSResolver(transport *http.Transport) *dnsResolver {
 	lookupTransport := transport.Clone()
 	lookupTransport.TLSClientConfig = nil
+	lookupTransport.ResponseHeaderTimeout = 4 * time.Second
 	return &dnsResolver{
 		client: &http.Client{Transport: lookupTransport, Timeout: 4 * time.Second},
 		cache:  map[string]dnsCacheEntry{}, inFlight: map[string]chan struct{}{},
 		endpoints: []string{"https://dns.alidns.com/resolve", "https://dns.google/resolve"},
 	}
+}
+
+func (resolver *dnsResolver) reset() {
+	if resolver == nil {
+		return
+	}
+	if resolver.client != nil {
+		resolver.client.CloseIdleConnections()
+	}
+	resolver.mu.Lock()
+	resolver.cache = map[string]dnsCacheEntry{}
+	resolver.mu.Unlock()
 }
 
 func (resolver *dnsResolver) lookupEntry(ctx context.Context, host, subnet string) (dnsCacheEntry, error) {
@@ -94,6 +107,9 @@ func (resolver *dnsResolver) query(ctx context.Context, host, subnet string) (dn
 		request.Header.Set("Accept", "application/dns-json")
 		response, err := resolver.client.Do(request)
 		if err != nil {
+			if shouldResetOnTransportError(ctx, err) {
+				resolver.client.CloseIdleConnections()
+			}
 			lastErr = PublicError(err)
 			continue
 		}

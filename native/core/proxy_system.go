@@ -85,6 +85,13 @@ func (router *proxyRouter) systemSettings() nativeSystemProxy {
 	return router.system
 }
 
+func (router *proxyRouter) resetCache() {
+	router.mu.Lock()
+	router.systemRead = time.Time{}
+	router.pacFailures = nil
+	router.mu.Unlock()
+}
+
 func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
 	for _, address := range []string{proxy.HTTP, proxy.HTTPS} {
 		if address == "" {
@@ -108,6 +115,6 @@ func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
 	}
 	router.system, router.systemOverride = proxy, true
 	router.mu.Unlock()
-	engine.downloader.client.CloseIdleConnections()
+	engine.resetNetwork()
 	return nil
 }

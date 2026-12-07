@@ -552,6 +552,9 @@ func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTe
 
 func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []byte) (HTTPResponse, error) {
 	if err := p.allowedAddress(request.URL); err != nil {
+		if releaser, ok := p.host.(interface{ ReleaseReservation(uint64) }); ok && request.Ticket != 0 {
+			releaser.ReleaseReservation(request.Ticket)
+		}
 		return HTTPResponse{}, err
 	}
 	if request.Background {

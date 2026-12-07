@@ -224,6 +224,9 @@ func (cache *nativeCoverCache) download(ctx context.Context, address, referer st
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		if shouldResetOnTransportError(ctx, err) {
+			cache.downloader.resetClientConnections(cache.downloader.client)
+		}
 		return nil, err
 	}
 	defer response.Body.Close()

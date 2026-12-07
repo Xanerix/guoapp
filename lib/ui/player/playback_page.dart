@@ -55,6 +55,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   void initState() {
     super.initState();
     _session.addListener(_changed);
+    widget.store.addListener(_sync);
     _padFullscreen.addListener(_padFullscreenChanged);
     _pip.addListener(_pipChanged);
     _pip.onAction = _action;
@@ -65,8 +66,19 @@ class _PlaybackPageState extends State<PlaybackPage> {
   }
 
   @override
+  void didUpdateWidget(covariant PlaybackPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_sync);
+      widget.store.addListener(_sync);
+      _sync();
+    }
+  }
+
+  @override
   void dispose() {
     _session.removeListener(_changed);
+    widget.store.removeListener(_sync);
     _pip.removeListener(_pipChanged);
     if (_pip.onAction == _action) _pip.onAction = null;
     if (_pip.onDiagnostic == _recordPiPDiagnostic) _pip.onDiagnostic = null;
@@ -141,7 +153,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (!mounted) return;
     final session = _session;
     final state = session.player.state;
+    final playing = !session.paused && session.error == null;
     final autoEnter =
+        playing &&
         state.playing &&
         !_television &&
         !session.audio &&
@@ -150,7 +164,6 @@ class _PlaybackPageState extends State<PlaybackPage> {
       final opened = session.videoOpened;
       final hasVideo =
           !session.audio && (opened && session.aspectKnown || _pip.active);
-      final playing = !session.paused && session.error == null;
       _pip.updateIOS(
         hasVideo
             ? (

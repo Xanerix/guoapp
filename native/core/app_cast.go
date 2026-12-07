@@ -48,7 +48,14 @@ type castDescription struct {
 	Device  castDescriptionDevice `xml:"device"`
 }
 
-var castClient = &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{}}
+var castClient = &http.Client{
+	Timeout: 6 * time.Second,
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: coreDialKeepAlive}).DialContext,
+		ResponseHeaderTimeout: 5 * time.Second,
+		IdleConnTimeout:       coreIdleConnTimeout,
+	},
+}
 
 var castSearchTargets = []string{
 	"urn:schemas-upnp-org:service:AVTransport:1",

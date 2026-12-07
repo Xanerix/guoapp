@@ -11,40 +11,55 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 
 #include "utils.h"
 
-// |D3D11SurfaceManager| owns the ID3D11Device passed to libmpv, the texture
-// mpv renders into, and the shared texture handed to Flutter.
-// * |Draw|: runs mpv_render_context_render into |internal| texture.
-// * |Read|: copies |internal| -> |external| for the shared |HANDLE|.
 class D3D11SurfaceManager {
  public:
-  const int32_t width() const { return width_; }
-  const int32_t height() const { return height_; }
-  const HANDLE handle() const { return handle_; }
+  struct SurfaceSnapshot {
+    int32_t width = 0;
+    int32_t height = 0;
+    HANDLE handle = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> shared_texture;
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+  };
 
-  ID3D11Device* device() const { return d3d_11_device_.Get(); }
-  ID3D11Texture2D* target() const {
-    return internal_d3d_11_texture_2D_.Get();
-  }
+  static std::shared_ptr<D3D11SurfaceManager> Create(int32_t width,
+                                                     int32_t height);
 
-  D3D11SurfaceManager(int32_t width, int32_t height);
   ~D3D11SurfaceManager();
 
-  void SetSize(int32_t width, int32_t height);
-  void Draw(std::function<void()> callback);
-  void Read();
+  int32_t width() const;
+  int32_t height() const;
+  HANDLE handle() const;
+  ID3D11Device* device() const;
+  bool IsDeviceLost() const;
+
+  bool SetSize(int32_t width,
+               int32_t height,
+               SurfaceSnapshot* snapshot = nullptr);
+  bool Draw(const std::function<bool(ID3D11Texture2D*)>& callback);
+  void WithLock(const std::function<void()>& callback);
+  bool Read(ID3D11Texture2D* expected_shared_texture = nullptr);
 
  private:
-  void Create();
-  void CleanUp(bool release_device);
-  bool CreateD3DTexture();
+  D3D11SurfaceManager() = default;
 
-  int32_t width_ = 1;
-  int32_t height_ = 1;
+  bool EnsureDeviceLocked();
+  bool CreateTexturesLocked(
+      int32_t width,
+      int32_t height,
+      Microsoft::WRL::ComPtr<ID3D11Texture2D>* old_internal,
+      Microsoft::WRL::ComPtr<ID3D11Texture2D>* old_external);
+  bool IsDeviceLostLocked() const;
+  void CleanUp(bool release_device);
+
+  int32_t width_ = 0;
+  int32_t height_ = 0;
   HANDLE handle_ = nullptr;
-  HANDLE mutex_ = nullptr;
+  mutable std::mutex mutex_;
 
   Microsoft::WRL::ComPtr<ID3D11Device> d3d_11_device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_11_device_context_;

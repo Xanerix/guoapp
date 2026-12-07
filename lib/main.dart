@@ -147,8 +147,13 @@ class _AppBootstrapState extends State<AppBootstrap>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     DiaryService.add('[App] 生命周期：${state.name}');
-    if (state == AppLifecycleState.resumed && Platform.isAndroid) {
-      unawaited(_refreshDevice());
+    if (state == AppLifecycleState.resumed) {
+      if (Platform.isAndroid) {
+        unawaited(_refreshDevice());
+      }
+      if (Platform.isAndroid || Platform.isIOS) {
+        unawaited(repository.resetNetwork().catchError((Object _) {}));
+      }
     }
     if (!Platform.isIOS) return;
     if (state == AppLifecycleState.paused ||

@@ -277,6 +277,9 @@ func (d *Downloader) doPreparedCatalogRequest(request *http.Request, timeout tim
 	}
 	response, err := d.client.Do(request)
 	if err != nil {
+		if shouldResetOnTransportError(request.Context(), err) {
+			d.resetClientConnections(d.client)
+		}
 		cancel()
 		release()
 		return nil, err

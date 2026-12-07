@@ -193,6 +193,9 @@ func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer s
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, ProviderMaxBodyBytes+1))
 			closeErr := resp.Body.Close()
 			if readErr != nil {
+				if shouldResetOnTransportError(ctx, readErr) {
+					d.resetClientConnections(d.client)
+				}
 				lastErr = readErr
 				continue
 			}

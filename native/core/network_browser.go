@@ -3,11 +3,11 @@ package core
 import (
 	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	tlsclient "github.com/bogdanfinn/tls-client"
@@ -68,19 +68,24 @@ func (transport *huangguoBrowserTransport) source(address *url.URL) string {
 }
 
 func (transport *huangguoBrowserTransport) createClient(proxy string) (browserHTTPClient, error) {
-	idleTimeout := 90 * time.Second
+	idleTimeout := coreIdleConnTimeout
+	dialer := net.Dialer{Timeout: coreDialTimeout, KeepAlive: coreDialKeepAlive}
 	options := []tlsclient.HttpClientOption{
 		tlsclient.WithClientProfile(profiles.Chrome_150),
 		tlsclient.WithRandomTLSExtensionOrder(),
 		tlsclient.WithDisableHttp3(),
 		tlsclient.WithNotFollowRedirects(),
-		tlsclient.WithTimeoutSeconds(45),
-		tlsclient.WithProxyUrl(proxy),
+		tlsclient.WithTimeoutSeconds(30),
 		tlsclient.WithCookieJar(tlsclient.NewCookieJar()),
 		tlsclient.WithTransportOptions(&tlsclient.TransportOptions{
 			IdleConnTimeout: &idleTimeout, MaxIdleConns: 8, MaxIdleConnsPerHost: 4,
 			MaxResponseHeaderBytes: 1 << 20,
 		}),
+	}
+	if proxy != "" {
+		options = append(options, tlsclient.WithProxyUrl(proxy), tlsclient.WithDialer(dialer))
+	} else {
+		options = append(options, tlsclient.WithDialContext(dialer.DialContext))
 	}
 	if transport.insecure {
 		options = append(options, tlsclient.WithInsecureSkipVerify())
@@ -184,6 +189,9 @@ func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*ht
 		if response != nil && response.Body != nil {
 			response.Body.Close()
 		}
+		if shouldResetOnTransportError(request.Context(), err) {
+			client.CloseIdleConnections()
+		}
 		return nil, PublicError(err)
 	}
 	result := &http.Response{
@@ -210,6 +218,21 @@ func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*ht
 			ResponseType: Truncate(result.Header.Get("Content-Type"), 128), Message: "浏览器指纹请求完成"})
 	}
 	return result, nil
+}
+
+func (transport *huangguoBrowserTransport) closeIdlePool() {
+	transport.mu.Lock()
+	clients := make([]browserHTTPClient, 0, len(transport.clients))
+	for _, client := range transport.clients {
+		clients = append(clients, client)
+	}
+	transport.mu.Unlock()
+	for _, client := range clients {
+		client.CloseIdleConnections()
+	}
+	if closer, ok := transport.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 func (transport *huangguoBrowserTransport) CloseIdleConnections() {
