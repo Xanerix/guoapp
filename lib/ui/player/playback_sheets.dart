@@ -260,9 +260,10 @@ class PlaybackSettingsList extends StatelessWidget {
               ],
             ),
           ],
-          if (MediaControls.supported || !AppScope.of(context).television) ...[
+          if (MediaControls.backgroundToggleSupported ||
+              !AppScope.of(context).television) ...[
             if (!session.danmakuSupported) const SizedBox(height: 8),
-            if (MediaControls.supported)
+            if (MediaControls.backgroundToggleSupported)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(tr('后台播放')),

@@ -65,6 +65,9 @@ class MediaControls {
     _ => false,
   };
 
+  static bool get backgroundToggleSupported =>
+      supported && defaultTargetPlatform != TargetPlatform.windows;
+
   bool _listening = false;
   Object? _owner;
   MediaCommandHandler? _handler;

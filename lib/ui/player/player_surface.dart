@@ -852,7 +852,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     final showFit = !_session.audio && fits(_iconSlot);
     final showMiniWindow = widget.onMiniWindow != null && fits(_iconSlot);
     final showSleep = fits(_iconSlot);
-    final showBackground = MediaControls.supported && fits(_iconSlot);
+    final showBackground =
+        MediaControls.backgroundToggleSupported && fits(_iconSlot);
     final showCast = castSupported && fits(_iconSlot);
     return Row(
       children: [

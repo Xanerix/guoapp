@@ -394,10 +394,10 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
-      if (MediaControls.supported || !television)
+      if (MediaControls.backgroundToggleSupported || !television)
         SettingsCard(
           children: [
-            if (MediaControls.supported)
+            if (MediaControls.backgroundToggleSupported)
               SwitchTile(
                 title: tr('后台播放'),
                 subtitle: Platform.isAndroid || Platform.isIOS
