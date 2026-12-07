@@ -662,7 +662,6 @@ class PlaybackSession extends ChangeNotifier {
   void _syncPreload() {
     if (_closed) return;
     if (!_foreground ||
-        _plan?.local == true ||
         !ready ||
         _openedIndex != _index ||
         !_usable ||
@@ -677,6 +676,7 @@ class PlaybackSession extends ChangeNotifier {
     final duration = state.duration.inMilliseconds;
     final position = state.position.inMilliseconds;
     final ahead = state.buffer.inMilliseconds - position;
+    final localReady = !state.buffering && !state.completed;
     if (_standby != null) {
       if (_standbyOpen &&
           DateTime.now().difference(_standbyAt) > const Duration(minutes: 8)) {
@@ -685,7 +685,7 @@ class PlaybackSession extends ChangeNotifier {
       if (_standbyIndex >= 0 ||
           duration <= 0 ||
           duration - position > 45000 ||
-          ahead < 3000) {
+          (local ? !localReady : ahead < 3000)) {
         return;
       }
     } else if (_queuePlayer != null) {
@@ -703,6 +703,8 @@ class PlaybackSession extends ChangeNotifier {
       }
       final canPrepare = player.platform is IOSMpvQueuePlayer
           ? state.playing && !state.buffering && _playIntent && position >= 2000
+          : local
+          ? localReady
           : ahead >= 3000;
       if (_queuedIndex >= 0 ||
           duration <= 0 ||
@@ -719,7 +721,7 @@ class PlaybackSession extends ChangeNotifier {
       if (duration <= 0 ||
           position < 2000 ||
           (position < duration ~/ 2 && duration - position > 45000) ||
-          ahead < 5000) {
+          (!local && ahead < 5000)) {
         return;
       }
     }
@@ -1977,8 +1979,13 @@ class PlaybackSession extends ChangeNotifier {
     await _savePreferences(_preferences.copyWith(quality: value));
     _quality = value;
     _preloader.clear();
+    if (_plan?.local == true) {
+      _dropStandby();
+      _dropQueuedNext();
+      _notify();
+      return;
+    }
     _notify();
-    if (_plan?.local == true) return;
     await play(
       _index,
       position: currentPosition,
