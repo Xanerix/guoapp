@@ -1,13 +1,24 @@
 name: Build app packages
 
 on:
+  schedule:
+    - cron: '0 20 * * *'
   workflow_dispatch:
+    inputs:
+      release_type:
+        description: '发布类型'
+        type: choice
+        default: release
+        options:
+          - release
+          - pre-release
 
 permissions:
   contents: read
 
 concurrency:
-  group: app-build-${{ github.workflow }}-${{ github.ref }}
+  group: app-build-${{ github.event_name == 'schedule' && 'pre-release' || inputs.release_type || 'release' }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' || inputs.release_type == 'pre-release' }}
 
 env:
   GOPROXY: https://proxy.golang.org,direct
@@ -23,11 +34,101 @@ env:
   TELEGRAM_CHANNEL_URL: ${{ vars.TELEGRAM_CHANNEL_URL }}
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_build: ${{ steps.plan.outputs.should_build }}
+      release_type: ${{ steps.plan.outputs.release_type }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      suffix: ${{ steps.plan.outputs.suffix }}
+      channel: ${{ steps.plan.outputs.channel }}
+      sha: ${{ steps.plan.outputs.sha }}
+      short_sha: ${{ steps.plan.outputs.short_sha }}
+      build_date: ${{ steps.plan.outputs.build_date }}
+      ios_build_number: ${{ steps.plan.outputs.ios_build_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RELEASE_TYPE: ${{ inputs.release_type }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "只能从 main 分支发布，当前为 $GITHUB_REF。" >&2
+            exit 1
+          fi
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
+          if [ -z "$version" ]; then
+            echo "pubspec.yaml 缺少 version。" >&2
+            exit 1
+          fi
+          sha=$(git rev-parse HEAD)
+          short_sha=$(git rev-parse --short=7 HEAD)
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            release_type="pre-release"
+          else
+            release_type="${INPUT_RELEASE_TYPE:-release}"
+          fi
+          if [ "$release_type" = "pre-release" ]; then
+            if [ "$EVENT_NAME" = "schedule" ]; then
+              last_sha=$(gh release view app-pre-release --json body --jq '.body' 2>/dev/null | sed -n 's/.*<!-- pre-release-sha:\([0-9a-f]\{40\}\) -->.*/\1/p' | head -n1 || true)
+              if [ -n "$last_sha" ] && [ "$last_sha" = "$sha" ]; then
+                echo "main 分支无新提交（${short_sha}），跳过本次自动构建。"
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            base_build=${version#*+}
+            case "$base_build" in
+              ''|*[!0-9]*)
+                echo "pubspec.yaml 的 version 缺少数字构建号（如 2.0.7+119）。" >&2
+                exit 1
+                ;;
+            esac
+            build_date=$(TZ=Asia/Shanghai date +%Y%m%d)
+            day_of_year=$(TZ=Asia/Shanghai date +%j)
+            ios_build_number=$((base_build * 1000 + 10#$day_of_year))
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "release_type=pre-release" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "tag=app-pre-release" >> "$GITHUB_OUTPUT"
+            echo "suffix=-pre.${build_date}.${short_sha}" >> "$GITHUB_OUTPUT"
+            echo "channel=pre-release · ${build_date} · ${short_sha}" >> "$GITHUB_OUTPUT"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+            echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+            echo "ios_build_number=$ios_build_number" >> "$GITHUB_OUTPUT"
+          else
+            tag="app-v${version//+/-}"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || gh release view "$tag" >/dev/null 2>&1; then
+              echo "版本 $version（$tag）已发布过，请先提升 pubspec.yaml 的 version。" >&2
+              exit 1
+            fi
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "release_type=release" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "suffix=" >> "$GITHUB_OUTPUT"
+            echo "channel=" >> "$GITHUB_OUTPUT"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+            echo "build_date=" >> "$GITHUB_OUTPUT"
+            echo "ios_build_number=" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - &setup-go
         uses: actions/setup-go@v5
         with:
@@ -53,42 +154,18 @@ jobs:
         working-directory: native
         continue-on-error: true
 
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "只能从 main 分支手动发布，当前为 $GITHUB_REF。" >&2
-            exit 1
-          fi
-          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
-          if [ -z "$version" ]; then
-            echo "pubspec.yaml 缺少 version。" >&2
-            exit 1
-          fi
-          tag="app-v${version//+/-}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || gh release view "$tag" >/dev/null 2>&1; then
-            echo "版本 $version（$tag）已发布过，请先提升 pubspec.yaml 的 version。" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
   android:
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - &checkout-hongguo
         uses: actions/checkout@v4
         with:
@@ -174,10 +251,16 @@ jobs:
 
   windows:
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - *checkout-hongguo
       - *setup-go
       - *setup-python
@@ -206,10 +289,17 @@ jobs:
 
   ios:
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      PACKAGE_BUILD_NUMBER: ${{ needs.prepare.outputs.ios_build_number }}
+      BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - *checkout-hongguo
       - *setup-python
       - *setup-go
@@ -240,10 +330,16 @@ jobs:
 
   macos:
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - *checkout-hongguo
       - *setup-python
       - *setup-go
@@ -274,10 +370,16 @@ jobs:
 
   linux:
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    env:
+      PACKAGE_VERSION_SUFFIX: ${{ needs.prepare.outputs.suffix }}
+      BUILD_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - *checkout-hongguo
       - *setup-python
       - *setup-go
@@ -308,21 +410,27 @@ jobs:
 
   release:
     needs: [checks, prepare, android, windows, ios, macos, linux]
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: release
           merge-multiple: true
       - name: 发布 Release
+        if: needs.prepare.outputs.release_type == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
           SIGNING_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
@@ -370,8 +478,9 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --output release/altstore.json \
             --notes-file changes.md
-          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "小果影视 ${VERSION}" --notes-file notes.md
+          gh release create "$TAG" release/* --target "$SHA" --title "小果影视 ${VERSION}" --notes-file notes.md
       - name: 推送到 Telegram 频道
+        if: needs.prepare.outputs.release_type == 'release'
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -394,3 +503,87 @@ jobs:
           curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=${text}" >/dev/null
+      - name: 发布 Pre-release
+        if: needs.prepare.outputs.release_type == 'pre-release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
+          BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
+          SIGNING_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          last_stable=$(git tag -l 'app-v*' --sort=-creatordate | head -n1 || true)
+          if [ -n "$last_stable" ]; then
+            commits=$(git log --no-merges --pretty=format:'- %h %s' "${last_stable}..${SHA}" -n 30 || true)
+          else
+            commits=$(git log --no-merges --pretty=format:'- %h %s' "$SHA" -n 20 || true)
+          fi
+
+          cat > notes.md <<EOF
+          由 \`main\` 分支构建的滚动测试版（版本基线 ${VERSION}，日期 ${BUILD_DATE}，提交 \`${SHORT_SHA}\`）。
+          与正式版使用相同包名和签名证书，可直接覆盖正式版或旧测试版安装；若需回退到低构建号正式版请先卸载或等待下一个正式版发布。
+          安装包内置红果站源，其余站源在 设置 › 站源 › 模块管理 的模块商店安装。
+
+          Android：
+          - *-arm64-v8a.apk：适用于较新的安卓设备
+          - *-armeabi-v7a.apk：适用于较老的安卓设备，电视推荐使用此版本
+          - *-x86_64.apk：适用于模拟器
+
+          iOS：
+          - *-ios-unsigned.ipa：未签名 IPA，可用相关工具安装
+          - AltStore / SideStore 更新源：https://github.com/${GITHUB_REPOSITORY}/releases/download/app-pre-release/altstore.json
+
+          Windows：
+          - *-windows-x64-setup.exe：安装包，默认安装到当前用户，无需管理员权限；安装时可改为所有用户
+          - *-windows-x64.zip：便携版，解压后运行 guoapp.exe；设置、记录、海报缓存和默认下载都保存在程序旁的 userdata 目录
+
+          macOS：
+          - *-macos-universal.dmg：适用于 macOS 12 及以上的 Apple 芯片和 Intel 电脑，打开后拖入 Applications；未经公证，首次打开前在终端执行 xattr -dr com.apple.quarantine /Applications/小果影视.app
+
+          Linux：
+          - *-linux-x86_64.AppImage：适用于 x86_64 Linux 桌面（glibc 2.35 及以上），赋予执行权限（chmod +x）后运行
+
+          国内下载加速：在任意安装包直链前加上镜像前缀即可下载，例如 https://gh-proxy.org/、https://gh-proxy.com/、https://edgeone.gh-proxy.org/、https://ghfast.top/ 。
+
+          Android 签名证书 SHA-256：${SIGNING_CERT_SHA256}
+
+          <!-- pre-release-sha:${SHA} -->
+          EOF
+
+          if [ -n "$commits" ]; then
+            {
+              if [ -n "$last_stable" ]; then
+                printf '相对正式版 `%s` 的近期提交：\n\n%s\n\n' "$last_stable" "$commits"
+              else
+                printf '近期提交：\n\n%s\n\n' "$commits"
+              fi
+              cat notes.md
+            } > notes.tmp
+            mv notes.tmp notes.md
+          fi
+
+          python scripts/altstore_source.py \
+            --channel nightly \
+            --ipa release \
+            --tag app-pre-release \
+            --repository "$GITHUB_REPOSITORY" \
+            --output release/altstore.json \
+            --description "每夜测试版，版本基线 ${VERSION}，日期 ${BUILD_DATE}，提交 ${SHORT_SHA}。"
+
+          git tag -f app-pre-release "$SHA"
+          git push origin refs/tags/app-pre-release --force
+
+          title="小果影视 ${VERSION} 每夜测试版（${BUILD_DATE}）"
+          if gh release view app-pre-release >/dev/null 2>&1; then
+            gh release view app-pre-release --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              if [ -n "$asset" ]; then
+                gh release delete-asset app-pre-release "$asset" --yes
+              fi
+            done
+            gh release upload app-pre-release release/* --clobber
+            gh release edit app-pre-release --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create app-pre-release release/* --target "$SHA" --prerelease --title "$title" --notes-file notes.md
+          fi

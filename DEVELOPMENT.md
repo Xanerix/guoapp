@@ -123,13 +123,18 @@ Flutter 界面 + Go 原生核心。站源请求、解析、签名、缓存、下
 
 ## 发布
 
-工作流 `.github/workflows/build.yml` 只能在 `main` 上手动触发，推送和 PR 不会自动运行。
+工作流 `.github/workflows/build.yml` 仅在 `main` 分支运行，推送和 PR 不会自动触发：
+
+- **定时自动构建**：每天 UTC 20:00 自动以 `pre-release` 模式构建滚动测试版并更新 `app-pre-release`（若 `main` 相比上次构建无新提交则跳过）。
+- **手动触发**：在 Actions 中运行 **Build app packages**，发布类型默认为正式版（`release`），也可切换为测试版（`pre-release`）。
+
+发布正式版步骤：
 
 1. 同时提升 `pubspec.yaml` 的版本号与构建号。
 2. 在 `CHANGELOG.md` 新增同名一节（标题如 `## 1.0.1+101`），工作流会把它写入 Release 说明；未验证的改动标为开发快照。
-3. 推送到 `main`，在 Actions 中手动运行 **Build app packages**。
+3. 推送到 `main`，在 Actions 中手动运行 **Build app packages**（保持默认的 `release`）。
 
-工作流先检查版本：tag `app-v{version}`（`+` 替换为 `-`）或同名 Release 已存在时直接失败。随后四个平台各构建一份：
+正式版工作流先检查版本：tag `app-v{version}`（`+` 替换为 `-`）或同名 Release 已存在时直接失败。随后各平台各构建一份：
 
 | 产物 | 内容 |
 | --- | --- |
@@ -137,8 +142,9 @@ Flutter 界面 + Go 原生核心。站源请求、解析、签名、缓存、下
 | `windows` | Windows x64 安装包和便携 ZIP |
 | `ios-unsigned` | arm64 iPhone 未签名 IPA |
 | `macos` | arm64 + x86_64 通用 dmg，ad-hoc 签名、未公证 |
+| `linux` | x86_64 AppImage（Ubuntu 22.04 / glibc 2.35 基线） |
 
-格式、分析、测试不阻塞出包；Android、Windows、iOS、macOS 全部成功后才创建 tag 和 Release，任一平台失败就不发布，已有 Release 不会被覆盖。
+格式、分析、测试不阻塞出包；所有平台全部成功后才创建 tag 和 Release（正式版）或更新滚动 `app-pre-release`（测试版），任一平台失败就不发布，正式版已有 Release 不会被覆盖。
 
 Android 签名只用仓库 Secrets：`SIGNING_KEYSTORE_BASE64`、`SIGNING_KEYSTORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`，另需仓库变量 `SIGNING_CERT_SHA256`（证书 SHA-256，冒号和大小写不限），缺任意一项都会失败。CI 通过环境变量把签名传给 Gradle；本机读 `android/key.properties`（不入库）。
 
