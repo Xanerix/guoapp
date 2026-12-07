@@ -233,6 +233,25 @@ module.exports = {
 	}
 }
 
+func TestModuleSourceUnavailableError(t *testing.T) {
+	directory := writeTestModule(t, `{"id":"unavailabletest","name":"不可用测试","runtime":"js","api":1,"adult":false}`, `
+module.exports = {
+  detail() {
+    const failure = new Error("剧集已下架或不存在");
+    failure.sourceUnavailable = true;
+    throw failure;
+  },
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = module.provider(&moduleTestHost{}).Detail(context.Background(), "x")
+	if !errors.Is(err, ErrSourceUnavailable) || err.Error() != "剧集已下架或不存在" {
+		t.Fatalf("unavailable error = %v", err)
+	}
+}
+
 type moduleStatusHost struct{ moduleTestHost }
 
 func (host *moduleStatusHost) Fetch(context.Context, HTTPRequest) (HTTPResponse, error) {

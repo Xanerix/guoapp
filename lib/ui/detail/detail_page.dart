@@ -1277,13 +1277,20 @@ class _DetailPageState extends State<DetailPage> {
       );
 
   Widget _episodeError(DramaDetails details, bool autofocus) {
+    final unavailable = details.errorCode == 'source_unavailable';
     return StatusView(
       key: const ValueKey('error'),
-      title: details.error != null ? tr('剧集信息暂时不可用') : tr('暂时没有可播放的集数'),
-      message: details.error ?? tr('可以更新剧集信息后重试。'),
+      title: unavailable
+          ? tr('剧集已下架或不存在')
+          : details.error != null
+          ? tr('剧集信息暂时不可用')
+          : tr('暂时没有可播放的集数'),
+      message: unavailable
+          ? tr('该剧集可能已被下架或删除。')
+          : details.error ?? tr('可以更新剧集信息后重试。'),
       icon: Icons.error_outline_rounded,
-      action: tr('重试'),
-      onAction: details.load,
+      action: unavailable ? null : tr('重试'),
+      onAction: unavailable ? null : details.load,
       autofocus: autofocus,
     );
   }

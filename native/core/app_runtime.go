@@ -314,6 +314,9 @@ func NativeRequest(raw string) (result string) {
 		if errors.Is(err, ErrSourceLogin) {
 			envelope["code"] = "source_login"
 		}
+		if errors.Is(err, ErrSourceUnavailable) {
+			envelope["code"] = "source_unavailable"
+		}
 		var backoff *RequestBackoff
 		if errors.As(err, &backoff) {
 			envelope["code"] = "source_blocked"

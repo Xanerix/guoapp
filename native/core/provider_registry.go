@@ -42,13 +42,22 @@ type Provider interface {
 	ResolveMedia(ctx context.Context, task Task) (ProviderMedia, error)
 }
 
-var ErrSourceLogin = errors.New("站源需要登录")
+var (
+	ErrSourceLogin       = errors.New("站源需要登录")
+	ErrSourceUnavailable = errors.New("站源内容不可用")
+)
 
 type SourceLoginError string
 
 func (err SourceLoginError) Error() string { return string(err) }
 
 func (err SourceLoginError) Is(target error) bool { return target == ErrSourceLogin }
+
+type SourceUnavailableError string
+
+func (err SourceUnavailableError) Error() string { return string(err) }
+
+func (err SourceUnavailableError) Is(target error) bool { return target == ErrSourceUnavailable }
 
 type Sited interface {
 	BaseURL() string

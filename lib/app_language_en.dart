@@ -319,6 +319,8 @@ const englishTexts = <String, String>{
   '继续播放 · 第 {0} 集': 'Continue · Episode {0}',
   '立即播放': 'Play now',
   '剧集信息暂时不可用': 'Drama info is unavailable right now',
+  '剧集已下架或不存在': 'This drama has been taken down or does not exist',
+  '该剧集可能已被下架或删除。': 'This drama may have been taken down or removed.',
   '暂时没有可播放的集数': 'No playable episodes yet',
   '可以更新剧集信息后重试。': 'Update the drama info and try again.',
   '重试': 'Retry',

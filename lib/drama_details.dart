@@ -24,6 +24,7 @@ class DramaDetails extends ChangeNotifier {
   List<DramaSeason> _seasons = const [];
   String _warning = '';
   String? _error;
+  String _errorCode = '';
   bool _loading = false;
   int _group = 0;
   int _generation = 0;
@@ -34,6 +35,7 @@ class DramaDetails extends ChangeNotifier {
   List<DramaSeason> get seasons => _seasons;
   String get warning => _warning;
   String? get error => _error;
+  String get errorCode => _errorCode;
   bool get loading => _loading;
   bool get allowed =>
       store.profileEpoch == _epoch && store.allowsSource(_drama.source);
@@ -69,6 +71,7 @@ class DramaDetails extends ChangeNotifier {
     final generation = ++_generation;
     _loading = true;
     _error = null;
+    _errorCode = '';
     _notify();
     if (!_seasons.any((season) => season.drama.id == _drama.id)) {
       unawaited(_loadSeasons(generation));
@@ -87,7 +90,8 @@ class DramaDetails extends ChangeNotifier {
       unawaited(_supplement(generation));
     } catch (error) {
       if (!_current(generation)) return;
-      _error = error.toString();
+      _error = error is AppFailure ? error.message : error.toString();
+      _errorCode = error is AppFailure ? error.code : '';
       _loading = false;
       _notify();
       repository.catalogUpdates.publish(_drama, retryCover: true);

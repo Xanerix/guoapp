@@ -310,6 +310,9 @@ func moduleError(ctx context.Context, err error) error {
 			if login := thrown.Get("loginRequired"); login != nil && login.ToBoolean() {
 				return SourceLoginError(message.String())
 			}
+			if unavailable := thrown.Get("sourceUnavailable"); unavailable != nil && unavailable.ToBoolean() {
+				return SourceUnavailableError(message.String())
+			}
 			return errors.New(message.String())
 		}
 	}
