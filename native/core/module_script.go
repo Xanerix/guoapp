@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +59,7 @@ type jsFetchRequest struct {
 	TimeoutMS       int64             `json:"timeoutMs"`
 	Limit           int64             `json:"limit"`
 	FollowRedirects bool              `json:"followRedirects"`
+	NoRedirect      bool              `json:"noRedirect"`
 	AnyStatus       bool              `json:"anyStatus"`
 	AcceptStatus    []int             `json:"acceptStatus"`
 	Ticket          uint64            `json:"ticket"`
@@ -408,10 +411,13 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 			if len(list) > moduleRedirectLimit {
 				instance.fail(fmt.Errorf("重定向解析数量超过上限 %d", moduleRedirectLimit), false)
 			}
-			for _, raw := range list {
-				if err := p.allowedAddress(raw); err != nil {
+			dynamicFlags := make([]bool, len(list))
+			for index, raw := range list {
+				dynamic, err := p.allowedAddress(raw)
+				if err != nil {
 					instance.fail(err, false)
 				}
+				dynamicFlags[index] = dynamic
 			}
 			resolved := make([]string, len(list))
 			copy(resolved, list)
@@ -431,8 +437,15 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 				go func(index int) {
 					defer wait.Done()
 					defer func() { <-limit }()
-					if final, err := p.host.ResolveRedirect(instance.ctx, list[index]); err == nil && final != "" {
+					reqCtx := instance.ctx
+					if dynamicFlags[index] {
+						reqCtx = withPublicNetworkOnly(reqCtx)
+					}
+					if final, err := p.host.ResolveRedirect(reqCtx, list[index]); err == nil && final != "" {
 						resolved[index] = final
+						if p.isDiscoverySource(list[index]) {
+							p.recordDiscoveredURL(list[index], final)
+						}
 					}
 				}(index)
 			}
@@ -484,6 +497,36 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 		},
 	}
 	maps.Copy(members, p.hostUtilities(instance))
+	if p.module.manifest.API >= 2 {
+		members["setDynamicHosts"] = func(value goja.Value) goja.Value {
+			var hosts []string
+			if err := instance.decode(value, &hosts); err != nil {
+				instance.fail(err, false)
+			}
+			updated, err := p.setDynamicHosts(hosts)
+			if err != nil {
+				instance.fail(err, false)
+			}
+			if updated == nil {
+				updated = []string{}
+			}
+			return instance.vm.ToValue(updated)
+		}
+		members["dynamicHosts"] = func() goja.Value {
+			hosts := p.module.dynamicHostsSnapshot()
+			if hosts == nil {
+				hosts = []string{}
+			}
+			return instance.vm.ToValue(hosts)
+		}
+		members["discoveredHosts"] = func() goja.Value {
+			hosts := p.module.discoveredHostsSnapshot()
+			if hosts == nil {
+				hosts = []string{}
+			}
+			return instance.vm.ToValue(hosts)
+		}
+	}
 	for name, member := range members {
 		_ = host.Set(name, member)
 	}
@@ -521,15 +564,122 @@ func parseModuleURL(raw string) (jsURL, error) {
 		Path: address.Path, Query: address.RawQuery, Fragment: address.Fragment, UserInfo: address.User != nil, Href: address.String()}, nil
 }
 
-func (p *jsProvider) allowedAddress(raw string) error {
+func (p *jsProvider) allowedAddress(raw string) (bool, error) {
 	address, err := url.Parse(raw)
 	if err != nil || address.Scheme != "https" && address.Scheme != "http" || address.Hostname() == "" {
-		return errors.New("请求地址无效")
+		return false, errors.New("请求地址无效")
 	}
-	if !p.module.allowsHost(address.Hostname()) {
-		return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+	if allowed, dynamic := p.module.allowsURL(address); allowed {
+		return dynamic, nil
 	}
-	return nil
+	if p.module.allowsDynamicHost(address.Hostname()) {
+		if address.User != nil {
+			return false, errors.New("动态域名请求不能包含认证信息")
+		}
+		if p.module.manifest.DynamicHosts.httpsOnly() && !strings.EqualFold(address.Scheme, "https") {
+			return false, fmt.Errorf("动态域名 %s 仅允许 HTTPS 访问", address.Hostname())
+		}
+		if !isStandardPort(strings.ToLower(address.Scheme), address.Port()) {
+			return false, fmt.Errorf("动态域名 %s 不支持非标准端口", address.Hostname())
+		}
+	}
+	return false, fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+}
+
+func (p *jsProvider) isDiscoverySource(rawURL string) bool {
+	cfg := p.module.manifest.DynamicHosts
+	return cfg != nil && cfg.Mode == dynamicHostModeDiscovered && sourceMatchesURL(cfg.Sources, rawURL)
+}
+
+func (p *jsProvider) recordDiscoveredURL(baseURL, rawRef string) {
+	cfg := p.module.manifest.DynamicHosts
+	if cfg == nil || cfg.Mode != dynamicHostModeDiscovered {
+		return
+	}
+	if host := extractDiscoveredHostFromURL(baseURL, rawRef, cfg.httpsOnly()); host != "" {
+		p.module.recordDiscoveredHosts(host)
+	}
+}
+
+func (p *jsProvider) recordDiscoveredResponse(requestURL string, response HTTPResponse, binary bool) {
+	cfg := p.module.manifest.DynamicHosts
+	if cfg == nil || cfg.Mode != dynamicHostModeDiscovered {
+		return
+	}
+	base := response.URL
+	if base == "" {
+		base = requestURL
+	}
+	headers := http.Header(response.Header)
+	for _, location := range headers.Values("Location") {
+		p.recordDiscoveredURL(base, location)
+	}
+	p.recordDiscoveredURL("", response.URL)
+	if !binary && len(response.Body) > 0 {
+		p.module.recordDiscoveredHosts(extractDiscoveredHosts(response.Body, headers.Get("Content-Type"), cfg.httpsOnly())...)
+	}
+}
+
+func (p *jsProvider) setDynamicHosts(rawHosts []string) ([]string, error) {
+	var persist func([]string) error
+	downloader, hasDownloader := p.host.(*Downloader)
+	if hasDownloader {
+		persist = func(hosts []string) error {
+			return downloader.saveModuleDynamicHosts(p.module, hosts)
+		}
+	}
+	updated, err := p.module.setDynamicHosts(rawHosts, persist)
+	if err != nil {
+		return nil, err
+	}
+	if hasDownloader {
+		if preferred := downloader.PreferredSite(p.module.manifest.ID); preferred != "" {
+			if _, allowedErr := p.allowedAddress(preferred); allowedErr != nil {
+				downloader.RememberSite(p.module.manifest.ID, "")
+			}
+		}
+	}
+	return updated, nil
+}
+
+func (p *jsProvider) redirectValidator() func(*http.Request, []*http.Request) error {
+	return func(next *http.Request, via []*http.Request) error {
+		if next == nil || next.URL == nil {
+			return errors.New("重定向目标地址无效")
+		}
+		startURL := ""
+		if len(via) > 0 && via[0].URL != nil {
+			startURL = via[0].URL.String()
+		}
+		if p.isDiscoverySource(startURL) {
+			if len(via) >= dynamicRedirectHopLimit {
+				return errors.New("导航源重定向次数过多")
+			}
+			cfg := p.module.manifest.DynamicHosts
+			if allowed, dynamic := p.module.allowsURL(next.URL); allowed {
+				p.recordDiscoveredURL("", next.URL.String())
+				if dynamic {
+					*next = *next.WithContext(withPublicNetworkOnly(next.Context()))
+				}
+				return nil
+			}
+			host := extractDiscoveredHostFromURL("", next.URL.String(), cfg.httpsOnly())
+			if host == "" {
+				return fmt.Errorf("导航源重定向目标不允许：%s", next.URL.Hostname())
+			}
+			p.module.recordDiscoveredHosts(host)
+			*next = *next.WithContext(withPublicNetworkOnly(next.Context()))
+			return nil
+		}
+		dynamic, err := p.allowedAddress(next.URL.String())
+		if err != nil {
+			return err
+		}
+		if dynamic {
+			*next = *next.WithContext(withPublicNetworkOnly(next.Context()))
+		}
+		return nil
+	}
 }
 
 func (p *jsProvider) fetchPlaylist(ctx context.Context, request jsPlaylistRequest) (jsPlaylist, error) {
@@ -539,22 +689,44 @@ func (p *jsProvider) fetchPlaylist(ctx context.Context, request jsPlaylistReques
 }
 
 func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTextResponse, error) {
-	if err := p.allowedAddress(request.URL); err != nil {
+	dynamic, err := p.allowedAddress(request.URL)
+	if err != nil {
 		return jsTextResponse{}, err
 	}
+	discoverySource := p.isDiscoverySource(request.URL)
+	usePublicOnly := dynamic
 	var mirrors []string
 	for _, mirror := range request.Mirrors {
-		if p.allowedAddress(mirror) == nil {
-			mirrors = append(mirrors, mirror)
+		mirrorDynamic, mirrorErr := p.allowedAddress(mirror)
+		if mirrorErr != nil {
+			continue
+		}
+		if discoverySource && !p.isDiscoverySource(mirror) {
+			continue
+		}
+		if mirrorDynamic {
+			usePublicOnly = true
+		}
+		mirrors = append(mirrors, mirror)
+	}
+	reqCtx := withRedirectValidator(ctx, p.redirectValidator())
+	if usePublicOnly {
+		reqCtx = withPublicNetworkOnly(reqCtx)
+	}
+	response, err := p.host.FetchText(reqCtx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
+		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
+	if err == nil && discoverySource {
+		p.recordDiscoveredURL("", response.URL)
+		if response.Body != "" {
+			p.module.recordDiscoveredHosts(extractDiscoveredHosts([]byte(response.Body), "", p.module.manifest.DynamicHosts.httpsOnly())...)
 		}
 	}
-	response, err := p.host.FetchText(ctx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
-		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
 	return jsTextResponse{Body: response.Body, URL: response.URL}, err
 }
 
 func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []byte) (HTTPResponse, error) {
-	if err := p.allowedAddress(request.URL); err != nil {
+	dynamic, err := p.allowedAddress(request.URL)
+	if err != nil {
 		if releaser, ok := p.host.(interface{ ReleaseReservation(uint64) }); ok && request.Ticket != 0 {
 			releaser.ReleaseReservation(request.Ticket)
 		}
@@ -563,10 +735,17 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 	if request.Background {
 		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
 	}
-	return p.host.Fetch(ctx, HTTPRequest{
+	noRedirect := request.NoRedirect && p.module.manifest.API >= 2
+	discoverySource := p.isDiscoverySource(request.URL)
+	response, err := p.host.Fetch(ctx, HTTPRequest{
 		Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
 		Body: body, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, Limit: request.Limit,
-		FollowRedirects: request.FollowRedirects, AnyStatus: request.AnyStatus, AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket,
-		Direct: request.Direct,
+		FollowRedirects: request.FollowRedirects, NoRedirect: noRedirect, AnyStatus: request.AnyStatus,
+		AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket, Direct: request.Direct,
+		PublicNetworkOnly: dynamic, ValidateRedirect: p.redirectValidator(),
 	})
+	if discoverySource {
+		p.recordDiscoveredResponse(request.URL, response, request.Binary)
+	}
+	return response, err
 }

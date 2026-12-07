@@ -28,23 +28,65 @@ const (
 
 var modulePackageToken = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
+type nativeModuleDynamicHosts struct {
+	Mode              string   `json:"mode"`
+	Sources           []string `json:"sources,omitempty"`
+	Max               int      `json:"max"`
+	HTTPSOnly         bool     `json:"httpsOnly"`
+	IncludeSubdomains bool     `json:"includeSubdomains,omitempty"`
+	Active            []string `json:"active,omitempty"`
+}
+
 type nativeModuleInfo struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Version      string   `json:"version"`
-	Description  string   `json:"description"`
-	Hosts        []string `json:"hosts"`
-	Capabilities []string `json:"capabilities"`
-	Adult        bool     `json:"adult"`
-	Installed    bool     `json:"installed"`
-	Previous     string   `json:"previous,omitempty"`
-	Token        string   `json:"token,omitempty"`
-	Error        string   `json:"error,omitempty"`
+	ID           string                    `json:"id"`
+	Name         string                    `json:"name"`
+	Version      string                    `json:"version"`
+	Description  string                    `json:"description"`
+	API          int                       `json:"api,omitempty"`
+	Hosts        []string                  `json:"hosts"`
+	DynamicHosts *nativeModuleDynamicHosts `json:"dynamicHosts,omitempty"`
+	Capabilities []string                  `json:"capabilities"`
+	Adult        bool                      `json:"adult"`
+	Installed    bool                      `json:"installed"`
+	Previous     string                    `json:"previous,omitempty"`
+	Token        string                    `json:"token,omitempty"`
+	Error        string                    `json:"error,omitempty"`
 }
 
 func moduleInfo(manifest ModuleManifest) nativeModuleInfo {
-	return nativeModuleInfo{ID: manifest.ID, Name: manifest.Name, Version: manifest.Version, Description: manifest.Description,
-		Hosts: manifest.Hosts, Capabilities: manifest.Capabilities, Adult: *manifest.Adult}
+	var dynamic *nativeModuleDynamicHosts
+	if cfg := manifest.DynamicHosts; cfg != nil {
+		dynamic = &nativeModuleDynamicHosts{
+			Mode:              cfg.Mode,
+			Sources:           cfg.Sources,
+			Max:               cfg.effectiveMax(),
+			HTTPSOnly:         cfg.httpsOnly(),
+			IncludeSubdomains: cfg.IncludeSubdomains,
+		}
+	}
+	return nativeModuleInfo{
+		ID:           manifest.ID,
+		Name:         manifest.Name,
+		Version:      manifest.Version,
+		Description:  manifest.Description,
+		API:          manifest.API,
+		Hosts:        manifest.Hosts,
+		DynamicHosts: dynamic,
+		Capabilities: manifest.Capabilities,
+		Adult:        *manifest.Adult,
+	}
+}
+
+func (engine *nativeEngine) activeModuleDynamicHosts(module *jsModule) []string {
+	if module == nil || module.manifest.DynamicHosts == nil {
+		return nil
+	}
+	if p, ok := engine.downloader.provider(module.manifest.ID); ok {
+		if active, ok := p.(*jsProvider); ok {
+			return active.module.dynamicHostsSnapshot()
+		}
+	}
+	return engine.downloader.readStoredDynamicHosts(module)
 }
 
 func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
@@ -66,6 +108,9 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 			continue
 		}
 		info := moduleInfo(module.manifest)
+		if info.DynamicHosts != nil {
+			info.DynamicHosts.Active = engine.activeModuleDynamicHosts(module)
+		}
 		if !registeredProviderSource(module.manifest.ID) {
 			info.Error = "模块未能加载，详见诊断日志"
 		}
@@ -171,6 +216,7 @@ func (engine *nativeEngine) uninstallModule(name string) (map[string]any, error)
 	if err := os.RemoveAll(filepath.Join(d.moduleRoot(), name)); err != nil {
 		return nil, err
 	}
+	d.removeModuleDynamicHosts(name)
 	if err := d.markBundledRemoved(name, true); err != nil {
 		return nil, err
 	}

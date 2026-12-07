@@ -23,10 +23,11 @@ const (
 
 func newCoreTransport(proxy func(*http.Request) (*url.URL, error), insecureTLS bool) *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = (&net.Dialer{
+	dialer := &net.Dialer{
 		Timeout:   coreDialTimeout,
 		KeepAlive: coreDialKeepAlive,
-	}).DialContext
+	}
+	transport.DialContext = dialPublicSafeContext(dialer.DialContext)
 	transport.TLSClientConfig = &tls.Config{
 		MinVersion:         tls.VersionTLS12,
 		InsecureSkipVerify: insecureTLS,
@@ -41,7 +42,7 @@ func newCoreTransport(proxy func(*http.Request) (*url.URL, error), insecureTLS b
 		PingTimeout:      coreHTTP2PingTimeout,
 		WriteByteTimeout: coreHTTP2WriteByteTimeout,
 	}
-	transport.Proxy = proxy
+	transport.Proxy = wrapPublicSafeProxy(proxy)
 	return transport
 }
 

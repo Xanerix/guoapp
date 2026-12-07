@@ -275,7 +275,23 @@ func (d *Downloader) doPreparedCatalogRequest(request *http.Request, timeout tim
 	if prepare != nil {
 		prepare(request)
 	}
-	response, err := d.client.Do(request)
+	client := d.client
+	if validator := redirectValidatorFromContext(request.Context()); validator != nil {
+		scoped := *d.client
+		previousRedirect := scoped.CheckRedirect
+		scoped.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			stripSensitiveCrossHostHeaders(next, via)
+			if err := validator(next, via); err != nil {
+				return err
+			}
+			if previousRedirect != nil {
+				return previousRedirect(next, via)
+			}
+			return nil
+		}
+		client = &scoped
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		if shouldResetOnTransportError(request.Context(), err) {
 			d.resetClientConnections(d.client)

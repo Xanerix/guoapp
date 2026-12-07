@@ -41,11 +41,14 @@ type HTTPRequest struct {
 	Limit   int64
 	Timeout time.Duration
 
-	AcceptJSONStatus []int
-	FollowRedirects  bool
-	AnyStatus        bool
-	Direct           bool
-	Ticket           uint64
+	AcceptJSONStatus  []int
+	FollowRedirects   bool
+	NoRedirect        bool
+	AnyStatus         bool
+	Direct            bool
+	PublicNetworkOnly bool
+	Ticket            uint64
+	ValidateRedirect  func(*http.Request, []*http.Request) error
 }
 
 type HTTPResponse struct {
@@ -195,6 +198,9 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
+	if input.PublicNetworkOnly {
+		ctx = withPublicNetworkOnly(ctx)
+	}
 	var payload io.Reader
 	if input.Body != nil {
 		payload = bytes.NewReader(input.Body)
@@ -218,13 +224,31 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 		base = d.directClient()
 	}
 	transport := *base
-	if !input.FollowRedirects {
+	switch {
+	case input.NoRedirect:
+		transport.Jar = nil
+		transport.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+	case !input.FollowRedirects:
 		origin := ProviderMediaOrigin(request.URL)
 		transport.Jar = nil
 		previousRedirect := transport.CheckRedirect
 		transport.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || ProviderMediaOrigin(next.URL) != origin {
 				return fmt.Errorf("%s接口重定向地址异常", input.Label)
+			}
+			if previousRedirect != nil {
+				return previousRedirect(next, via)
+			}
+			return nil
+		}
+	case input.ValidateRedirect != nil:
+		previousRedirect := transport.CheckRedirect
+		transport.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			stripSensitiveCrossHostHeaders(next, via)
+			if err := input.ValidateRedirect(next, via); err != nil {
+				return err
 			}
 			if previousRedirect != nil {
 				return previousRedirect(next, via)
@@ -259,7 +283,8 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 	if d.limiter != nil {
 		d.limiter.observe(request, response)
 	}
-	if !input.AnyStatus && (response.StatusCode < 200 || response.StatusCode >= 300 || blocked) {
+	isRedirect := input.NoRedirect && response.StatusCode >= 300 && response.StatusCode < 400
+	if !input.AnyStatus && !isRedirect && (response.StatusCode < 200 || response.StatusCode >= 300 || blocked) {
 		return result, d.catalogResponseError(request, response, data)
 	}
 	if oversized {

@@ -167,14 +167,14 @@ func (transport *cdnTransport) pinnedTransport(host string, proxyURL *url.URL, r
 		pinned.TLSClientConfig = &tls.Config{}
 	}
 	pinned.TLSClientConfig.ServerName = host
-	pinned.Proxy = http.ProxyURL(proxyURL)
+	pinned.Proxy = wrapPublicSafeProxy(http.ProxyURL(proxyURL))
 	if proxyURL != nil && proxyURL.Scheme == "https" {
 		plainProxy := *proxyURL
 		plainProxy.Scheme = "http"
 		if plainProxy.Port() == "" {
 			plainProxy.Host = net.JoinHostPort(proxyURL.Hostname(), "443")
 		}
-		pinned.Proxy = http.ProxyURL(&plainProxy)
+		pinned.Proxy = wrapPublicSafeProxy(http.ProxyURL(&plainProxy))
 		pinned.DialContext = transport.tlsProxyDialer(proxyURL.Hostname())
 	}
 	if len(transport.transports) >= 32 {

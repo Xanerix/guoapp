@@ -130,7 +130,7 @@ func (p *jsProvider) RestoreCatalogState(raw json.RawMessage) {
 }
 
 func (p *jsProvider) AuthorizesMedia(address *url.URL) bool {
-	if address == nil || !p.module.allowsHost(address.Hostname()) {
+	if allowed, _ := p.module.allowsURL(address); !allowed {
 		return false
 	}
 	for _, path := range p.module.manifest.MediaAuthPaths {

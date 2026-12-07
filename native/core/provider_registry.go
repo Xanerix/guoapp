@@ -23,6 +23,7 @@ type SourceDescriptor struct {
 	SkipVIPPrompt      bool
 	Aliases            []string
 	HostSuffixes       []string
+	StaticHosts        []string
 	MatchesHost        func(host string) bool
 	BaseURL            string
 	AllowEmptyCatalog  bool
@@ -242,20 +243,73 @@ func registerProviderLocked(id string, descriptor SourceDescriptor, factory Prov
 	}
 }
 
-func registeredSource(alias string) (string, bool) {
+func registeredStaticSource(alias string) (string, bool) {
 	providerRegistry.RLock()
 	defer providerRegistry.RUnlock()
 	alias = strings.ToLower(strings.TrimSpace(alias))
 	if id, ok := providerRegistry.aliases[alias]; ok {
 		return id, true
 	}
-	for id, descriptor := range providerRegistry.descriptors {
+	for _, id := range providerRegistry.order {
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
 		for _, suffix := range descriptor.HostSuffixes {
 			if strings.HasSuffix(alias, suffix) {
 				return id, true
 			}
 		}
+	}
+	return "", false
+}
+
+func registeredSource(alias string) (string, bool) {
+	if id, ok := registeredStaticSource(alias); ok {
+		return id, true
+	}
+	providerRegistry.RLock()
+	defer providerRegistry.RUnlock()
+	alias = strings.ToLower(strings.TrimSpace(alias))
+	for _, id := range providerRegistry.order {
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
 		if descriptor.MatchesHost != nil && descriptor.MatchesHost(alias) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func staticOwnerForHost(host, excludeID string) (string, bool) {
+	providerRegistry.RLock()
+	defer providerRegistry.RUnlock()
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return "", false
+	}
+	if id, ok := providerRegistry.aliases[host]; ok && id != excludeID {
+		return id, true
+	}
+	for _, id := range providerRegistry.order {
+		if id == excludeID {
+			continue
+		}
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
+		for _, suffix := range descriptor.HostSuffixes {
+			if strings.HasSuffix(host, suffix) {
+				return id, true
+			}
+		}
+		if parsed, err := url.Parse(descriptor.BaseURL); err == nil && strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), host) {
+			return id, true
+		}
+		if staticHostsAllow(descriptor.StaticHosts, host) {
 			return id, true
 		}
 	}

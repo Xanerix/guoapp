@@ -78,27 +78,35 @@ func managedModulePublicKey() (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(decoded), nil
 }
 
-func parseManagedModuleRelease(raw []byte) (managedModuleRelease, bool, error) {
+func parseManagedModuleRelease(raw []byte) (managedModuleRelease, int, bool, error) {
 	var manifest managedModuleManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return managedModuleRelease{}, false, errors.New("云更新清单格式无效")
+		return managedModuleRelease{}, 0, false, errors.New("云更新清单格式无效")
 	}
 	if manifest.Format != managedModuleFormat {
-		return managedModuleRelease{}, false, fmt.Errorf("云更新清单为第 %d 版，当前应用不支持", manifest.Format)
+		return managedModuleRelease{}, 0, false, fmt.Errorf("云更新清单为第 %d 版，当前应用不支持", manifest.Format)
 	}
-	release, ok := manifest.APIs[strconv.Itoa(moduleAPIVersion)]
-	if !ok {
-		return managedModuleRelease{}, false, nil
+	var release managedModuleRelease
+	selectedAPI := 0
+	for api := moduleAPIVersion; api >= moduleMinAPIVersion; api-- {
+		if candidate, ok := manifest.APIs[strconv.Itoa(api)]; ok {
+			release = candidate
+			selectedAPI = api
+			break
+		}
+	}
+	if selectedAPI == 0 {
+		return managedModuleRelease{}, 0, false, nil
 	}
 	if strings.TrimSpace(release.Version) == "" ||
 		!moduleIndexHash.MatchString(strings.ToLower(strings.TrimSpace(release.SHA256))) ||
 		!managedModulePathPattern.MatchString(release.Path) ||
 		strings.Contains(release.Path, "..") ||
 		strings.TrimSpace(release.Sig) == "" {
-		return managedModuleRelease{}, false, errors.New("云更新条目字段无效")
+		return managedModuleRelease{}, 0, false, errors.New("云更新条目字段无效")
 	}
 	release.SHA256 = strings.ToLower(strings.TrimSpace(release.SHA256))
-	return release, true, nil
+	return release, selectedAPI, true, nil
 }
 
 func verifyManagedModulePackage(raw []byte, release managedModuleRelease, publicKey ed25519.PublicKey) error {
@@ -182,7 +190,7 @@ func (engine *nativeEngine) updateManagedModule(
 	publicKey ed25519.PublicKey,
 	id, installedVersion string,
 ) (string, bool) {
-	release, found, mirror, err := engine.fetchManagedModuleRelease(ctx, servers, id)
+	release, selectedAPI, found, mirror, err := engine.fetchManagedModuleRelease(ctx, servers, id)
 	if err != nil {
 		engine.recordManagedModuleUpdate("warn", id, err.Error())
 		return "", false
@@ -207,6 +215,10 @@ func (engine *nativeEngine) updateManagedModule(
 	}
 	if module.manifest.ID != id {
 		engine.recordManagedModuleUpdate("error", id, fmt.Sprintf("云更新包标识不符：%s", module.manifest.ID))
+		return "", false
+	}
+	if module.manifest.API != selectedAPI {
+		engine.recordManagedModuleUpdate("error", id, fmt.Sprintf("云更新包接口版本与槽位不一致：%d != %d", module.manifest.API, selectedAPI))
 		return "", false
 	}
 	if module.manifest.Version != release.Version {
@@ -240,15 +252,15 @@ func (engine *nativeEngine) fetchManagedModuleRelease(
 	ctx context.Context,
 	servers []string,
 	id string,
-) (managedModuleRelease, bool, int, error) {
+) (managedModuleRelease, int, bool, int, error) {
 	var failures []string
 	for index, server := range servers {
 		address := fmt.Sprintf("%s/v1/modules/%s/latest.json", server, id)
 		raw, err := engine.fetchManagedModuleResource(ctx, address, managedModuleMetaBytes)
 		if err == nil {
-			release, found, parseErr := parseManagedModuleRelease(raw)
+			release, selectedAPI, found, parseErr := parseManagedModuleRelease(raw)
 			if parseErr == nil {
-				return release, found, index, nil
+				return release, selectedAPI, found, index, nil
 			}
 			err = parseErr
 		}
@@ -257,7 +269,7 @@ func (engine *nativeEngine) fetchManagedModuleRelease(
 			break
 		}
 	}
-	return managedModuleRelease{}, false, 0, fmt.Errorf("检查 %s 云更新失败：%s", id, strings.Join(failures, "；"))
+	return managedModuleRelease{}, 0, false, 0, fmt.Errorf("检查 %s 云更新失败：%s", id, strings.Join(failures, "；"))
 }
 
 func (engine *nativeEngine) fetchManagedModulePackage(

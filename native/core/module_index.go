@@ -60,9 +60,16 @@ type moduleIndexEntry struct {
 }
 
 func (entry moduleIndexEntry) usable() bool {
-	return entry.API == moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
+	return entry.API >= moduleMinAPIVersion && entry.API <= moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
 		moduleIndexRepo.MatchString(entry.Repo) && moduleIndexTag.MatchString(entry.Tag) &&
 		moduleIndexHash.MatchString(entry.SHA256[moduleManifest]) && moduleIndexHash.MatchString(entry.SHA256[moduleEntry])
+}
+
+func prefersIndexEntry(candidate, existing moduleIndexEntry) bool {
+	if candidate.API != existing.API {
+		return candidate.API > existing.API
+	}
+	return newerModuleVersion(candidate.Version, existing.Version)
 }
 
 func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
@@ -77,10 +84,19 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 		return nil, fmt.Errorf("索引格式为第 %d 版，请更新应用", index.Format)
 	}
 	entries := []moduleIndexEntry{}
+	positions := map[string]int{}
 	for _, entry := range index.Modules {
-		if entry.usable() {
-			entries = append(entries, entry)
+		if !entry.usable() {
+			continue
 		}
+		if pos, exists := positions[entry.ID]; exists {
+			if prefersIndexEntry(entry, entries[pos]) {
+				entries[pos] = entry
+			}
+			continue
+		}
+		positions[entry.ID] = len(entries)
+		entries = append(entries, entry)
 	}
 	return entries, nil
 }

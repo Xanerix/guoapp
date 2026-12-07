@@ -65,7 +65,7 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 		"retries":  func() int { return p.host.Retries() },
 		"maxPages": func() int { return p.host.MaxPages() },
 		"reserve": func(request jsReserveRequest) uint64 {
-			if err := p.allowedAddress(request.URL); err != nil {
+			if _, err := p.allowedAddress(request.URL); err != nil {
 				instance.fail(err, false)
 			}
 			ctx := instance.ctx

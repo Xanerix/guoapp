@@ -63,6 +63,9 @@ func (transport *huangguoBrowserTransport) source(address *url.URL) string {
 				return descriptor.ID
 			}
 		}
+		if descriptor.MatchesHost != nil && descriptor.MatchesHost(hostname) {
+			return descriptor.ID
+		}
 	}
 	return ""
 }
@@ -85,7 +88,7 @@ func (transport *huangguoBrowserTransport) createClient(proxy string) (browserHT
 	if proxy != "" {
 		options = append(options, tlsclient.WithProxyUrl(proxy), tlsclient.WithDialer(dialer))
 	} else {
-		options = append(options, tlsclient.WithDialContext(dialer.DialContext))
+		options = append(options, tlsclient.WithDialContext(dialPublicSafeContext(dialer.DialContext)))
 	}
 	if transport.insecure {
 		options = append(options, tlsclient.WithInsecureSkipVerify())
@@ -171,6 +174,11 @@ func standardBrowserHeaders(headers fhttp.Header) http.Header {
 func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if !transport.matches(request) {
 		return transport.base.RoundTrip(request)
+	}
+	if requiresPublicNetworkOnly(request.Context()) {
+		if _, hostErr := normalizeDynamicHost(request.URL.Hostname()); hostErr != nil {
+			return nil, hostErr
+		}
 	}
 	client, err := transport.client(request)
 	if err != nil {
