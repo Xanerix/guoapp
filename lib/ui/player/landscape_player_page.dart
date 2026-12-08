@@ -410,9 +410,16 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     }
   }
 
-  Future<void> _openSettings() => _sheet(
-    (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
-  );
+  Future<void> _openSettings() {
+    _hideTimer?.cancel();
+    return showPlayerSheet(
+      context,
+      (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
+      dark: false,
+    ).whenComplete(() {
+      if (mounted) _scheduleHide();
+    });
+  }
 
   Future<void> _openDanmakuSettings() {
     if (_full == true) {
@@ -739,7 +746,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               ),
               if (PlayerHomeButton.available(context))
                 const PlayerHomeButton(size: 44),
-              if (session.danmakuSupported)
+              if (PlayerDanmakuButton.available(context) &&
+                  session.danmakuSupported)
                 PlayerDanmakuButton(
                   size: 44,
                   onPressed: () => unawaited(_openDanmakuSettings()),
@@ -840,7 +848,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               _icon(Icons.arrow_back_rounded, tr('退出全屏'), () => _rotate(true)),
               if (PlayerHomeButton.available(context))
                 const PlayerHomeButton(size: 44),
-              if (session.danmakuSupported)
+              if (PlayerDanmakuButton.available(context) &&
+                  session.danmakuSupported)
                 PlayerDanmakuButton(
                   size: 44,
                   onPressed: () => unawaited(_openDanmakuSettings()),

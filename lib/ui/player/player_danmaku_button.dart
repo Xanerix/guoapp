@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../app_scope.dart';
 
 class PlayerDanmakuButton extends StatelessWidget {
   const PlayerDanmakuButton({
@@ -11,6 +13,10 @@ class PlayerDanmakuButton extends StatelessWidget {
 
   final VoidCallback onPressed;
   final double size;
+
+  static bool available(BuildContext context) =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      AppScope.formFactorOf(context) == FormFactor.phone;
 
   @override
   Widget build(BuildContext context) => IconButton(

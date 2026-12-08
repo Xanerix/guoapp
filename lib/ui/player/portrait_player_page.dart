@@ -173,7 +173,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       !_session.locked &&
       (!_session.store.playbackPreferences.autoHideControls ||
           !_idle ||
-          _sheets > 0 ||
+          PlayerDanmakuButton.available(context) && _sheets > 0 ||
           _dragging ||
           _session.paused ||
           _session.error != null ||
@@ -419,7 +419,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       if (mounted) {
         setState(() {
           _sheets--;
-          _wake();
+          if (PlayerDanmakuButton.available(context)) _wake();
         });
       }
     }
@@ -925,7 +925,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           style: IconButton.styleFrom(fixedSize: const Size.square(48)),
         ),
         if (PlayerHomeButton.available(context)) const PlayerHomeButton(),
-        if (session.danmakuSupported)
+        if (PlayerDanmakuButton.available(context) && session.danmakuSupported)
           PlayerDanmakuButton(
             onPressed: () => unawaited(_openDanmakuSettings()),
           ),
