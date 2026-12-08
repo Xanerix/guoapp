@@ -643,6 +643,7 @@ const englishTexts = <String, String>{
   '展开选集': 'Show episodes',
   '投屏': 'Cast',
   '播放设置': 'Playback settings',
+  '弹幕设置': 'Danmaku settings',
   '选择投屏设备': 'Choose a cast device',
   '重新搜索': 'Search again',
   '没有找到可投屏的设备。\n请确认电视或盒子已开机，并且和本机连着同一个 Wi-Fi，然后重新搜索。':

@@ -14,6 +14,7 @@ import '../widgets/motion/motion_widgets.dart';
 import 'danmaku_overlay.dart';
 import 'fade_presence.dart';
 import 'playback_handle.dart';
+import 'playback_sheets.dart';
 import 'player_status.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
@@ -50,6 +51,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   final _play = FocusNode();
   final _next = FocusNode();
   final _danmaku = FocusNode();
+  final _danmakuSettings = FocusNode();
   final _speed = FocusNode();
   final _quality = FocusNode();
   final _fit = FocusNode();
@@ -63,6 +65,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   Timer? _seekDisplay;
   bool _visible = true;
   bool _failed = false;
+  bool _settingsOpen = false;
   _Menu? _menu;
   Duration? _seekTarget;
   Duration _seekFrom = Duration.zero;
@@ -98,6 +101,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       _play,
       _next,
       _danmaku,
+      _danmakuSettings,
       _speed,
       _quality,
       _fit,
@@ -149,6 +153,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       if (!mounted ||
           !_visible ||
           _menu != null ||
+          _settingsOpen ||
           !_session.player.state.playing ||
           _session.error != null) {
         return;
@@ -167,7 +172,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     if (_visible && !force) return _scheduleHide();
     setState(() => _visible = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _visible && _menu == null) _play.requestFocus();
+      if (mounted && _visible && _menu == null && !_settingsOpen) {
+        _play.requestFocus();
+      }
     });
     _scheduleHide();
   }
@@ -290,6 +297,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     _play,
     _next,
     if (_session.danmakuSupported) _danmaku,
+    if (_session.danmakuSupported) _danmakuSettings,
     _speed,
     _quality,
     if (!_session.audio) _fit,
@@ -302,7 +310,40 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       node == _quality && _session.ready && !_session.local ||
       node == _play ||
       node == _fit ||
-      node == _danmaku;
+      node == _danmaku ||
+      node == _danmakuSettings;
+
+  Future<void> _openDanmakuSettings() async {
+    if (_settingsOpen) return;
+    _hideTimer?.cancel();
+    setState(() => _settingsOpen = true);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: SizedBox(
+            width: 520,
+            height: MediaQuery.sizeOf(context).height * .8,
+            child: DanmakuSettingsSheet(
+              session: _session,
+              onFailure: () {
+                if (!mounted) return;
+                ScaffoldMessenger.of(
+                  this.context,
+                ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
+              },
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _settingsOpen = false);
+        _danmakuSettings.requestFocus();
+        _scheduleHide();
+      }
+    }
+  }
 
   void _moveInRow(FocusNode from, int direction) {
     final row = _row;
@@ -637,6 +678,13 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                   () => unawaited(_change(_session.toggleDanmaku)),
                   color: _session.danmakuEnabled ? colors.primary : null,
                 ),
+              if (_session.danmakuSupported)
+                _round(
+                  _danmakuSettings,
+                  Icons.tune_rounded,
+                  tr('弹幕设置'),
+                  () => unawaited(_openDanmakuSettings()),
+                ),
               CompositedTransformTarget(
                 link: _links[_Menu.speed]!,
                 child: _pill(
@@ -864,8 +912,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         if (!focusable) return bar;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapUp: (details) =>
-              _commitPointerSeek(_seekFraction(details.localPosition.dx, width)),
+          onTapUp: (details) => _commitPointerSeek(
+            _seekFraction(details.localPosition.dx, width),
+          ),
           onHorizontalDragStart: (details) =>
               _previewSeekAt(details.localPosition.dx, width),
           onHorizontalDragUpdate: (details) =>
