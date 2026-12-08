@@ -276,6 +276,19 @@ func nativeDecodeCover(data []byte) []byte {
 			}
 		}
 	}
+	// 部分站源（黄豆及其同源站点）用 AES-128-ECB 直接加密整张海报：
+	// 无 IV、无填充，密钥固定，长度天然是块大小的整数倍。
+	if len(data)%aes.BlockSize == 0 && len(data) > 0 {
+		if block, err := aes.NewCipher([]byte("525202f9149e061d")); err == nil {
+			plain := make([]byte, len(data))
+			for offset := 0; offset < len(data); offset += aes.BlockSize {
+				block.Decrypt(plain[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+			}
+			if nativeIsCoverImage(plain) {
+				return plain
+			}
+		}
+	}
 	plain := append([]byte(nil), data...)
 	key := []byte("2019ysapp7527")
 	for index := 0; index < min(100, len(plain)); index++ {
