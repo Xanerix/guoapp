@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:duanju_app/follow_list.dart';
 import 'package:duanju_app/follow_state.dart';
 import 'package:duanju_app/follow_updater.dart';
@@ -506,4 +508,358 @@ void main() {
     expect(store.following(s1.id)?.hasUpdates, isFalse);
     expect(store.following(s2.id)?.hasUpdates, isFalse);
   });
+
+  test('known multi-season series deduplicates before limit and syncs sibling seasonsCheckedAt', () async {
+    final store = await openStore();
+    final repository = FakeRepository();
+    var now = DateTime(2026, 12, 1, 12);
+    final s1 = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '系列 第一季',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    final s2 = Drama(
+      id: 'hongguo:s2',
+      source: 'hongguo',
+      title: '系列 第二季',
+      episodes: 50,
+      releaseStatus: 'finished',
+    );
+    final s3 = Drama(
+      id: 'hongguo:s3',
+      source: 'hongguo',
+      title: '系列 第三季',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    final other = Drama(
+      id: 'hongguo:other',
+      source: 'hongguo',
+      title: '另一部剧',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(s2);
+    await store.toggleFavorite(other);
+    await store.observeFollowSeasons(
+      s1.id,
+      [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+      ],
+      baseline: true,
+    );
+    await store.observeFollowSeasons(other.id, const [], baseline: true);
+    repository.seasonLists[s1.id] = [
+      DramaSeason(number: 1, drama: s1),
+      DramaSeason(number: 2, drama: s2),
+      DramaSeason(number: 3, drama: s3),
+    ];
+    repository.seasonLists[s2.id] = repository.seasonLists[s1.id]!;
+
+    final updater = FollowUpdater(
+      repository,
+      store,
+      limit: 2,
+      clock: () => now,
+    );
+    addTearDown(updater.dispose);
+    await updater.run();
+
+    expect(repository.seasonRequests, 2);
+    expect(store.followChecks[s1.id]?.seasonsCheckedAt, now);
+    expect(store.followChecks[s2.id]?.seasonsCheckedAt, now);
+    expect(store.followChecks[other.id]?.seasonsCheckedAt, now);
+    expect(store.following(s1.id)?.updateBadge, '第3季已上线');
+    expect(store.following(s2.id)?.updateBadge, '第3季已上线');
+
+    now = now.add(const Duration(hours: 1));
+    await updater.run();
+    expect(repository.seasonRequests, 2);
+  });
+
+  test('split series falls back to checking previously deduplicated sibling', () async {
+    final store = await openStore();
+    final repository = FakeRepository();
+    final s1 = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '拆分 第一季',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    final s2 = Drama(
+      id: 'hongguo:s2',
+      source: 'hongguo',
+      title: '拆分 第二季',
+      episodes: 50,
+      releaseStatus: 'finished',
+    );
+    final s3 = Drama(
+      id: 'hongguo:s3',
+      source: 'hongguo',
+      title: '拆分 第三季',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(s2);
+    await store.observeFollowSeasons(
+      s1.id,
+      [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+      ],
+      baseline: true,
+    );
+    repository.seasonLists[s1.id] = const [];
+    repository.seasonLists[s2.id] = [
+      DramaSeason(number: 1, drama: s2),
+      DramaSeason(number: 2, drama: s3),
+    ];
+
+    final updater = FollowUpdater(repository, store);
+    addTearDown(updater.dispose);
+    final result = await updater.refresh();
+
+    expect(result.checked, 2);
+    expect(result.updated, 1);
+    expect(repository.seasonRequests, 2);
+    expect(store.following(s2.id)?.updateBadge, '第2季已上线');
+  });
+
+  test('season check failure backs off by recheck instead of multi-day seasonRecheck', () async {
+    final store = await openStore();
+    final repository = FakeRepository()..seasonFailure = '网络超时';
+    var now = DateTime(2026, 12, 1, 12);
+    final s1 = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '重试剧',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    final s2 = Drama(
+      id: 'hongguo:s2',
+      source: 'hongguo',
+      title: '重试剧 第二季',
+      episodes: 50,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(s1);
+    await store.observeFollowSeasons(s1.id, const [], baseline: true);
+
+    final updater = FollowUpdater(repository, store, clock: () => now);
+    addTearDown(updater.dispose);
+    await updater.run();
+    expect(repository.seasonRequests, 1);
+    expect(store.followChecks[s1.id]?.seasonFailures, 1);
+
+    now = now.add(const Duration(hours: 5));
+    await updater.run();
+    expect(repository.seasonRequests, 1);
+
+    repository
+      ..seasonFailure = ''
+      ..seasonLists[s1.id] = [
+        DramaSeason(number: 1, drama: s1),
+        DramaSeason(number: 2, drama: s2),
+      ];
+    now = now.add(const Duration(hours: 1));
+    await updater.run();
+    expect(repository.seasonRequests, 2);
+    expect(store.followChecks[s1.id]?.seasonFailures, 0);
+    expect(store.following(s1.id)?.updateBadge, '第2季已上线');
+  });
+
+  test('manual refresh bypasses cooldown and limit, uses force, and filters by source', () async {
+    final store = await openStore();
+    final repository = FakeRepository();
+    var now = DateTime(2026, 12, 1, 12);
+    final s1 = Drama(
+      id: 'hongguo:s1',
+      source: 'hongguo',
+      title: '甲剧',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    final s2 = Drama(
+      id: 'hongguo:s2',
+      source: 'hongguo',
+      title: '甲剧 第二季',
+      episodes: 50,
+      releaseStatus: 'finished',
+    );
+    final ongoing = drama('o1', title: '乙剧', episodes: 20);
+    final otherSource = drama('x1', source: 'huangdou', title: '黄豆剧', episodes: 10);
+    await store.toggleFavorite(s1);
+    await store.toggleFavorite(ongoing);
+    await store.toggleFavorite(otherSource);
+    await store.observeFollowSeasons(s1.id, const [], baseline: true);
+    await store.observeFollowSeasons(ongoing.id, const [], baseline: true);
+    await store.saveFollowChecks({
+      s1.id: FollowCheck(now, seasonsCheckedAt: now),
+      ongoing.id: FollowCheck(now, seasonsCheckedAt: now),
+      otherSource.id: FollowCheck(now),
+    }, epoch: store.profileEpoch);
+
+    repository.seasonLists[s1.id] = [
+      DramaSeason(number: 1, drama: s1),
+      DramaSeason(number: 2, drama: s2),
+    ];
+    repository.details[ongoing.id] = dramaDetail(
+      Drama(id: ongoing.id, source: 'hongguo', title: '乙剧', episodes: 25),
+      count: 25,
+    );
+    repository.details[otherSource.id] = dramaDetail(
+      Drama(id: otherSource.id, source: 'huangdou', title: '黄豆剧', episodes: 12),
+      count: 12,
+    );
+
+    final updater = FollowUpdater(
+      repository,
+      store,
+      limit: 1,
+      clock: () => now,
+    );
+    addTearDown(updater.dispose);
+
+    final hongguoOnly = await updater.refresh(source: 'hongguo');
+    expect(hongguoOnly.checked, 2);
+    expect(hongguoOnly.updated, 2);
+    expect(hongguoOnly.failed, 0);
+    expect(hongguoOnly.cancelled, isFalse);
+    expect(repository.forcedSeasonRequests, 2);
+    expect(repository.forcedDetailRequests, 1);
+    expect(store.following(s1.id)?.updateBadge, '第2季已上线');
+    expect(store.following(ongoing.id)?.newEpisodes, 5);
+    expect(store.following(otherSource.id)?.newEpisodes, 0);
+
+    final secondPass = await updater.refresh(source: 'hongguo');
+    expect(secondPass.checked, 2);
+    expect(secondPass.updated, 0);
+  });
+
+  test('manual refresh interrupts background run and cancellation keeps completed updates', () async {
+    final store = await openStore();
+    final d1 = Drama(
+      id: 'hongguo:d1',
+      source: 'hongguo',
+      title: '剧1',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    final d2 = Drama(
+      id: 'hongguo:d2',
+      source: 'hongguo',
+      title: '剧2',
+      episodes: 40,
+      releaseStatus: 'finished',
+    );
+    final d1s2 = Drama(
+      id: 'hongguo:d1s2',
+      source: 'hongguo',
+      title: '剧1 第二季',
+      episodes: 30,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(d2);
+    await store.toggleFavorite(d1);
+    await store.observeFollowSeasons(d1.id, const [], baseline: true);
+    await store.observeFollowSeasons(d2.id, const [], baseline: true);
+
+    final firstBgGate = Completer<void>();
+    final firstManualDone = Completer<void>();
+    final secondManualGate = Completer<void>();
+    final repository = _ControlledFollowRepository(
+      onSeasons: (drama, force) async {
+        if (!force && drama.id == d1.id) {
+          await firstBgGate.future;
+          return const [];
+        }
+        if (force && drama.id == d1.id) {
+          if (!firstManualDone.isCompleted) firstManualDone.complete();
+          return [
+            DramaSeason(number: 1, drama: d1),
+            DramaSeason(number: 2, drama: d1s2),
+          ];
+        }
+        if (force && drama.id == d2.id) {
+          await secondManualGate.future;
+        }
+        return const [];
+      },
+    );
+
+    final updater = FollowUpdater(repository, store);
+    addTearDown(updater.dispose);
+
+    final bgFuture = updater.run();
+    await pumpEventQueue();
+    final manualFuture = updater.refresh();
+    firstBgGate.complete();
+    await bgFuture;
+    await firstManualDone.future;
+    await pumpEventQueue();
+
+    updater.cancelRefresh();
+    secondManualGate.complete();
+    final result = await manualFuture;
+
+    expect(result.cancelled, isTrue);
+    expect(result.checked, greaterThanOrEqualTo(1));
+    expect(result.updated, 1);
+    expect(store.following(d1.id)?.updateBadge, '第2季已上线');
+  });
+
+  test('newly followed unseeded drama triggers automatic baseline seeding when started', () async {
+    final store = await openStore();
+    final repository = _ManagedFollowRepository();
+    final updater = FollowUpdater(
+      repository,
+      store,
+      startDelay: const Duration(hours: 1),
+      seedDelay: const Duration(milliseconds: 20),
+    );
+    addTearDown(updater.dispose);
+    updater.start();
+
+    final quick = Drama(
+      id: 'hongguo:quick',
+      source: 'hongguo',
+      title: '快速追剧',
+      episodes: 60,
+      releaseStatus: 'finished',
+    );
+    await store.toggleFavorite(quick);
+    expect(store.following(quick.id)?.seasonsSeeded, isFalse);
+
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await pumpEventQueue();
+    expect(repository.seasonRequests, 1);
+    expect(store.following(quick.id)?.seasonsSeeded, isTrue);
+  });
+}
+
+class _ControlledFollowRepository extends FakeRepository {
+  _ControlledFollowRepository({required this.onSeasons});
+  final Future<List<DramaSeason>> Function(Drama drama, bool force) onSeasons;
+
+  @override
+  Future<List<DramaSeason>> followSeasons(
+    Drama drama, {
+    bool force = false,
+  }) async {
+    seasonRequests++;
+    if (force) forcedSeasonRequests++;
+    return onSeasons(drama, force);
+  }
+}
+
+class _ManagedFollowRepository extends FakeRepository {
+  @override
+  bool get supportsSourceManagement => true;
 }

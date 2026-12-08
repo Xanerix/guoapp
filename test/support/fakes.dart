@@ -299,6 +299,8 @@ class FakeRepository extends AppRepository {
   String seasonFailure = '';
   int detailRequests = 0;
   int seasonRequests = 0;
+  int forcedDetailRequests = 0;
+  int forcedSeasonRequests = 0;
 
   @override
   Future<DramaDetail> detail(Drama drama) async {
@@ -312,6 +314,21 @@ class FakeRepository extends AppRepository {
     seasonRequests++;
     if (seasonFailure.isNotEmpty) throw AppFailure(seasonFailure);
     return seasonLists[drama.id] ?? const [];
+  }
+
+  @override
+  Future<Drama> followCheck(Drama drama, {bool force = false}) async {
+    if (force) forcedDetailRequests++;
+    return (await detail(drama)).drama;
+  }
+
+  @override
+  Future<List<DramaSeason>> followSeasons(
+    Drama drama, {
+    bool force = false,
+  }) async {
+    if (force) forcedSeasonRequests++;
+    return seasons(drama);
   }
 
   @override

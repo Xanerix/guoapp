@@ -23,7 +23,7 @@ class _TrackingRepository extends FakeRepository {
   }
 
   @override
-  Future<Drama> followCheck(Drama drama) async {
+  Future<Drama> followCheck(Drama drama, {bool force = false}) async {
     checkedFollows.add(drama.id);
     return Drama(
       id: drama.id,

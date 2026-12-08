@@ -219,8 +219,12 @@ abstract class AppRepository {
   Future<void> cancelRecommendations() async {}
   Future<Drama?> supplementMetadata(Drama drama) async => null;
   Future<List<DramaSeason>> seasons(Drama drama) async => const [];
-  Future<Drama> followCheck(Drama drama) async => (await detail(drama)).drama;
-  Future<List<DramaSeason>> followSeasons(Drama drama) async => seasons(drama);
+  Future<Drama> followCheck(Drama drama, {bool force = false}) async =>
+      (await detail(drama)).drama;
+  Future<List<DramaSeason>> followSeasons(
+    Drama drama, {
+    bool force = false,
+  }) async => seasons(drama);
   Future<CatalogPage> recommendations(
     String source,
     String genre, {
@@ -553,21 +557,26 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<Drama> followCheck(Drama drama) async {
+  Future<Drama> followCheck(Drama drama, {bool force = false}) async {
     _authorize(drama.source);
     final result = await _call({
       'action': 'followCheck',
       'drama': drama.toJson(),
+      if (force) 'force': true,
     });
     return Drama.fromJson(Map<String, dynamic>.from(result['drama'] as Map));
   }
 
   @override
-  Future<List<DramaSeason>> followSeasons(Drama drama) async {
+  Future<List<DramaSeason>> followSeasons(
+    Drama drama, {
+    bool force = false,
+  }) async {
     _authorize(drama.source);
     final result = await _call({
       'action': 'followSeasons',
       'drama': drama.toJson(),
+      if (force) 'force': true,
     });
     return [
       for (final row in result['items'] as List? ?? const [])

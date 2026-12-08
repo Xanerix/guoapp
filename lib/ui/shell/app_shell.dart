@@ -183,6 +183,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         _downloads?.setForeground(true);
+        _followUpdater?.trigger(delay: const Duration(seconds: 3));
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
@@ -227,6 +228,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _select(AppTab tab) {
     _barsShown.value = true;
     setState(() => _tab = tab);
+    if (tab == AppTab.follow) _followUpdater?.trigger();
   }
 
   bool _scrolled(ScrollNotification notification) {
@@ -332,6 +334,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
     AppTab.follow => FollowPage(
       store: widget.store,
+      updater: _followUpdater,
       entryFocus: _followEntry,
       onExitUp: _tabFocus[AppTab.follow.index].requestFocus,
     ),

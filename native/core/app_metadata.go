@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -35,8 +36,39 @@ func (engine *nativeEngine) nativeExtraMetadata(ctx context.Context, drama Libra
 	return enricher.ExtraMetadata(ctx, drama, id)
 }
 
-func (engine *nativeEngine) nativeFollowCheck(ctx context.Context, drama LibraryDrama) (any, error) {
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, BackgroundCatalogKey{}, true), 20*time.Second)
+func (engine *nativeEngine) clearFollowCache(drama LibraryDrama, season bool) {
+	source, sourceID, valid := SplitProviderDramaID(drama.ID)
+	if !valid {
+		return
+	}
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return
+	}
+	jp, ok := p.(*jsProvider)
+	if !ok {
+		return
+	}
+	if season {
+		_ = jp.storeCache("seasons:"+sourceID, "", 0)
+		return
+	}
+	_ = jp.storeCache("detail:"+sourceID, "", 0)
+	if trimmed, ok := strings.CutPrefix(sourceID, "book-"); ok && trimmed != "" {
+		_ = jp.storeCache("book:"+trimmed, "", 0)
+	}
+	if trimmed, ok := strings.CutPrefix(sourceID, "hg-series-v1:"); ok && trimmed != "" {
+		_ = jp.storeCache("detail:"+trimmed, "", 0)
+	}
+}
+
+func (engine *nativeEngine) nativeFollowCheck(ctx context.Context, drama LibraryDrama, force bool) (any, error) {
+	if !force {
+		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
+	} else {
+		engine.clearFollowCache(drama, false)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	result, err := engine.nativeDetail(ctx, drama)
 	if err != nil {
@@ -45,8 +77,13 @@ func (engine *nativeEngine) nativeFollowCheck(ctx context.Context, drama Library
 	return map[string]any{"drama": result.(map[string]any)["drama"]}, nil
 }
 
-func (engine *nativeEngine) nativeFollowSeasons(ctx context.Context, drama LibraryDrama) (any, error) {
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, BackgroundCatalogKey{}, true), 20*time.Second)
+func (engine *nativeEngine) nativeFollowSeasons(ctx context.Context, drama LibraryDrama, force bool) (any, error) {
+	if !force {
+		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
+	} else {
+		engine.clearFollowCache(drama, true)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	return engine.nativeSeasons(ctx, drama)
 }

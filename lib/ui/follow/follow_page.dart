@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
 import '../../follow_list.dart';
+import '../../follow_updater.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
@@ -15,6 +16,7 @@ import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
+import '../widgets/pull_refresh.dart';
 import '../widgets/search_field.dart';
 import '../widgets/status_view.dart';
 
@@ -30,10 +32,12 @@ class FollowPage extends StatefulWidget {
   const FollowPage({
     super.key,
     required this.store,
+    this.updater,
     required this.entryFocus,
     required this.onExitUp,
   });
   final LocalStore store;
+  final FollowUpdater? updater;
   final FocusNode entryFocus;
   final VoidCallback onExitUp;
 
@@ -43,14 +47,17 @@ class FollowPage extends StatefulWidget {
 
 class _FollowPageState extends State<FollowPage> {
   final _query = TextEditingController();
+  final _refreshButton = FocusNode();
   final _editButton = FocusNode();
   final _entered = <Object>{};
   var _source = '';
   Set<String>? _selection;
+  Future<void>? _refreshing;
 
   @override
   void dispose() {
     _query.dispose();
+    _refreshButton.dispose();
     _editButton.dispose();
     super.dispose();
   }
@@ -82,6 +89,46 @@ class _FollowPageState extends State<FollowPage> {
     if (!selection.remove(id)) selection.add(id);
     _selection = selection;
   });
+
+  Future<void> _refresh(String source) {
+    final active = _refreshing;
+    if (active != null) return active;
+    final updater = widget.updater;
+    if (updater == null || !updater.supportsRefresh) return Future.value();
+    final task = _runRefresh(updater, source);
+    _refreshing = task;
+    return task.whenComplete(() {
+      if (identical(_refreshing, task)) _refreshing = null;
+    });
+  }
+
+  Future<void> _runRefresh(FollowUpdater updater, String source) async {
+    final result = await updater.refresh(
+      source: source.isEmpty ? null : source,
+    );
+    if (!mounted) return;
+    final String message;
+    if (result.cancelled) {
+      message = result.updated > 0
+          ? tr('已停止，发现 {0} 部有更新', [result.updated])
+          : tr('已停止检查更新');
+    } else if (result.checked == 0) {
+      message = tr('当前追剧无需检查更新');
+    } else if (result.updated > 0) {
+      message = result.failed > 0
+          ? tr('发现 {0} 部有更新，{1} 部检查失败', [result.updated, result.failed])
+          : tr('发现 {0} 部追剧有更新', [result.updated]);
+    } else if (result.failed == result.checked) {
+      message = tr('检查更新失败，请稍后再试');
+    } else if (result.failed > 0) {
+      message = tr('暂无更新，{0} 部检查失败', [result.failed]);
+    } else {
+      message = tr('已检查 {0} 部追剧，暂无更新', [result.checked]);
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 
   void _open(FollowEntry entry) {
     if (entry.hasUpdates) {
@@ -146,7 +193,11 @@ class _FollowPageState extends State<FollowPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.store, _query]),
+    listenable: Listenable.merge([
+      widget.store,
+      _query,
+      if (widget.updater != null) widget.updater!,
+    ]),
     builder: (context, _) {
       final follows = widget.store.favorites;
       final sources = followedSources(follows);
@@ -226,6 +277,39 @@ class _FollowPageState extends State<FollowPage> {
             label: Text(label),
           ),
   );
+
+  bool _hasRefreshTargets(_View view) => view.source.isEmpty
+      ? view.follows.isNotEmpty
+      : view.follows.any((drama) => drama.source == view.source);
+
+  Widget? _refreshButtonFor(_View view, {bool icon = true}) {
+    final updater = widget.updater;
+    if (updater == null || !updater.supportsRefresh) return null;
+    if (updater.manualRefreshing) {
+      final total = updater.manualTotal;
+      final label = total > 0
+          ? tr('检查中 {0}/{1}', [updater.manualCompleted, total])
+          : tr('检查中');
+      return FocusRing(
+        radius: 20,
+        child: TextButton.icon(
+          focusNode: _refreshButton,
+          onPressed: updater.cancelRefresh,
+          icon: const SizedBox.square(
+            dimension: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          label: Text(label),
+        ),
+      );
+    }
+    return _textButton(
+      tr('刷新'),
+      _hasRefreshTargets(view) ? () => _refresh(view.source) : null,
+      icon: icon ? Icons.refresh_rounded : null,
+      focusNode: _refreshButton,
+    );
+  }
 
   Widget _editButtonFor(_View view, {bool icon = true}) => _textButton(
     tr('编辑'),
@@ -325,7 +409,10 @@ class _FollowPageState extends State<FollowPage> {
                   ? PageHeader(
                       key: const ValueKey(false),
                       title: tr('追剧'),
-                      actions: [_editButtonFor(view, icon: false)],
+                      actions: [
+                        ?_refreshButtonFor(view, icon: false),
+                        _editButtonFor(view, icon: false),
+                      ],
                     )
                   : PageHeader(
                       key: const ValueKey(true),
@@ -376,12 +463,13 @@ class _FollowPageState extends State<FollowPage> {
                             children: [
                               Expanded(child: _title(tr('追剧'), 28)),
                               SizedBox(
-                                width: (constraints.maxWidth - 400).clamp(
-                                  160.0,
+                                width: (constraints.maxWidth - 460).clamp(
+                                  140.0,
                                   280.0,
                                 ),
                                 child: _search(),
                               ),
+                              ?_refreshButtonFor(view),
                               _editButtonFor(view),
                             ],
                           ),
@@ -462,6 +550,7 @@ class _FollowPageState extends State<FollowPage> {
                                 ),
                               ),
                               const Spacer(),
+                              ?_refreshButtonFor(view),
                               _editButtonFor(view),
                             ]
                           : [
@@ -525,7 +614,13 @@ class _FollowPageState extends State<FollowPage> {
       final first = view.shown.isEmpty
           ? null
           : (updated.firstOrNull ?? rest.first);
-      return CustomScrollView(
+      final pullable =
+          !AppScope.of(context).television &&
+          view.selection == null &&
+          widget.updater?.supportsRefresh == true &&
+          _hasRefreshTargets(view);
+      final scroll = CustomScrollView(
+        physics: pullable ? const AlwaysScrollableScrollPhysics() : null,
         slivers: [
           SliverPadding(
             padding: EdgeInsets.only(top: top),
@@ -634,6 +729,12 @@ class _FollowPageState extends State<FollowPage> {
           ],
         ],
       );
+      return pullable
+          ? PullRefresh(
+              onRefresh: () => _refresh(view.source),
+              child: scroll,
+            )
+          : scroll;
     },
   );
 

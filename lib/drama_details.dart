@@ -26,6 +26,7 @@ class DramaDetails extends ChangeNotifier {
   String? _error;
   String _errorCode = '';
   bool _loading = false;
+  bool _seasonsLoaded = false;
   int _group = 0;
   int _generation = 0;
   bool _disposed = false;
@@ -74,6 +75,7 @@ class DramaDetails extends ChangeNotifier {
     _errorCode = '';
     _notify();
     if (!_seasons.any((season) => season.drama.id == _drama.id)) {
+      _seasonsLoaded = false;
       unawaited(_loadSeasons(generation));
     }
     try {
@@ -103,13 +105,33 @@ class DramaDetails extends ChangeNotifier {
       final seasons = await repository.seasons(_drama);
       if (!_current(generation)) return;
       _seasons = seasons;
+      _seasonsLoaded = true;
       _notify();
       _seedFollowSeasons();
     } catch (_) {}
   }
 
   void _seedFollowSeasons() {
-    if (_seasons.isEmpty || !allowed) return;
+    if (!_seasonsLoaded || !allowed) return;
+    if (_seasons.isEmpty) {
+      if (!SourceSite.byId(_drama.source).seasons ||
+          !store.isFavorite(_drama.id)) {
+        return;
+      }
+      final state = store.following(_drama.id);
+      if (state == null ||
+          (state.seasonsSeeded &&
+              state.seasonsCataloged &&
+              state.seriesCatalog.isEmpty)) {
+        return;
+      }
+      unawaited(
+        store
+            .observeFollowSeasons(_drama.id, const [], baseline: true)
+            .catchError((Object _) {}),
+      );
+      return;
+    }
     final catalog = catalogFromDramaSeasons(_seasons);
     final targets = <String, List<DramaSeason>>{};
     for (final season in _seasons) {

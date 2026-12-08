@@ -510,9 +510,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "metadata":
 		return engine.nativeMetadata(ctx, input.Drama)
 	case "followCheck":
-		return engine.nativeFollowCheck(ctx, input.Drama)
+		return engine.nativeFollowCheck(ctx, input.Drama, input.Force)
 	case "followSeasons":
-		return engine.nativeFollowSeasons(ctx, input.Drama)
+		return engine.nativeFollowSeasons(ctx, input.Drama, input.Force)
 	case "resolve", "fallback":
 		playback, finish, err := engine.nativeBeginPlayback(ctx, input.Sequence)
 		if err != nil {
