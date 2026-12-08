@@ -330,4 +330,128 @@ void main() {
     );
     expect(uploaded.history.single.episode, 2);
   });
+
+  test(
+    'WebDavClient follows cross-origin GET 302 without leaking credentials and sends identity encoding',
+    () async {
+      String? cdnAuth;
+      String? cdnIfNoneMatch;
+      String? cdnAcceptEncoding;
+      var cdnPutHits = 0;
+
+      final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => cdn.close(force: true));
+      cdn.listen((request) async {
+        if (request.method == 'PUT') {
+          cdnPutHits++;
+          request.response.statusCode = HttpStatus.created;
+          await request.response.close();
+          return;
+        }
+        if (request.uri.path == '/hop') {
+          request.response
+            ..statusCode = HttpStatus.found
+            ..headers.set(HttpHeaders.locationHeader, '/final');
+          await request.response.close();
+          return;
+        }
+        if (request.uri.path == '/unauth') {
+          cdnAuth = request.headers.value(HttpHeaders.authorizationHeader);
+          request.response
+            ..statusCode = HttpStatus.unauthorized
+            ..headers.set(
+              HttpHeaders.wwwAuthenticateHeader,
+              'Digest realm="cdn", nonce="123"',
+            );
+          await request.response.close();
+          return;
+        }
+        cdnAuth = request.headers.value(HttpHeaders.authorizationHeader);
+        cdnIfNoneMatch = request.headers.value(HttpHeaders.ifNoneMatchHeader);
+        cdnAcceptEncoding = request.headers.value(
+          HttpHeaders.acceptEncodingHeader,
+        );
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..headers.set(HttpHeaders.etagHeader, '"cdn-v1"')
+          ..write('{"from":"cdn"}');
+        await request.response.close();
+      });
+
+      String? davAcceptEncoding;
+      final dav = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => dav.close(force: true));
+      dav.listen((request) async {
+        final expected = 'Basic ${base64Encode(utf8.encode('alice:secret'))}';
+        if (request.headers.value(HttpHeaders.authorizationHeader) !=
+            expected) {
+          request.response.statusCode = HttpStatus.unauthorized;
+          await request.response.close();
+          return;
+        }
+        if (request.method == 'GET') {
+          davAcceptEncoding = request.headers.value(
+            HttpHeaders.acceptEncodingHeader,
+          );
+          final target = request.uri.path.endsWith('/unauth.json')
+              ? 'http://127.0.0.1:${cdn.port}/unauth'
+              : 'http://127.0.0.1:${cdn.port}/hop';
+          request.response
+            ..statusCode = HttpStatus.found
+            ..headers.set(HttpHeaders.locationHeader, target);
+          await request.response.close();
+          return;
+        }
+        if (request.method == 'PUT') {
+          request.response
+            ..statusCode = HttpStatus.found
+            ..headers.set(
+              HttpHeaders.locationHeader,
+              'http://127.0.0.1:${cdn.port}/upload',
+            );
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.methodNotAllowed;
+        await request.response.close();
+      });
+
+      final client = WebDavClient(
+        WebDavConfig(
+          url: 'http://127.0.0.1:${dav.port}/dav/',
+          directory: 'guoapp',
+          username: 'alice',
+          password: 'secret',
+        ),
+      );
+
+      final result = await client.download(
+        'sync-default.json',
+        ifNoneMatch: '"stale-etag"',
+      );
+      expect(result.content, '{"from":"cdn"}');
+      expect(result.etag, '"cdn-v1"');
+      expect(davAcceptEncoding, 'identity');
+      expect(cdnAcceptEncoding, 'identity');
+      expect(cdnAuth, isNull);
+      expect(cdnIfNoneMatch, isNull);
+
+      await expectLater(
+        client.download('unauth.json'),
+        throwsA(
+          isA<WebDavException>().having((e) => e.statusCode, 'status', 401),
+        ),
+      );
+      expect(cdnAuth, isNull);
+
+      await expectLater(
+        client.upload('sync-default.json', '{"local":1}'),
+        throwsA(
+          isA<WebDavException>().having((e) => e.statusCode, 'status', 302),
+        ),
+      );
+      expect(cdnPutHits, 0);
+    },
+  );
 }

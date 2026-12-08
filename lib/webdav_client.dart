@@ -81,6 +81,7 @@ class WebDavClient {
         'GET',
         uri,
         headers: {
+          HttpHeaders.acceptEncodingHeader: 'identity',
           if (ifNoneMatch != null && ifNoneMatch.isNotEmpty)
             HttpHeaders.ifNoneMatchHeader: ifNoneMatch,
         },
@@ -183,6 +184,7 @@ class WebDavClient {
     List<int>? body,
     int? readLimit,
     bool useDigestFallback = false,
+    bool sendCredentials = true,
     int redirects = 0,
   }) async {
     final request = await client.openUrl(method, uri);
@@ -190,7 +192,7 @@ class WebDavClient {
     for (final entry in headers.entries) {
       request.headers.set(entry.key, entry.value);
     }
-    if (!useDigestFallback && _hasCredentials) {
+    if (sendCredentials && !useDigestFallback && _hasCredentials) {
       request.headers.set(HttpHeaders.authorizationHeader, _basicHeader);
     }
     if (body != null) {
@@ -198,32 +200,61 @@ class WebDavClient {
       request.add(body);
     }
     final response = await request.close();
-    if (redirects < 3 &&
-        const {301, 302, 307, 308}.contains(response.statusCode)) {
+    final isRead = method == 'GET' || method == 'HEAD';
+    final redirectable = response.statusCode == HttpStatus.seeOther
+        ? isRead
+        : const {301, 302, 307, 308}.contains(response.statusCode);
+    if (redirects < 5 && redirectable) {
       final location = response.headers.value(HttpHeaders.locationHeader);
       if (location != null && location.isNotEmpty) {
         final next = uri.resolve(location);
-        final sameHost = next.host == uri.host;
+        final validTarget =
+            (next.scheme == 'http' || next.scheme == 'https') &&
+            next.host.isNotEmpty;
+        final sameHost = next.host.toLowerCase() == uri.host.toLowerCase();
+        final samePort =
+            next.port == uri.port ||
+            (uri.scheme == 'http' &&
+                next.scheme == 'https' &&
+                uri.port == 80 &&
+                next.port == 443);
+        final sameAuthority = sameHost && samePort;
         final safeScheme =
             next.scheme == uri.scheme ||
             (uri.scheme == 'http' && next.scheme == 'https');
-        if (sameHost && safeScheme) {
+        if (validTarget && safeScheme && (sameAuthority || isRead)) {
+          final nextSendCredentials = sendCredentials && sameAuthority;
+          if (!nextSendCredentials) {
+            client.authenticate = null;
+          }
+          final nextHeaders = nextSendCredentials
+              ? headers
+              : {
+                  for (final entry in headers.entries)
+                    if (entry.key.toLowerCase() !=
+                            HttpHeaders.authorizationHeader &&
+                        entry.key.toLowerCase() !=
+                            HttpHeaders.ifNoneMatchHeader)
+                      entry.key: entry.value,
+                };
           await response.drain<void>();
           return _send(
             client,
             method,
             next,
-            headers: headers,
+            headers: nextHeaders,
             body: body,
             readLimit: readLimit,
-            useDigestFallback: useDigestFallback,
+            useDigestFallback: nextSendCredentials && useDigestFallback,
+            sendCredentials: nextSendCredentials,
             redirects: redirects + 1,
           );
         }
       }
     }
     final wwwAuth = response.headers.value(HttpHeaders.wwwAuthenticateHeader);
-    if (!useDigestFallback &&
+    if (sendCredentials &&
+        !useDigestFallback &&
         _hasCredentials &&
         response.statusCode == HttpStatus.unauthorized &&
         wwwAuth != null &&
@@ -231,6 +262,10 @@ class WebDavClient {
       await response.drain<void>();
       final attempted = <String>{};
       client.authenticate = (authUri, scheme, realm) async {
+        if (authUri.host.toLowerCase() != uri.host.toLowerCase() ||
+            authUri.port != uri.port) {
+          return false;
+        }
         final key = '${authUri.origin}|$scheme|$realm';
         if (!attempted.add(key)) return false;
         if (scheme.toLowerCase() == 'digest') {
@@ -256,6 +291,7 @@ class WebDavClient {
         body: body,
         readLimit: readLimit,
         useDigestFallback: true,
+        sendCredentials: true,
         redirects: redirects,
       );
     }
