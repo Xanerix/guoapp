@@ -28,7 +28,6 @@ import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'playback_sheets.dart';
 import 'player_home_button.dart';
-import 'player_danmaku_button.dart';
 import 'player_lock.dart';
 import 'player_status.dart';
 import 'fade_presence.dart';
@@ -410,26 +409,13 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     }
   }
 
-  Future<void> _openSettings() {
-    _hideTimer?.cancel();
-    return showPlayerSheet(
-      context,
-      (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
-      dark: false,
-    ).whenComplete(() {
-      if (mounted) _scheduleHide();
-    });
-  }
+  Future<void> _openSettings() => _sheet(
+    (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
+  );
 
-  Future<void> _openDanmakuSettings() {
-    if (_full == true) {
-      _openPanel(_Panel.danmaku);
-      return Future.value();
-    }
-    return _sheet(
-      (_) => DanmakuSettingsSheet(session: _session, onFailure: _saveFailed),
-    );
-  }
+  Future<void> _openDanmakuSettings() => _sheet(
+    (_) => DanmakuSettingsSheet(session: _session, onFailure: _saveFailed),
+  );
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
@@ -746,12 +732,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               ),
               if (PlayerHomeButton.available(context))
                 const PlayerHomeButton(size: 44),
-              if (PlayerDanmakuButton.available(context) &&
-                  session.danmakuSupported)
-                PlayerDanmakuButton(
-                  size: 44,
-                  onPressed: () => unawaited(_openDanmakuSettings()),
-                ),
               const Spacer(),
               if (widget.onMiniWindow case final onMiniWindow?)
                 _icon(
@@ -788,7 +768,15 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                     const SizedBox(width: 4),
                     _clock(13, active: visible),
                     const Spacer(),
-                    if (session.danmakuSupported) _danmakuButton(context),
+                    if (session.danmakuSupported) ...[
+                      _danmakuButton(context),
+                      _icon(
+                        Icons.tune_rounded,
+                        tr('弹幕设置'),
+                        () => unawaited(_openDanmakuSettings()),
+                        size: 40,
+                      ),
+                    ],
                     _icon(
                       Icons.fullscreen_rounded,
                       tr('全屏'),
@@ -848,12 +836,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               _icon(Icons.arrow_back_rounded, tr('退出全屏'), () => _rotate(true)),
               if (PlayerHomeButton.available(context))
                 const PlayerHomeButton(size: 44),
-              if (PlayerDanmakuButton.available(context) &&
-                  session.danmakuSupported)
-                PlayerDanmakuButton(
-                  size: 44,
-                  onPressed: () => unawaited(_openDanmakuSettings()),
-                ),
               const SizedBox(width: 4),
               Expanded(
                 child: Column(
@@ -910,7 +892,15 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 showClock: preferences.showClock,
               ),
               const SizedBox(width: 4),
-              if (session.danmakuSupported) _danmakuButton(context),
+              if (session.danmakuSupported) ...[
+                _danmakuButton(context),
+                _icon(
+                  Icons.tune_rounded,
+                  tr('弹幕设置'),
+                  () => _openPanel(_Panel.danmaku),
+                  size: 40,
+                ),
+              ],
               if (widget.onMiniWindow case final onMiniWindow?)
                 _icon(
                   Icons.picture_in_picture_alt_rounded,

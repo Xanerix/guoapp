@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -9,6 +10,7 @@ import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import 'cast_page.dart';
 import 'danmaku_settings.dart';
 
@@ -114,6 +116,64 @@ class DanmakuSettingsSheet extends StatelessWidget {
         child: DanmakuSettingsList(session: session, onFailure: onFailure),
       ),
     ],
+  );
+}
+
+Future<void> showDanmakuSettingsDrawer(
+  BuildContext context, {
+  required PlaybackSession session,
+  required VoidCallback onFailure,
+}) {
+  final theme = playerTheme(context);
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: const Color(0x4D000000),
+    transitionDuration: Motion.of(context, Motion.long),
+    pageBuilder: (context, _, _) {
+      final padding = MediaQuery.viewPaddingOf(context);
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Theme(
+          data: theme,
+          child: Material(
+            color: theme.colorScheme.surfaceContainerLow.withValues(alpha: .94),
+            elevation: 8,
+            child: SizedBox(
+              width: math.min(360.0, MediaQuery.sizeOf(context).width),
+              height: double.infinity,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: math.max(padding.top, 8),
+                  right: padding.right,
+                  bottom: padding.bottom,
+                ),
+                child: DanmakuSettingsSheet(
+                  session: session,
+                  onFailure: onFailure,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, _, child) {
+      if (Motion.reduced(context)) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Motion.enter,
+        reverseCurve: Motion.exit,
+      );
+      return SlideTransition(
+        position: Tween(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      );
+    },
   );
 }
 

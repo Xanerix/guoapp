@@ -410,17 +410,35 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     _session.endBoost();
   }
 
+  void _saveFailed() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
+  }
+
   Future<void> _change(Future<void> Function() change) async {
     _close();
     widget.onSurface();
     try {
       await change();
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
+      _saveFailed();
     }
+  }
+
+  Future<void> _openDanmakuSettings() async {
+    _close();
+    _hideTimer?.cancel();
+    _overBar = false;
+    await showDanmakuSettingsDrawer(
+      context,
+      session: _session,
+      onFailure: _saveFailed,
+    );
+    if (!mounted) return;
+    widget.onSurface();
+    _scheduleHide();
   }
 
   @override
@@ -849,6 +867,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     final showWide = !widget.touch && !widget.fullscreen && fits(_iconSlot);
     final showDanmaku = _session.danmakuSupported && fits(_iconSlot + 4);
     final showVolume = !widget.touch && fits(_iconSlot);
+    final showDanmakuSettings = showDanmaku && fits(_iconSlot);
     final showFit = !_session.audio && fits(_iconSlot);
     final showMiniWindow = widget.onMiniWindow != null && fits(_iconSlot);
     final showSleep = fits(_iconSlot);
@@ -886,6 +905,12 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             () => _change(_session.toggleDanmaku),
             color: _session.danmakuEnabled ? colors.primary : null,
           ),
+          if (showDanmakuSettings)
+            _icon(
+              Icons.tune_rounded,
+              tr('弹幕设置'),
+              () => unawaited(_openDanmakuSettings()),
+            ),
         ],
         const Spacer(),
         if (showQuality)

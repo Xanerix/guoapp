@@ -24,7 +24,6 @@ import 'mini_player.dart';
 import 'playback_sheets.dart';
 import 'playback_handle.dart';
 import 'player_home_button.dart';
-import 'player_danmaku_button.dart';
 import 'player_lock.dart';
 import 'player_surface.dart';
 import 'player_input.dart';
@@ -173,7 +172,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       !_session.locked &&
       (!_session.store.playbackPreferences.autoHideControls ||
           !_idle ||
-          PlayerDanmakuButton.available(context) && _sheets > 0 ||
           _dragging ||
           _session.paused ||
           _session.error != null ||
@@ -416,12 +414,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
         barrierColor: Colors.transparent,
       );
     } finally {
-      if (mounted) {
-        setState(() {
-          _sheets--;
-          if (PlayerDanmakuButton.available(context)) _wake();
-        });
-      }
+      if (mounted) setState(() => _sheets--);
     }
   }
 
@@ -431,10 +424,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       onFailure: _saveFailed,
       onMiniWindow: widget.onMiniWindow,
     ),
-  );
-
-  Future<void> _openDanmakuSettings() => _sheet(
-    (_) => DanmakuSettingsSheet(session: _session, onFailure: _saveFailed),
   );
 
   Future<void> _openEpisodes() => _sheet(
@@ -925,10 +914,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           style: IconButton.styleFrom(fixedSize: const Size.square(48)),
         ),
         if (PlayerHomeButton.available(context)) const PlayerHomeButton(),
-        if (PlayerDanmakuButton.available(context) && session.danmakuSupported)
-          PlayerDanmakuButton(
-            onPressed: () => unawaited(_openDanmakuSettings()),
-          ),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
