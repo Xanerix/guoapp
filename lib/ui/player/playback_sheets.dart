@@ -86,6 +86,37 @@ class SheetHeader extends StatelessWidget {
 
 const sheetTitle = TextStyle(fontSize: 20, fontWeight: FontWeight.w700);
 
+class DanmakuSettingsSheet extends StatelessWidget {
+  const DanmakuSettingsSheet({
+    super.key,
+    required this.session,
+    required this.onFailure,
+  });
+
+  final PlaybackSession session;
+  final VoidCallback onFailure;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SheetHeader(
+        children: [
+          Expanded(child: Text(tr('弹幕设置'), style: sheetTitle)),
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded),
+            tooltip: tr('关闭'),
+          ),
+        ],
+      ),
+      Expanded(
+        child: DanmakuSettingsList(session: session, onFailure: onFailure),
+      ),
+    ],
+  );
+}
+
 class PlaybackSettings extends StatelessWidget {
   const PlaybackSettings({
     super.key,

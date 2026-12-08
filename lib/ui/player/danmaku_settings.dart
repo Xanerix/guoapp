@@ -16,6 +16,42 @@ List<String> get _colorLabels => [
   tr('绿色'),
 ];
 
+class DanmakuSettingsList extends StatelessWidget {
+  const DanmakuSettingsList({
+    super.key,
+    required this.session,
+    required this.onFailure,
+  });
+
+  final PlaybackSession session;
+  final VoidCallback onFailure;
+
+  Future<void> _toggle() async {
+    try {
+      await session.toggleDanmaku();
+    } catch (_) {
+      onFailure();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) => ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('显示弹幕')),
+          value: session.danmakuEnabled,
+          onChanged: (_) => _toggle(),
+        ),
+        DanmakuSettings(session: session, onFailure: onFailure, dense: true),
+      ],
+    ),
+  );
+}
+
 class DanmakuSettings extends StatelessWidget {
   const DanmakuSettings({
     super.key,
