@@ -468,7 +468,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                         ),
                       ),
                       AspectRatio(aspectRatio: 16 / 9, child: video),
-                      Expanded(child: _details(context)),
+                      Expanded(
+                        child: RepaintBoundary(child: _details(context)),
+                      ),
                     ],
                   ),
                 ),
@@ -1004,6 +1006,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
       _session.ready ? _session.togglePlayback : null,
       size: size,
       iconSize: iconSize,
+      animated: true,
     );
   }
 
@@ -1037,6 +1040,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
       () => _change(_session.toggleDanmaku),
       color: enabled ? Theme.of(context).colorScheme.primary : null,
       size: 40,
+      animated: true,
     );
   }
 
@@ -1047,9 +1051,12 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     double size = 44,
     double iconSize = 24,
     Color? color,
+    bool animated = false,
   }) => IconButton(
     onPressed: onPressed,
-    icon: ToggleIconSwitcher(child: Icon(icon, key: ValueKey(icon))),
+    icon: animated
+        ? ToggleIconSwitcher(child: Icon(icon, key: ValueKey(icon)))
+        : Icon(icon),
     iconSize: iconSize,
     tooltip: label,
     color: color ?? Colors.white,

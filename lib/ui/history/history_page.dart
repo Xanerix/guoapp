@@ -43,6 +43,15 @@ class _HistoryPageState extends State<HistoryPage> {
   final _entered = <Object>{};
   var _source = '';
   Set<String>? _selection;
+  late Listenable _listenable = Listenable.merge([widget.store, _query]);
+
+  @override
+  void didUpdateWidget(HistoryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      _listenable = Listenable.merge([widget.store, _query]);
+    }
+  }
 
   @override
   void initState() {
@@ -132,7 +141,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.store, _query]),
+    listenable: _listenable,
     builder: (context, _) {
       final history = widget.store.history;
       final sources = watchedSources(history);

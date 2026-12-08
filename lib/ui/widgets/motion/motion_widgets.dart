@@ -90,25 +90,94 @@ class ToggleIconSwitcher extends StatelessWidget {
   );
 }
 
-/// Image frame builder that fades in images decoded asynchronously and shows
-/// cached images at once.
 Widget fadeInFrameBuilder(
   BuildContext context,
   Widget child,
   int? frame,
-  bool wasSynchronouslyLoaded,
-) {
+  bool wasSynchronouslyLoaded, {
+  Widget? placeholder,
+}) {
   if (wasSynchronouslyLoaded) return child;
-  return AnimatedOpacity(
-    opacity: frame == null ? 0 : 1,
-    duration: Motion.of(context, Motion.medium),
-    curve: Motion.standard,
+  return _ImageFadeOnce(
+    ready: frame != null,
+    placeholder: placeholder,
     child: child,
   );
 }
 
-/// Plays a one-time fade and slight rise when first built. Items are
-/// remembered by [id] in [played] so recycled or rebuilt items stay still.
+class _ImageFadeOnce extends StatefulWidget {
+  const _ImageFadeOnce({
+    required this.ready,
+    required this.child,
+    this.placeholder,
+  });
+  final bool ready;
+  final Widget child;
+  final Widget? placeholder;
+
+  @override
+  State<_ImageFadeOnce> createState() => _ImageFadeOnceState();
+}
+
+class _ImageFadeOnceState extends State<_ImageFadeOnce>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _opacity;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.ready) _done = true;
+  }
+
+  @override
+  void didUpdateWidget(_ImageFadeOnce oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.ready && widget.ready && !_done && _controller == null) {
+      final duration = Motion.of(context, Motion.medium);
+      if (duration == Duration.zero) {
+        _done = true;
+        return;
+      }
+      final controller = _controller = AnimationController(
+        vsync: this,
+        duration: duration,
+      );
+      _opacity = CurvedAnimation(parent: controller, curve: Motion.standard);
+      controller.addStatusListener((status) {
+        if (status != AnimationStatus.completed) return;
+        _opacity?.dispose();
+        _opacity = null;
+        _controller?.dispose();
+        _controller = null;
+        if (mounted) setState(() => _done = true);
+      });
+      controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _opacity?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done) return widget.child;
+    if (!widget.ready) return widget.placeholder ?? const SizedBox.shrink();
+    final opacity = _opacity;
+    if (opacity == null) return widget.child;
+    final fading = FadeTransition(opacity: opacity, child: widget.child);
+    if (widget.placeholder case final placeholder?) {
+      return Stack(fit: StackFit.expand, children: [placeholder, fading]);
+    }
+    return fading;
+  }
+}
+
 class FadeIn extends StatefulWidget {
   const FadeIn({super.key, this.enabled = true, required this.child});
   final bool enabled;
@@ -119,12 +188,10 @@ class FadeIn extends StatefulWidget {
 }
 
 class _FadeInState extends State<FadeIn> with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(vsync: this);
-  late final _opacity = CurvedAnimation(
-    parent: _controller,
-    curve: Motion.enter,
-  );
+  AnimationController? _controller;
+  CurvedAnimation? _opacity;
   var _started = false;
+  var _done = false;
 
   @override
   void didChangeDependencies() {
@@ -135,23 +202,39 @@ class _FadeInState extends State<FadeIn> with SingleTickerProviderStateMixin {
         ? Motion.of(context, Motion.medium)
         : Duration.zero;
     if (duration == Duration.zero) {
-      _controller.value = 1;
+      _done = true;
       return;
     }
-    _controller.duration = duration;
-    _controller.forward();
+    final controller = _controller = AnimationController(
+      vsync: this,
+      duration: duration,
+    );
+    _opacity = CurvedAnimation(parent: controller, curve: Motion.enter);
+    controller.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      _opacity?.dispose();
+      _opacity = null;
+      _controller?.dispose();
+      _controller = null;
+      if (mounted) setState(() => _done = true);
+    });
+    controller.forward();
   }
 
   @override
   void dispose() {
-    _opacity.dispose();
-    _controller.dispose();
+    _opacity?.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FadeTransition(opacity: _opacity, child: widget.child);
+  Widget build(BuildContext context) {
+    if (_done) return widget.child;
+    final opacity = _opacity;
+    if (opacity == null) return widget.child;
+    return FadeTransition(opacity: opacity, child: widget.child);
+  }
 }
 
 class EnterOnce extends StatefulWidget {
@@ -177,13 +260,14 @@ class EnterOnce extends StatefulWidget {
 class _EnterOnceState extends State<EnterOnce>
     with SingleTickerProviderStateMixin {
   AnimationController? _controller;
-  Animation<double>? _curve;
+  CurvedAnimation? _curve;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_controller != null || widget.played.contains(widget.id)) return;
     widget.played.add(widget.id);
+    if (widget.index >= EnterOnce.maxStagger) return;
     final duration = Motion.of(context, Motion.medium);
     if (duration == Duration.zero) return;
     final step = widget.index.clamp(0, EnterOnce.maxStagger);
@@ -199,11 +283,20 @@ class _EnterOnceState extends State<EnterOnce>
         curve: Motion.enter,
       ),
     );
+    controller.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      _curve?.dispose();
+      _curve = null;
+      _controller?.dispose();
+      _controller = null;
+      if (mounted) setState(() {});
+    });
     controller.forward();
   }
 
   @override
   void dispose() {
+    _curve?.dispose();
     _controller?.dispose();
     super.dispose();
   }

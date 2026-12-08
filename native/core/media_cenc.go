@@ -302,6 +302,10 @@ func (layout *cencLayout) keystreamWith(sample *cencSample, position int64, data
 		}
 		binary.BigEndian.PutUint64(counter[8:], low)
 	}
+	if len(data) >= 128 {
+		cipher.NewCTR(block, counter).XORKeyStream(data, data)
+		return
+	}
 	for len(data) >= aes.BlockSize {
 		block.Encrypt(ks, counter)
 		d0 := binary.LittleEndian.Uint64(data[0:8]) ^ binary.LittleEndian.Uint64(ks[0:8])
@@ -328,19 +332,40 @@ func (layout *cencLayout) keystreamWith(sample *cencSample, position int64, data
 }
 
 func (layout *cencLayout) apply(offset int64, data []byte) {
+	cursor := 0
+	layout.applyAt(offset, data, &cursor)
+}
+
+func (layout *cencLayout) applyAt(offset int64, data []byte, cursor *int) {
 	end := offset + int64(len(data))
 	if low, high := max(offset, layout.start), min(end, layout.start+int64(len(layout.moov))); low < high {
 		copy(data[low-offset:high-offset], layout.moov[low-layout.start:high-layout.start])
 	}
-	first := sort.Search(len(layout.samples), func(index int) bool {
-		return layout.samples[index].offset+layout.samples[index].size > offset
-	})
-	if first >= len(layout.samples) || layout.samples[first].offset >= end {
+	n := len(layout.samples)
+	if n == 0 {
+		return
+	}
+	first := 0
+	if cursor != nil && *cursor >= 0 && *cursor < n && layout.samples[*cursor].offset <= offset {
+		first = *cursor
+		for first < n && layout.samples[first].offset+layout.samples[first].size <= offset {
+			first++
+		}
+	} else {
+		first = sort.Search(n, func(index int) bool {
+			return layout.samples[index].offset+layout.samples[index].size > offset
+		})
+	}
+	if cursor != nil {
+		*cursor = first
+	}
+	if first >= n || layout.samples[first].offset >= end {
 		return
 	}
 	scratch := cencScratchPool.Get().(*cencScratch)
 	defer cencScratchPool.Put(scratch)
-	for index := first; index < len(layout.samples) && layout.samples[index].offset < end; index++ {
+	index := first
+	for ; index < n && layout.samples[index].offset < end; index++ {
 		sample := &layout.samples[index]
 		position, protected := sample.offset, int64(0)
 		for span := 0; span+1 < len(sample.spans); span += 2 {
@@ -352,5 +377,8 @@ func (layout *cencLayout) apply(offset int64, data []byte) {
 			position += length
 			protected += length
 		}
+	}
+	if cursor != nil && index > first {
+		*cursor = index - 1
 	}
 }

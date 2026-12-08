@@ -73,7 +73,6 @@ class MediaControls {
   MediaCommandHandler? _handler;
   bool _localPlaying = false;
   bool _published = false;
-  Map<String, Object>? _sentIdentity;
   MediaState? _sent;
   DateTime _sentAt = DateTime(2000);
 
@@ -87,6 +86,18 @@ class MediaControls {
     _localPlaying = playing;
   }
 
+  static bool _sameIdentity(MediaState a, MediaState b) =>
+      a.title == b.title &&
+      a.subtitle == b.subtitle &&
+      a.artwork == b.artwork &&
+      a.active == b.active &&
+      a.playing == b.playing &&
+      a.duration.inSeconds == b.duration.inSeconds &&
+      a.rate == b.rate &&
+      a.hasPrevious == b.hasPrevious &&
+      a.hasNext == b.hasNext &&
+      a.remote == b.remote;
+
   void update(Object owner, MediaState state, MediaCommandHandler handler) {
     if (!supported) return;
     _owner = owner;
@@ -96,16 +107,15 @@ class MediaControls {
       _listening = true;
       _channel.setMethodCallHandler(_handle);
     }
-    final identity = state._identity;
-    if (mapEquals(identity, _sentIdentity) && !_drifted(state)) return;
-    _sentIdentity = identity;
+    final sent = _sent;
+    if (sent != null && _sameIdentity(sent, state) && !_drifted(state)) return;
     _sent = state;
     _sentAt = DateTime.now();
     _published = true;
     unawaited(
       _channel
           .invokeMethod<void>('update', {
-            ...identity,
+            ...state._identity,
             'durationMs': state.duration.inMilliseconds,
             'positionMs': state.position.inMilliseconds,
           })
@@ -124,7 +134,6 @@ class MediaControls {
 
   void _clearPublished() {
     _published = false;
-    _sentIdentity = null;
     _sent = null;
     unawaited(_channel.invokeMethod<void>('clear').catchError((Object _) {}));
   }

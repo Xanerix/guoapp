@@ -119,9 +119,11 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _scrollClock = Stopwatch()..start();
   var _scrollVelocity = VelocityTracker.withKind(PointerDeviceKind.touch);
   late var _tab = widget.store.canBrowse ? AppTab.explore : AppTab.follow;
+  late final _visitedTabs = <AppTab>{_tab};
   var _headerFocused = false;
   FocusNode? _lastFocus;
   Timer? _exitWindow;
+  Timer? _startupTimer;
   DownloadOverview? _downloads;
   DownloadConverter? _converter;
   MergeQueue? _merges;
@@ -144,11 +146,14 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     FocusManager.instance.addListener(_followFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      startBackgroundStartupTasks(context, widget.store);
       try {
         await offerRestoredModules(context, widget.store);
       } catch (_) {}
-      if (mounted) await runStartupChecks(context, widget.store);
+      if (!mounted) return;
+      _startupTimer = Timer(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        unawaited(runStartupChecks(context, widget.store));
+      });
     });
   }
 
@@ -207,6 +212,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _header.dispose();
     _barsShown.dispose();
     _exitWindow?.cancel();
+    _startupTimer?.cancel();
     _converter?.dispose();
     _merges?.dispose();
     _downloads?.dispose();
@@ -227,6 +233,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _select(AppTab tab) {
     _barsShown.value = true;
+    _visitedTabs.add(tab);
     setState(() => _tab = tab);
     if (tab == AppTab.follow) _followUpdater?.trigger();
   }
@@ -238,17 +245,17 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _scrollVelocity = VelocityTracker.withKind(PointerDeviceKind.touch);
     }
     if (metrics.pixels <= metrics.minScrollExtent) {
-      _barsShown.value = true;
+      if (!_barsShown.value) _barsShown.value = true;
     } else if (notification is ScrollUpdateNotification &&
         !metrics.outOfRange) {
-      _scrollVelocity.addPosition(
-        _scrollClock.elapsed,
-        Offset(0, metrics.pixels),
-      );
       final delta = notification.scrollDelta ?? 0;
       if (delta > 0) {
-        _barsShown.value = false;
-      } else if (delta < 0) {
+        if (_barsShown.value) _barsShown.value = false;
+      } else if (delta < 0 && !_barsShown.value) {
+        _scrollVelocity.addPosition(
+          _scrollClock.elapsed,
+          Offset(0, metrics.pixels),
+        );
         final velocity =
             _scrollVelocity.getVelocityEstimate()?.pixelsPerSecond.dy ?? 0;
         if (-velocity >= _revealVelocity) _barsShown.value = true;
@@ -355,6 +362,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final tabs = _tabs;
     final home = tabs.first;
     if (!tabs.contains(_tab)) _tab = home;
+    _visitedTabs.add(_tab);
     final stack = NotificationListener<NavigationNotification>(
       onNotification: (_) {
         setState(() {});
@@ -364,24 +372,29 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         index: _tab.index,
         children: [
           for (final tab in AppTab.values)
-            if (tab == AppTab.explore && !widget.store.canBrowse)
+            if ((tab == AppTab.explore && !widget.store.canBrowse) ||
+                !_visitedTabs.contains(tab))
               const SizedBox.shrink()
             else
-              _TabFade(
-                selected: tab == _tab,
-                child: Navigator(
-                  key: _navigators[tab.index],
-                  routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-                  routeDirectionalTraversalEdgeBehavior:
-                      TraversalEdgeBehavior.parentScope,
-                  onGenerateInitialRoutes: (_, _) => [
-                    MaterialPageRoute<void>(
-                      builder: (_) => PrimaryScrollController(
-                        controller: _tabScrolls[tab.index],
-                        child: _root(tab),
+              TickerMode(
+                enabled: tab == _tab,
+                child: _TabFade(
+                  selected: tab == _tab,
+                  child: Navigator(
+                    key: _navigators[tab.index],
+                    routeTraversalEdgeBehavior:
+                        TraversalEdgeBehavior.parentScope,
+                    routeDirectionalTraversalEdgeBehavior:
+                        TraversalEdgeBehavior.parentScope,
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(
+                        builder: (_) => PrimaryScrollController(
+                          controller: _tabScrolls[tab.index],
+                          child: _root(tab),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
         ],

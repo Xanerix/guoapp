@@ -15,7 +15,10 @@ import (
 
 type nativePreloadKey struct{}
 
-const nativePreloadLimit = 4 << 20
+const (
+	nativePreloadLimit      = 4 << 20
+	nativePreloadMediaLimit = 1 << 20
+)
 
 func (engine *nativeEngine) nativePreload(ctx context.Context, input nativeInput) (nativePlan, error) {
 	ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
@@ -78,16 +81,18 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 				return false
 			}
 			request.Header.Set("Referer", session.referer)
+			fetchLimit := remaining
 			if !playlist {
-				request.Header.Set("Range", fmt.Sprintf("bytes=0-%d", remaining-1))
+				fetchLimit = min(remaining, nativePreloadMediaLimit)
+				request.Header.Set("Range", fmt.Sprintf("bytes=0-%d", fetchLimit-1))
 			}
 			response, err := stream.downloader.doMediaRequest(request)
 			if err != nil {
 				return false
 			}
-			body, readErr := io.ReadAll(io.LimitReader(response.Body, remaining+1))
+			body, readErr := io.ReadAll(io.LimitReader(response.Body, fetchLimit+1))
 			response.Body.Close()
-			if readErr != nil || len(body) == 0 || int64(len(body)) > remaining ||
+			if readErr != nil || len(body) == 0 || int64(len(body)) > fetchLimit ||
 				(response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent) {
 				return false
 			}
@@ -106,7 +111,7 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 				}
 				asset.total = total
 			}
-			if asset.total > int64(len(body)) && asset.modified == "" && (asset.etag == "" || strings.HasPrefix(asset.etag, "W/")) {
+			if len(session.cencKey) == 0 && asset.total > int64(len(body)) && asset.modified == "" && (asset.etag == "" || strings.HasPrefix(asset.etag, "W/")) {
 				return false
 			}
 			if playlist {
@@ -118,6 +123,9 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 			session.mu.Unlock()
 		}
 		if !playlist {
+			if len(session.cencKey) > 0 && len(asset.data) > 0 {
+				_, _ = stream.cencLayout(ctx, session, asset)
+			}
 			return true
 		}
 		lines, _, master := nativeHLSSelect(strings.Split(string(asset.data), "\n"), quality)
@@ -249,7 +257,9 @@ func (stream *nativeStreamServer) nativeServePrefix(ctx context.Context, writer 
 	}
 	_, err := writer.Write(asset.data[start:min(end+1, int64(len(asset.data)))])
 	if err == nil && response != nil {
-		_, _ = io.CopyN(writer, response.Body, end-int64(len(asset.data))+1)
+		buf := getStreamCopyBuffer()
+		defer putStreamCopyBuffer(buf)
+		_, _ = io.CopyBuffer(streamWriterOnly{writer}, io.LimitReader(response.Body, end-int64(len(asset.data))+1), buf[:])
 	}
 	return true
 }

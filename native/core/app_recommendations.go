@@ -96,7 +96,6 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		return nativeCatalogResult{}, err
 	}
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	if engine.recommendations == nil {
 		engine.recommendations = map[string]nativeRecommendationState{}
 	}
@@ -124,6 +123,7 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		}
 	}
 	if len(fresh) == 0 && page.HasMore {
+		engine.mu.Unlock()
 		return nativeCatalogResult{}, errors.New("暂时没有新的推荐，已保留上次位置；可重试或刷新推荐")
 	}
 	items := mergeNativeCatalog(previous, fresh)
@@ -142,10 +142,13 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	result := nativeCatalogResult{Items: append([]LibraryDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
 	if engine.downloader.isIncognito(source) {
 		engine.markIncognitoSourceLocked(source)
+		engine.mu.Unlock()
 		return result, nil
 	}
 	if err := engine.writeCatalogDiskLocked(); err != nil {
 		result.Fresh, result.Warning, result.saveError = false, err.Error(), err
 	}
+	engine.mu.Unlock()
+	result.CoverPaths = engine.covers.cachedPaths(result.Items)
 	return result, nil
 }

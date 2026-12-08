@@ -43,63 +43,80 @@ class _PosterButtonState extends State<_PosterButton> {
 
   @override
   Widget build(BuildContext context) {
+    final television = AppScope.of(context).television;
     final visible = focusVisible(_focused);
     final layer = _pressed ? 0.12 : (_hovered ? 0.08 : 0.0);
+    Widget poster = widget.cover;
+    if (layer > 0) {
+      poster = Stack(
+        fit: StackFit.expand,
+        children: [
+          poster,
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(_coverRadius),
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: layer),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (television || visible) {
+      poster = FocusOutline(
+        visible: visible,
+        radius: _coverRadius,
+        child: poster,
+      );
+    }
     final button = InkWell(
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       onTap: widget.onTap,
       onLongPress: widget.onMore,
       onSecondaryTap: widget.onMore,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      onHover: (hovered) => setState(() => _hovered = hovered),
-      onHighlightChanged: (pressed) => setState(() => _pressed = pressed),
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      onHover: (hovered) {
+        if (_hovered != hovered) setState(() => _hovered = hovered);
+      },
+      onHighlightChanged: (pressed) {
+        if (_pressed != pressed) setState(() => _pressed = pressed);
+      },
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       splashFactory: NoSplash.splashFactory,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: 2 / 3,
-            child: FocusOutline(
-              visible: visible,
-              radius: _coverRadius,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  widget.cover,
-                  IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(_coverRadius),
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: layer),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          AspectRatio(aspectRatio: 2 / 3, child: poster),
           ...widget.caption,
         ],
       ),
     );
+    Widget content = button;
+    if (television) {
+      content = AnimatedScale(
+        scale: visible ? 1.06 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: content,
+      );
+    }
+    if (widget.onMore != null && (television || desktopPlatform)) {
+      content = CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.contextMenu): widget.onMore!,
+        },
+        child: content,
+      );
+    }
     return Semantics(
       label: widget.label,
       checked: widget.checked,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.contextMenu): ?widget.onMore,
-        },
-        child: AnimatedScale(
-          scale: visible && AppScope.of(context).television ? 1.06 : 1,
-          duration: const Duration(milliseconds: 120),
-          child: button,
-        ),
-      ),
+      child: content,
     );
   }
 }

@@ -19,19 +19,19 @@ type nativeCoverRepair struct {
 	retryAt time.Time
 }
 
-func (cache *nativeCoverCache) load(ctx context.Context, drama LibraryDrama, force bool) (string, error) {
+func (cache *nativeCoverCache) load(ctx context.Context, drama LibraryDrama, force bool) (string, string, error) {
 	cache.mu.Lock()
 	if repair := cache.repairs[drama.ID]; repair != nil && repair.address != "" {
 		drama.Cover = repair.address
 	}
 	cache.mu.Unlock()
-	path, err := cache.loadAddress(ctx, drama, force)
+	path, key, err := cache.loadAddress(ctx, drama, force)
 	if err == nil || ctx.Err() != nil {
-		return path, err
+		return path, key, err
 	}
 	address, repairErr := cache.repair(ctx, drama, force)
 	if repairErr != nil || address == "" || address == drama.Cover {
-		return "", err
+		return "", "", err
 	}
 	drama.Cover = address
 	return cache.loadAddress(ctx, drama, force)
@@ -110,14 +110,16 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 	if source == "" {
 		source = SourceFromDramaID(drama.ID)
 	}
-	engine.mu.Lock()
-	for _, cached := range engine.catalogs[source] {
-		if cached.ID == drama.ID && drama.Cover == "" && cached.Cover != "" {
-			drama.Cover = cached.Cover
-			break
+	if drama.Cover == "" {
+		engine.mu.Lock()
+		for _, cached := range engine.catalogs[source] {
+			if cached.ID == drama.ID && cached.Cover != "" {
+				drama.Cover = cached.Cover
+				break
+			}
 		}
+		engine.mu.Unlock()
 	}
-	engine.mu.Unlock()
 	if engine.downloader.isIncognito(source) {
 		data, err := engine.covers.loadMemory(ctx, drama, force)
 		if err != nil {
@@ -128,7 +130,7 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 		}
 		return map[string]any{"bytes": base64.StdEncoding.EncodeToString(data), "heic": false}, nil
 	}
-	path, err := engine.covers.load(ctx, drama, force)
+	filePath, key, err := engine.covers.load(ctx, drama, force)
 	if err != nil {
 		return nil, err
 	}
@@ -141,17 +143,11 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 	if address != "" && address != drama.Cover {
 		engine.saveCoverAddress(drama.ID, address)
 	}
-	file, err := os.Open(path)
+	heic, err := engine.covers.isHEIC(key, filePath)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	header := make([]byte, 256)
-	count, err := file.Read(header)
-	if err != nil && err != io.EOF {
-		return nil, err
-	}
-	return map[string]any{"path": path, "heic": isHEICImage(header[:count])}, nil
+	return map[string]any{"path": filePath, "heic": heic}, nil
 }
 
 func (engine *nativeEngine) saveCoverAddress(id, address string) {

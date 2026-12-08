@@ -25,39 +25,42 @@ class CoverBackdrop extends StatelessWidget {
     final fallback = ColoredBox(
       color: Theme.of(context).colorScheme.primaryContainer,
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipRect(
-          child: Opacity(
-            opacity: opacity,
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.clamp,
-              ),
-              child: FadeSwitcher(
-                child: SizedBox.expand(
-                  key: ValueKey(drama.id),
-                  child: DramaCover.imagesDisabled || drama.id.isEmpty
-                      ? fallback
-                      : CoverImage(
-                          key: ValueKey('${drama.id}\u0000${drama.cover}'),
-                          drama: drama,
-                          repository: AppScope.of(context).repository,
-                          placeholder: fallback,
-                          retryable: false,
-                        ),
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: Opacity(
+              opacity: opacity,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: sigma,
+                  sigmaY: sigma,
+                  tileMode: TileMode.clamp,
+                ),
+                child: FadeSwitcher(
+                  child: SizedBox.expand(
+                    key: ValueKey(drama.id),
+                    child: DramaCover.imagesDisabled || drama.id.isEmpty
+                        ? fallback
+                        : CoverImage(
+                            key: ValueKey('${drama.id}\u0000${drama.cover}'),
+                            drama: drama,
+                            repository: AppScope.of(context).repository,
+                            placeholder: fallback,
+                            retryable: false,
+                            decodeWidth: 96,
+                          ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        IgnorePointer(
-          child: DecoratedBox(decoration: BoxDecoration(gradient: overlay)),
-        ),
-      ],
+          IgnorePointer(
+            child: DecoratedBox(decoration: BoxDecoration(gradient: overlay)),
+          ),
+        ],
+      ),
     );
   }
 }

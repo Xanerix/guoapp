@@ -71,6 +71,8 @@ class SourceSite {
   static List<String> _order = const [];
   static List<SourceSite> _all = const [];
   static List<SourceSite> _available = const [];
+  static Map<String, SourceSite> _byId = const {};
+  static Set<String> _availableIds = const {};
 
   static void install(Iterable<SourceSite> sites) {
     _installed = List.unmodifiable(sites.where((site) => site.id.isNotEmpty));
@@ -83,27 +85,30 @@ class SourceSite {
   }
 
   static void _arrange() {
-    int rank(SourceSite site) {
-      final index = _order.indexOf(site.id);
-      return index < 0 ? _order.length + _installed.indexOf(site) : index;
-    }
+    final orderIndex = <String, int>{
+      for (var i = 0; i < _order.length; i++) _order[i]: i,
+    };
+    final installedIndex = <SourceSite, int>{
+      for (var i = 0; i < _installed.length; i++) _installed[i]: i,
+    };
+    int rank(SourceSite site) =>
+        orderIndex[site.id] ?? _order.length + (installedIndex[site] ?? 0);
 
     _all = List.unmodifiable(
       [..._installed]..sort((a, b) => rank(a).compareTo(rank(b))),
     );
     _available = List.unmodifiable(_all.where((site) => site.available));
+    _byId = {for (final site in _all) site.id: site};
+    _availableIds = {for (final site in _available) site.id};
   }
 
   static List<SourceSite> get allValues => _all;
   static List<SourceSite> get values => _available;
-  static bool isAvailable(String id) => _available.any((site) => site.id == id);
-  static bool isKnown(String id) => _all.any((site) => site.id == id);
-  static bool isAdult(String id) =>
-      _all.any((site) => site.id == id && site.adult);
-  static SourceSite byId(String id) => _all.firstWhere(
-    (site) => site.id == id,
-    orElse: () => SourceSite(id, id, '', available: false),
-  );
+  static bool isAvailable(String id) => _availableIds.contains(id);
+  static bool isKnown(String id) => _byId.containsKey(id);
+  static bool isAdult(String id) => _byId[id]?.adult ?? false;
+  static SourceSite byId(String id) =>
+      _byId[id] ?? SourceSite(id, id, '', available: false);
 }
 
 class SourceGroup {
@@ -139,6 +144,10 @@ class CatalogCategory {
 
 int intValue(Object? value) =>
     value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+Map<String, dynamic> _jsonMap(Object? value) => value is Map<String, dynamic>
+    ? value
+    : Map<String, dynamic>.from(value as Map);
 
 class Drama {
   const Drama({
@@ -313,8 +322,25 @@ class Episode {
   String get label => named ? title.trim() : tr('第 {0} 集', [number]);
 }
 
-bool episodesNamed(List<Episode> episodes) =>
-    episodes.where((episode) => episode.named).length * 2 > episodes.length;
+final _episodesNamedCache = Expando<bool>();
+
+bool episodesNamed(List<Episode> episodes) {
+  if (episodes.isEmpty) return false;
+  if (_episodesNamedCache[episodes] case final cached?) return cached;
+  final threshold = episodes.length ~/ 2;
+  var named = 0;
+  var remaining = episodes.length;
+  for (final episode in episodes) {
+    if (episode.named && ++named > threshold) {
+      return _episodesNamedCache[episodes] = true;
+    }
+    remaining--;
+    if (named + remaining <= threshold) {
+      return _episodesNamedCache[episodes] = false;
+    }
+  }
+  return _episodesNamedCache[episodes] = named * 2 > episodes.length;
+}
 
 class DramaDetail {
   DramaDetail(
@@ -335,14 +361,9 @@ class DramaDetail {
 
   factory DramaDetail.fromJson(Map<String, dynamic> json) {
     final rows = json['chapters'] as List? ?? const [];
-    return DramaDetail(
-      Drama.fromJson(Map<String, dynamic>.from(json['drama'] as Map)),
-      [
-        for (var i = 0; i < rows.length; i++)
-          Episode(Map<String, dynamic>.from(rows[i] as Map), i + 1),
-      ],
-      warning: json['warning'] as String? ?? '',
-    );
+    return DramaDetail(Drama.fromJson(_jsonMap(json['drama'])), [
+      for (var i = 0; i < rows.length; i++) Episode(_jsonMap(rows[i]), i + 1),
+    ], warning: json['warning'] as String? ?? '');
   }
 }
 
@@ -370,7 +391,7 @@ class DramaSeason {
 
   factory DramaSeason.fromJson(Map<String, dynamic> json) => DramaSeason(
     number: json['number'] as int? ?? 0,
-    drama: Drama.fromJson(Map<String, dynamic>.from(json['drama'] as Map)),
+    drama: Drama.fromJson(_jsonMap(json['drama'])),
   );
 }
 
@@ -390,7 +411,7 @@ class CatalogPage {
   factory CatalogPage.fromJson(Map<String, dynamic> json) => CatalogPage(
     [
       for (final row in json['items'] as List? ?? const [])
-        Drama.fromJson(Map<String, dynamic>.from(row as Map)),
+        Drama.fromJson(_jsonMap(row)),
     ],
     hasMore: json['hasMore'] == true,
     warning: json['warning'] as String? ?? '',

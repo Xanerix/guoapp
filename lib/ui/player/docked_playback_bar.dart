@@ -109,6 +109,7 @@ class _BarContent extends StatelessWidget {
                           drama: drama,
                           radius: 6,
                           details: false,
+                          decodeWidth: 120,
                         ),
                       ),
                       const SizedBox(width: 12),

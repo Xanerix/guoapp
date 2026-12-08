@@ -20,24 +20,27 @@ class TranslatedText extends StatelessWidget {
   final Widget placeholder;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      contentTranslation.active,
-      contentTranslation.revision,
-    ]),
-    builder: (context, _) {
-      final translation = contentTranslation.active.value
-          ? contentTranslation.lookup(text)
-          : null;
-      if (translation == null) return placeholder;
-      return builder?.call(translation) ??
-          Text(
-            translation,
-            style: style,
-            maxLines: maxLines,
-            overflow: maxLines == null ? null : TextOverflow.ellipsis,
-            textAlign: textAlign,
-          );
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: contentTranslation.active,
+    child: placeholder,
+    builder: (context, active, fallback) {
+      if (!active) return fallback!;
+      return ValueListenableBuilder<int>(
+        valueListenable: contentTranslation.revision,
+        child: fallback,
+        builder: (context, _, fallback) {
+          final translation = contentTranslation.lookup(text);
+          if (translation == null) return fallback!;
+          return builder?.call(translation) ??
+              Text(
+                translation,
+                style: style,
+                maxLines: maxLines,
+                overflow: maxLines == null ? null : TextOverflow.ellipsis,
+                textAlign: textAlign,
+              );
+        },
+      );
     },
   );
 }

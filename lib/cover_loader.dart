@@ -16,7 +16,6 @@ class CoverRequest {
     if (_cancelled || _result.isCompleted) return;
     _cancelled = true;
     _delay?.cancel();
-    CoverLoader._waiting.remove(this);
   }
 
   void _run() {
@@ -51,7 +50,9 @@ abstract final class CoverLoader {
 
   static void _drain() {
     while (_running < _limit && _waiting.isNotEmpty) {
-      _waiting.removeLast()._run();
+      final next = _waiting.removeLast();
+      if (next._cancelled) continue;
+      next._run();
     }
   }
 }

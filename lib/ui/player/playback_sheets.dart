@@ -15,16 +15,22 @@ import 'cast_page.dart';
 import 'danmaku_settings.dart';
 
 (Color, ThemeData)? _darkPlayerTheme;
+(Color, ThemeData)? _darkTvPlayerTheme;
 
-ThemeData playerTheme(BuildContext context) {
+ThemeData playerTheme(BuildContext context, {bool television = false}) {
   final theme = Theme.of(context);
   if (theme.brightness == Brightness.dark) return theme;
   final seed = theme.colorScheme.primary;
-  if (_darkPlayerTheme case (final cached, final dark) when cached == seed) {
+  final cached = television ? _darkTvPlayerTheme : _darkPlayerTheme;
+  if (cached case (final cachedSeed, final dark) when cachedSeed == seed) {
     return dark;
   }
-  final dark = AppTheme.build(seed, Brightness.dark, television: false);
-  _darkPlayerTheme = (seed, dark);
+  final dark = AppTheme.build(seed, Brightness.dark, television: television);
+  if (television) {
+    _darkTvPlayerTheme = (seed, dark);
+  } else {
+    _darkPlayerTheme = (seed, dark);
+  }
   return dark;
 }
 

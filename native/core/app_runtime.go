@@ -110,13 +110,22 @@ type nativeInput struct {
 }
 
 type nativeCatalogResult struct {
-	Items       []LibraryDrama `json:"items"`
-	HasMore     bool           `json:"hasMore"`
-	Page        int            `json:"page"`
-	Warning     string         `json:"warning,omitempty"`
-	LocalSearch bool           `json:"localSearch"`
-	Fresh       bool           `json:"fresh"`
+	Items       []LibraryDrama    `json:"items"`
+	HasMore     bool              `json:"hasMore"`
+	Page        int               `json:"page"`
+	Warning     string            `json:"warning,omitempty"`
+	LocalSearch bool              `json:"localSearch"`
+	Fresh       bool              `json:"fresh"`
+	CoverPaths  map[string]string `json:"coverPaths,omitempty"`
 	saveError   error
+}
+
+type nativeEnvelope struct {
+	OK      bool       `json:"ok"`
+	Data    any        `json:"data,omitempty"`
+	Error   string     `json:"error,omitempty"`
+	Code    string     `json:"code,omitempty"`
+	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
 
 type nativePlan struct {
@@ -287,10 +296,23 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	}
 	d.loadModules()
 	engine.loadResourceSettings()
-	d.loadRankingCache()
-	engine.loadCatalogCache()
 	engine.covers = newNativeCoverCache(cache, d)
-	engine.downloads = newNativeDownloads(engine)
+	var initGroup sync.WaitGroup
+	initGroup.Add(3)
+	go func() {
+		defer initGroup.Done()
+		d.loadRankingCache()
+	}()
+	go func() {
+		defer initGroup.Done()
+		engine.loadCatalogCache()
+	}()
+	go func() {
+		defer initGroup.Done()
+		engine.downloads = newNativeDownloads(engine)
+	}()
+	initGroup.Wait()
+	go engine.covers.scan()
 	return engine, nil
 }
 
@@ -305,25 +327,26 @@ func NativeRequest(raw string) (result string) {
 		return `{"ok":false,"error":"请求格式无效"}`
 	}
 	data, err := nativeDispatch(input)
-	envelope := map[string]any{"ok": err == nil}
+	envelope := nativeEnvelope{OK: err == nil}
 	if err != nil {
-		envelope["error"] = PublicError(err).Error()
+		envelope.Error = PublicError(err).Error()
 		if errors.Is(err, errNativeLocalFile) {
-			envelope["code"] = "local_media"
+			envelope.Code = "local_media"
 		}
 		if errors.Is(err, ErrSourceLogin) {
-			envelope["code"] = "source_login"
+			envelope.Code = "source_login"
 		}
 		if errors.Is(err, ErrSourceUnavailable) {
-			envelope["code"] = "source_unavailable"
+			envelope.Code = "source_unavailable"
 		}
 		var backoff *RequestBackoff
 		if errors.As(err, &backoff) {
-			envelope["code"] = "source_blocked"
-			envelope["retryAt"] = backoff.until
+			envelope.Code = "source_blocked"
+			until := backoff.until
+			envelope.RetryAt = &until
 		}
 	} else {
-		envelope["data"] = data
+		envelope.Data = data
 	}
 	body, marshalErr := json.Marshal(envelope)
 	if marshalErr != nil {
@@ -586,6 +609,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 			result.Items = append(result.Items, NativeNormalize(drama))
 		}
 		result.Warning, result.HasMore = warning, more
+		result.CoverPaths = engine.covers.cachedPaths(result.Items)
 		return result, nil
 	}
 	if searcher, ok := providerAs[Searcher](registered); ok && query != "" {
@@ -597,23 +621,33 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 			result.Items = append(result.Items, NativeNormalize(drama))
 		}
 		result.HasMore = more
+		result.CoverPaths = engine.covers.cachedPaths(result.Items)
 		return result, nil
 	}
 	if query != "" {
 		engine.mu.Lock()
 		items := append([]LibraryDrama{}, engine.catalogs[source]...)
 		engine.mu.Unlock()
+		fields := strings.Fields(query)
+		words := make([]string, len(fields))
+		for index, word := range fields {
+			words[index] = NativeSearchText(word)
+		}
 		for _, item := range items {
 			text := NativeSearchText(item.Title + " " + item.Description + " " + strings.Join(item.Tags, " "))
 			matches := true
-			for _, word := range strings.Fields(query) {
-				matches = matches && strings.Contains(text, NativeSearchText(word))
+			for _, word := range words {
+				if !strings.Contains(text, word) {
+					matches = false
+					break
+				}
 			}
 			if matches {
 				result.Items = append(result.Items, item)
 			}
 		}
 		result.LocalSearch = true
+		result.CoverPaths = engine.covers.cachedPaths(result.Items)
 		return result, nil
 	}
 	unlock, lockErr := engine.lockSourceCatalog(ctx, source)
@@ -662,6 +696,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		result.Items = append(result.Items, NativeNormalize(drama))
 	}
 	engine.saveCatalogCache(cacheKey, &result)
+	result.CoverPaths = engine.covers.cachedPaths(result.Items)
 	return result, nil
 }
 

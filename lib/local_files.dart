@@ -18,18 +18,32 @@ class LocalFiles {
   File _file(Directory directory, String name) =>
       File(path.join(directory.path, name));
 
-  Future<bool> _complete(Directory directory) async =>
-      await _file(directory, marker).exists() ||
-      await File('${_file(directory, marker).path}.bak').exists();
+  Future<bool> _complete(Directory directory) async {
+    final primary = _file(directory, marker);
+    if (await primary.exists()) return true;
+    return File('${primary.path}.bak').exists();
+  }
 
   Future<bool> exists() async {
-    if (!await _complete(root)) {
-      for (final candidate in [_staging, _retired]) {
-        if (!await _complete(candidate)) continue;
-        if (await root.exists()) await root.delete(recursive: true);
-        await candidate.rename(root.path);
-        break;
-      }
+    final checks = await Future.wait<bool>([
+      _complete(root),
+      _staging.exists(),
+      _retired.exists(),
+    ]);
+    final ready = checks[0];
+    final hasStaging = checks[1];
+    final hasRetired = checks[2];
+    if (ready) {
+      if (hasStaging) await _staging.delete(recursive: true);
+      if (hasRetired) await _retired.delete(recursive: true);
+      return true;
+    }
+    if (hasStaging && await _complete(_staging)) {
+      if (await root.exists()) await root.delete(recursive: true);
+      await _staging.rename(root.path);
+    } else if (hasRetired && await _complete(_retired)) {
+      if (await root.exists()) await root.delete(recursive: true);
+      await _retired.rename(root.path);
     }
     for (final leftover in [_staging, _retired]) {
       if (await leftover.exists()) await leftover.delete(recursive: true);

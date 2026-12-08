@@ -225,10 +225,50 @@ func (d *Downloader) loadModules() {
 		}
 		return
 	}
+	var names []string
 	for _, entry := range entries {
 		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
-			d.registerModuleLocked(entry.Name())
+			names = append(names, entry.Name())
 		}
+	}
+	if len(names) <= 1 {
+		for _, name := range names {
+			d.registerModuleLocked(name)
+		}
+		return
+	}
+	type loadedModule struct {
+		module *jsModule
+		err    error
+	}
+	results := make([]loadedModule, len(names))
+	root := d.moduleRoot()
+	var wg sync.WaitGroup
+	wg.Add(len(names))
+	for index, name := range names {
+		go func(index int, name string) {
+			defer wg.Done()
+			module, err := readModule(filepath.Join(root, name))
+			results[index] = loadedModule{module: module, err: err}
+		}(index, name)
+	}
+	wg.Wait()
+	for index, name := range names {
+		loaded := results[index]
+		module, err := loaded.module, loaded.err
+		if err == nil && module.manifest.ID != name {
+			err = fmt.Errorf("模块文件夹名应与标识 %q 一致", module.manifest.ID)
+		}
+		if err == nil {
+			err = moduleConflict(module.manifest)
+		}
+		if err != nil {
+			d.recordModuleFailure(name, err)
+			continue
+		}
+		d.loadModuleDynamicHosts(module)
+		Register(module.descriptor(), module.provider)
+		loadedModules.ids[module.manifest.ID] = true
 	}
 }
 

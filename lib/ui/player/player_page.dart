@@ -11,12 +11,12 @@ import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
-import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
 import 'mini_player.dart';
 import 'playback_handle.dart';
+import 'playback_sheets.dart';
 import 'player_surface.dart';
 import 'player_input.dart';
 import 'window_fullscreen.dart';
@@ -271,13 +271,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark
-        ? theme
-        : AppTheme.build(
-            theme.colorScheme.primary,
-            Brightness.dark,
-            television: false,
-          );
+    final dark = playerTheme(context);
     final surface = Theme(
       data: dark,
       child: ClipRRect(
@@ -330,10 +324,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 Expanded(child: surface),
                                 if (panel) ...[
                                   const SizedBox(width: 16),
-                                  SizedBox(
-                                    width: _panelWidth,
-                                    child: _panel(),
-                                  ),
+                                  SizedBox(width: _panelWidth, child: _panel()),
                                 ],
                               ],
                             ),

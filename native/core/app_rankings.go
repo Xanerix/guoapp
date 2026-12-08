@@ -85,20 +85,26 @@ func (engine *nativeEngine) nativeRanking(ctx context.Context, input nativeInput
 		Metric string       `json:"metric,omitempty"`
 	}
 	items := make([]item, 0, len(page.Items))
+	dramas := make([]LibraryDrama, 0, len(page.Items))
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	library := map[string]LibraryDrama{}
+	library := make(map[string]LibraryDrama, len(engine.catalogs[board.Source]))
 	for _, drama := range engine.catalogs[board.Source] {
 		library[drama.ID] = drama
 	}
+	engine.mu.Unlock()
 	for _, row := range page.Items {
 		drama := NativeNormalize(row.Drama)
 		if old, found := library[drama.ID]; found {
 			drama = MergeNativeDrama(old, drama)
 		}
 		items = append(items, item{Rank: row.Rank, Drama: drama, Metric: row.Metric})
+		dramas = append(dramas, drama)
 	}
-	return map[string]any{"boardId": page.BoardID, "page": page.Page, "items": items,
+	response := map[string]any{"boardId": page.BoardID, "page": page.Page, "items": items,
 		"hasMore": page.HasMore, "totalPages": page.TotalPages, "updatedText": page.UpdatedText,
-		"fetchedAt": page.FetchedAt, "stale": page.Stale, "warning": page.Warning}, nil
+		"fetchedAt": page.FetchedAt, "stale": page.Stale, "warning": page.Warning}
+	if coverPaths := engine.covers.cachedPaths(dramas); len(coverPaths) > 0 {
+		response["coverPaths"] = coverPaths
+	}
+	return response, nil
 }

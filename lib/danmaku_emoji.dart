@@ -90,6 +90,7 @@ bool hasDanmakuEmoji(String text) {
 
 List<DanmakuSegment> parseDanmakuSegments(String text) {
   if (text.isEmpty) return const [];
+  if (!text.contains('[')) return [DanmakuSegment.text(text)];
   final segments = <DanmakuSegment>[];
   var cursor = 0;
   for (final match in danmakuEmojiPattern.allMatches(text)) {
@@ -111,11 +112,16 @@ List<DanmakuSegment> truncateDanmakuSegments(
   List<DanmakuSegment> segments,
   int maxRunes,
 ) {
-  if (maxRunes <= 0) return const [];
+  if (maxRunes <= 0 || segments.isEmpty) return const [];
+  if (segments.length == 1) {
+    final text = segments.first.text;
+    if (text == null || text.length <= maxRunes) return segments;
+  }
   final kept = <DanmakuSegment>[];
   var used = 0;
   var truncated = false;
-  for (final segment in segments) {
+  for (var index = 0; index < segments.length; index++) {
+    final segment = segments[index];
     if (used >= maxRunes) {
       truncated = true;
       break;
@@ -126,8 +132,15 @@ List<DanmakuSegment> truncateDanmakuSegments(
       used++;
       continue;
     }
-    final runes = text.runes.toList();
     final room = maxRunes - used;
+    if (text.length <= room) {
+      kept.add(segment);
+      if (index + 1 < segments.length) {
+        used += text.runes.length;
+      }
+      continue;
+    }
+    final runes = text.runes.toList();
     if (runes.length <= room) {
       kept.add(segment);
       used += runes.length;

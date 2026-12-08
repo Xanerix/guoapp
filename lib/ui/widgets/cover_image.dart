@@ -9,7 +9,7 @@ import '../../cover_loader.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../cover_blur.dart';
-import 'motion/motion_widgets.dart';
+import '../theme/motion.dart';
 
 const vipGold = Color(0xFFF6C86B);
 const onVipGold = Color(0xFF40300D);
@@ -45,6 +45,7 @@ class DramaCover extends StatelessWidget {
     this.rank,
     this.showScore = false,
     this.exploreBlur = false,
+    this.decodeWidth = CoverImage.defaultDecodeWidth,
   });
   final Drama drama;
   final double radius;
@@ -52,6 +53,7 @@ class DramaCover extends StatelessWidget {
   final bool exploreBlur;
   final bool showScore;
   final int? rank;
+  final int decodeWidth;
   static const imagesDisabled = bool.fromEnvironment('DISABLE_REMOTE_IMAGES');
 
   @override
@@ -67,30 +69,27 @@ class DramaCover extends StatelessWidget {
         ),
       ),
     );
-    Widget image = Stack(
-      fit: StackFit.expand,
-      children: [
-        placeholder,
-        if (!imagesDisabled && drama.id.isNotEmpty)
-          CoverImage(
+    Widget image = !imagesDisabled && drama.id.isNotEmpty
+        ? CoverImage(
             key: ValueKey('${drama.id}\u0000${drama.cover}'),
             drama: drama,
             repository: AppScope.of(context).repository,
             placeholder: placeholder,
-          ),
-      ],
-    );
+            decodeWidth: decodeWidth,
+          )
+        : placeholder;
     final blurred =
         CoverBlurScope.of(context)?.blurs(drama, explore: exploreBlur) ?? false;
-    image = ImageFiltered(
-      enabled: blurred,
-      imageFilter: ImageFilter.blur(
-        sigmaX: 16,
-        sigmaY: 16,
-        tileMode: TileMode.clamp,
-      ),
-      child: image,
-    );
+    if (blurred) {
+      image = ImageFiltered(
+        imageFilter: ImageFilter.blur(
+          sigmaX: 16,
+          sigmaY: 16,
+          tileMode: TileMode.clamp,
+        ),
+        child: image,
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Stack(
@@ -189,45 +188,65 @@ class CoverImage extends StatefulWidget {
     required this.repository,
     required this.placeholder,
     this.retryable = true,
+    this.decodeWidth = defaultDecodeWidth,
   });
+  static const defaultDecodeWidth = 380;
   final Drama drama;
   final AppRepository repository;
   final Widget placeholder;
   final bool retryable;
+  final int decodeWidth;
 
   @override
   State<CoverImage> createState() => _CoverImageState();
 }
 
-class _CoverImageState extends State<CoverImage> {
-  static const _decodeWidth = 440;
+class _CoverImageState extends State<CoverImage>
+    with SingleTickerProviderStateMixin {
   CoverRequest? _request;
   Future<CoverAsset>? _asset;
-  CoverAsset? _known;
+  CoverAsset? _direct;
+  AnimationController? _fadeController;
+  CurvedAnimation? _fadeOpacity;
+  bool _asyncDecoding = false;
+  bool _fadeComplete = false;
   int _revision = 0;
   bool _failed = false;
   bool _retryOnFailure = false;
   bool _retryQueued = false;
+  bool _cacheRecovered = false;
   CoverAsset? _failedAsset;
 
   @override
   void initState() {
     super.initState();
     _revision = widget.repository.catalogUpdates.coverRevision(widget.drama.id);
-    widget.repository.catalogUpdates.addListener(_metadataChanged);
+    widget.repository.catalogUpdates.addDramaListener(
+      widget.drama.id,
+      _metadataChanged,
+    );
     _load();
   }
 
   @override
   void didUpdateWidget(covariant CoverImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.repository != widget.repository) {
-      oldWidget.repository.catalogUpdates.removeListener(_metadataChanged);
-      widget.repository.catalogUpdates.addListener(_metadataChanged);
+    if (oldWidget.repository != widget.repository ||
+        oldWidget.drama.id != widget.drama.id) {
+      oldWidget.repository.catalogUpdates.removeDramaListener(
+        oldWidget.drama.id,
+        _metadataChanged,
+      );
+      widget.repository.catalogUpdates.addDramaListener(
+        widget.drama.id,
+        _metadataChanged,
+      );
     }
     if (oldWidget.repository != widget.repository ||
-        oldWidget.drama.source != widget.drama.source) {
-      _failed = _retryOnFailure = false;
+        oldWidget.drama.source != widget.drama.source ||
+        oldWidget.drama.id != widget.drama.id ||
+        oldWidget.drama.cover != widget.drama.cover) {
+      _failed = _retryOnFailure = _cacheRecovered = false;
       _failedAsset = null;
       _revision = widget.repository.catalogUpdates.coverRevision(
         widget.drama.id,
@@ -236,19 +255,66 @@ class _CoverImageState extends State<CoverImage> {
     }
   }
 
+  void _resetFade() {
+    _fadeOpacity?.dispose();
+    _fadeOpacity = null;
+    _fadeController?.dispose();
+    _fadeController = null;
+    _asyncDecoding = false;
+    _fadeComplete = false;
+  }
+
+  void _startFade() {
+    if (_fadeComplete || _fadeController != null) return;
+    final duration = Motion.of(context, Motion.medium);
+    if (duration == Duration.zero) {
+      _fadeComplete = true;
+      return;
+    }
+    final controller = _fadeController = AnimationController(
+      vsync: this,
+      duration: duration,
+    );
+    _fadeOpacity = CurvedAnimation(parent: controller, curve: Motion.standard);
+    controller.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      _fadeOpacity?.dispose();
+      _fadeOpacity = null;
+      _fadeController?.dispose();
+      _fadeController = null;
+      if (mounted) setState(() => _fadeComplete = true);
+    });
+    controller.forward();
+  }
+
   @override
   void dispose() {
     _request?.cancel();
-    widget.repository.catalogUpdates.removeListener(_metadataChanged);
+    _resetFade();
+    widget.repository.catalogUpdates.removeDramaListener(
+      widget.drama.id,
+      _metadataChanged,
+    );
     super.dispose();
   }
 
-  void _load() {
+  void _load({bool allowCached = true}) {
     _request?.cancel();
     _request = null;
-    _known = widget.repository.cachedCover(widget.drama);
-    _asset = CoverLoader.cached(widget.repository, widget.drama);
-    if (_asset != null) return;
+    _resetFade();
+    if (allowCached) {
+      final cached = widget.repository.cachedCover(widget.drama);
+      if (cached != null) {
+        _direct = cached;
+        _asset = null;
+        return;
+      }
+      _direct = null;
+      _asset = CoverLoader.cached(widget.repository, widget.drama);
+      if (_asset != null) return;
+    } else {
+      _direct = null;
+    }
     final request = _request = CoverLoader.request(
       widget.repository,
       widget.drama,
@@ -281,13 +347,13 @@ class _CoverImageState extends State<CoverImage> {
   Future<void> _retry(CoverAsset? asset) async {
     if (asset?.path case final filePath?) {
       await ResizeImage.resizeIfNeeded(
-        _decodeWidth,
+        widget.decodeWidth,
         null,
         FileImage(File(filePath)),
       ).evict();
     } else if (asset?.bytes case final bytes?) {
       await ResizeImage.resizeIfNeeded(
-        _decodeWidth,
+        widget.decodeWidth,
         null,
         MemoryImage(bytes),
       ).evict();
@@ -296,7 +362,7 @@ class _CoverImageState extends State<CoverImage> {
     _request?.cancel();
     setState(() {
       _request = null;
-      _known = null;
+      _direct = null;
       _failed = _retryOnFailure = false;
       _failedAsset = null;
       _asset = widget.repository.cover(
@@ -307,52 +373,97 @@ class _CoverImageState extends State<CoverImage> {
   }
 
   Widget _failure(CoverAsset? asset) {
+    if (_direct != null && !_cacheRecovered) {
+      _cacheRecovered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.repository.forgetCover(widget.drama);
+        setState(() => _load(allowCached: false));
+      });
+      return widget.placeholder;
+    }
     _failed = true;
     _failedAsset = asset;
     if (_retryOnFailure) _queueRetry();
     if (!widget.retryable) return widget.placeholder;
-    return Center(
-      child: IconButton(
-        tooltip: tr('重试海报'),
-        onPressed: () => _retry(asset),
-        icon: Icon(
-          Icons.refresh_rounded,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.placeholder,
+        Center(
+          child: IconButton(
+            tooltip: tr('重试海报'),
+            onPressed: () => _retry(asset),
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 
+  Widget _frameBuilder(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+  ) {
+    if (wasSynchronouslyLoaded || _fadeComplete) return child;
+    if (frame == null) {
+      _asyncDecoding = true;
+      return widget.placeholder;
+    }
+    if (!_asyncDecoding) return child;
+    if (_fadeController == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_fadeComplete && _fadeController == null) {
+          setState(_startFade);
+        }
+      });
+    }
+    return Stack(fit: StackFit.expand, children: [widget.placeholder, child]);
+  }
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<CoverAsset>(
-    future: _asset,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        final known = _known;
-        return known == null ? widget.placeholder : _image(known);
-      }
-      if (snapshot.hasError || !snapshot.hasData) return _failure(null);
-      return _image(snapshot.data!);
-    },
-  );
+  Widget build(BuildContext context) {
+    if (_direct case final direct?) return _image(direct);
+    return FutureBuilder<CoverAsset>(
+      future: _asset,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return widget.placeholder;
+        }
+        if (snapshot.hasError || !snapshot.hasData) return _failure(null);
+        return _image(snapshot.data!);
+      },
+    );
+  }
 
   Widget _image(CoverAsset asset) {
+    final opacity = _fadeComplete
+        ? null
+        : _fadeOpacity ??
+              (_asyncDecoding ? const AlwaysStoppedAnimation<double>(0) : null);
     if (asset.bytes case final bytes?) {
       return Image.memory(
         bytes,
         fit: BoxFit.cover,
-        cacheWidth: _decodeWidth,
+        cacheWidth: widget.decodeWidth,
+        opacity: opacity,
         excludeFromSemantics: true,
-        frameBuilder: fadeInFrameBuilder,
+        frameBuilder: _frameBuilder,
         errorBuilder: (_, _, _) => _failure(asset),
       );
     }
     return Image.file(
       File(asset.path!),
       fit: BoxFit.cover,
-      cacheWidth: _decodeWidth,
+      cacheWidth: widget.decodeWidth,
+      opacity: opacity,
       excludeFromSemantics: true,
-      frameBuilder: fadeInFrameBuilder,
+      frameBuilder: _frameBuilder,
       errorBuilder: (_, _, _) => _failure(asset),
     );
   }

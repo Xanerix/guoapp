@@ -97,9 +97,16 @@ class FocusOutlineScrollBehavior extends MaterialScrollBehavior {
     ScrollableDetails details,
   ) {
     final indicator = super.buildOverscrollIndicator(context, child, details);
-    return axisDirectionToAxis(details.direction) == Axis.vertical
-        ? FocusOutlineLayer(child: indicator)
-        : indicator;
+    if (axisDirectionToAxis(details.direction) != Axis.vertical) {
+      return indicator;
+    }
+    final television =
+        context.getInheritedWidgetOfExactType<AppScope>()?.television ?? false;
+    if (!television &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.touch) {
+      return indicator;
+    }
+    return FocusOutlineLayer(child: indicator);
   }
 }
 
@@ -359,14 +366,15 @@ class FocusOutline extends StatefulWidget {
 }
 
 class _FocusOutlineState extends State<FocusOutline> {
-  final _link = LayerLink();
-  final _child = GlobalKey();
+  LayerLink? _link;
+  GlobalKey? _child;
   _Outline? _outline;
   ValueNotifier<_Outline?>? _shown;
   BuildContext? _area;
   ModalRoute<Object?>? _route;
   Color _color = Colors.transparent;
   bool _active = true;
+  bool _published = false;
 
   @override
   void activate() {
@@ -380,31 +388,35 @@ class _FocusOutlineState extends State<FocusOutline> {
     super.deactivate();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _ensureTracking(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_OutlineScope>();
     _shown = scope?.shown;
     _area = scope?.area;
     _route = ModalRoute.of(context);
+    _link ??= LayerLink();
+    _child ??= GlobalKey();
   }
 
   @override
   void dispose() {
-    _outline = null;
-    _publish();
+    if (_published) {
+      _outline = null;
+      _publish();
+    }
     super.dispose();
   }
 
   void _publish() {
     final shown = _shown;
-    if (shown == null) return;
+    final link = _link;
+    if (shown == null || link == null) return;
+    _published = _outline != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_outline case final outline? when mounted) {
         shown.value = outline;
         _focusedOutline.value = this;
       } else {
-        if (shown.value?.link == _link) shown.value = null;
+        if (shown.value?.link == link) shown.value = null;
         if (_focusedOutline.value == this) _focusedOutline.value = null;
       }
     });
@@ -412,7 +424,7 @@ class _FocusOutlineState extends State<FocusOutline> {
 
   _Ring? _ring(RenderBox root) {
     if (!mounted || !_active) return null;
-    final box = _child.currentContext?.findRenderObject();
+    final box = _child?.currentContext?.findRenderObject();
     final area = _area?.findRenderObject();
     if (box is! RenderBox ||
         area is! RenderBox ||
@@ -440,13 +452,16 @@ class _FocusOutlineState extends State<FocusOutline> {
 
   @override
   Widget build(BuildContext context) {
+    final television = AppScope.of(context).television;
+    if (!television && !widget.visible && _outline == null) {
+      return widget.child;
+    }
+    _ensureTracking(context);
     final colors = Theme.of(context).colorScheme;
-    _color = AppScope.of(context).television
-        ? colors.onSurface
-        : colors.primary;
+    _color = television ? colors.onSurface : colors.primary;
     final _Outline? outline = widget.visible
         ? (
-            link: _link,
+            link: _link!,
             radius: widget.radius,
             spread: widget.offset + 3,
             color: _color,
@@ -456,10 +471,10 @@ class _FocusOutlineState extends State<FocusOutline> {
       _outline = outline;
       _publish();
     }
-    final child = KeyedSubtree(key: _child, child: widget.child);
+    final child = KeyedSubtree(key: _child!, child: widget.child);
     return widget.visible
         ? CompositedTransformTarget(
-            link: _link,
+            link: _link!,
             child: _LayoutProbe(child: child),
           )
         : child;
@@ -488,21 +503,28 @@ class _FocusRingState extends State<FocusRing> {
 
   @override
   Widget build(BuildContext context) {
+    final television = AppScope.of(context).television;
     final visible = focusVisible(_focused);
+    Widget child = FocusOutline(
+      visible: visible,
+      radius: widget.radius,
+      offset: widget.offset,
+      child: widget.child,
+    );
+    if (television) {
+      child = AnimatedScale(
+        scale: visible ? widget.scale : 1,
+        duration: const Duration(milliseconds: 120),
+        child: child,
+      );
+    }
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: AnimatedScale(
-        scale: visible && AppScope.of(context).television ? widget.scale : 1,
-        duration: const Duration(milliseconds: 120),
-        child: FocusOutline(
-          visible: visible,
-          radius: widget.radius,
-          offset: widget.offset,
-          child: widget.child,
-        ),
-      ),
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: child,
     );
   }
 }

@@ -169,23 +169,25 @@ func migrateNativeDrama(drama LibraryDrama) LibraryDrama {
 func (engine *nativeEngine) nativeCached(source string) nativeCatalogResult {
 	source = canonicalProviderSource(source)
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	items := append([]LibraryDrama{}, engine.catalogs[source]...)
+	state, found := engine.catalogStates[source]
+	saveErr := engine.catalogSaveError
+	engine.mu.Unlock()
 	for index := range items {
 		items[index].Cover = engine.downloader.repairCover(items[index])
 	}
-	state, found := engine.catalogStates[source]
 	age := time.Since(state.UpdatedAt)
 	result := nativeCatalogResult{
 		Items: items, Page: max(1, state.Page), HasMore: !found || state.HasMore,
 		Fresh:   len(items) > 0 && state.Warning == "" && !state.UpdatedAt.IsZero() && age >= 0 && age < nativeCatalogTTL,
 		Warning: state.Warning,
 	}
-	if engine.catalogSaveError != nil {
-		result.Warning = joinNativeWarnings(result.Warning, engine.catalogSaveError.Error())
-		result.saveError = engine.catalogSaveError
+	if saveErr != nil {
+		result.Warning = joinNativeWarnings(result.Warning, saveErr.Error())
+		result.saveError = saveErr
 		result.Fresh, result.HasMore = false, true
 	}
+	result.CoverPaths = engine.covers.cachedPaths(result.Items)
 	return result
 }
 
@@ -385,7 +387,11 @@ func moveLegacyNativeCache(directory, cache string) {
 		return
 	}
 	for _, name := range []string{"catalogs.json", "rankings.json", "covers-v1"} {
-		legacy, target := filepath.Join(directory, name), filepath.Join(cache, name)
+		legacy := filepath.Join(directory, name)
+		if _, err := os.Lstat(legacy); os.IsNotExist(err) {
+			continue
+		}
+		target := filepath.Join(cache, name)
 		if _, err := os.Lstat(target); os.IsNotExist(err) && os.Rename(legacy, target) == nil {
 			continue
 		}

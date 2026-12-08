@@ -10,17 +10,20 @@ import (
 )
 
 type nativePlaybackChoice struct {
-	source        string
-	danmakuID     string
-	danmakuFile   string
-	danmakuSource string
-	danmakuSeries string
-	danmakuVideo  string
-	media         []ProviderMedia
-	index         int
-	qualities     []int
-	streamSession string
-	created       time.Time
+	source          string
+	danmakuID       string
+	danmakuFile     string
+	danmakuCached   *nativeOfflineDanmaku
+	danmakuModTime  int64
+	danmakuFileSize int64
+	danmakuSource   string
+	danmakuSeries   string
+	danmakuVideo    string
+	media           []ProviderMedia
+	index           int
+	qualities       []int
+	streamSession   string
+	created         time.Time
 }
 
 func nativePlaybackChoices(media ProviderMedia, quality int) nativePlaybackChoice {
@@ -116,6 +119,9 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		engine.nativeReleasePlayback(plan.Session)
 		return nativePlan{}, err
 	}
+	if len(media.CENCKey) > 0 && ctx.Value(nativePreloadKey{}) == nil {
+		go stream.warmCENC(choice.streamSession)
+	}
 	return plan, nil
 }
 
@@ -190,7 +196,7 @@ func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan native
 	if !ok {
 		return plan
 	}
-	cached, hasOffline := readOfflineDanmaku(file)
+	cached, modTime, fileSize, hasOffline := readOfflineDanmakuWithMeta(file)
 	var danmakuSource, danmakuSeries, danmakuVideo string
 	if engine.downloader != nil {
 		if p, found := engine.downloader.provider(record.Drama.Source); found {
@@ -215,8 +221,11 @@ func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan native
 		return plan
 	}
 	localFile := ""
+	var danmakuCached *nativeOfflineDanmaku
 	if hasOffline {
 		localFile = file
+		copyCached := cached
+		danmakuCached = &copyCached
 	}
 	if plan.Session != "" {
 		engine.mu.Lock()
@@ -224,6 +233,9 @@ func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan native
 			choice.source = record.Drama.Source
 			choice.danmakuID = danmakuID
 			choice.danmakuFile = localFile
+			choice.danmakuCached = danmakuCached
+			choice.danmakuModTime = modTime
+			choice.danmakuFileSize = fileSize
 			choice.danmakuSource = danmakuSource
 			choice.danmakuSeries = danmakuSeries
 			choice.danmakuVideo = danmakuVideo
@@ -237,13 +249,16 @@ func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan native
 		}
 		plan.Session = hex.EncodeToString(tokenBytes)
 		engine.registerPlayback(plan.Session, nativePlaybackChoice{
-			source:        record.Drama.Source,
-			danmakuID:     danmakuID,
-			danmakuFile:   localFile,
-			danmakuSource: danmakuSource,
-			danmakuSeries: danmakuSeries,
-			danmakuVideo:  danmakuVideo,
-			created:       time.Now(),
+			source:          record.Drama.Source,
+			danmakuID:       danmakuID,
+			danmakuFile:     localFile,
+			danmakuCached:   danmakuCached,
+			danmakuModTime:  modTime,
+			danmakuFileSize: fileSize,
+			danmakuSource:   danmakuSource,
+			danmakuSeries:   danmakuSeries,
+			danmakuVideo:    danmakuVideo,
+			created:         time.Now(),
 		}, nil)
 	}
 	plan.DanmakuID = danmakuID

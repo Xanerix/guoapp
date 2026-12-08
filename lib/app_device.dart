@@ -8,9 +8,14 @@ import 'app_language.dart';
 import 'core_bridge.dart';
 
 class AppDevice {
-  const AppDevice({this.television = false, this.version = ''});
+  const AppDevice({
+    this.television = false,
+    this.version = '',
+    this.usesCompatibleRendering = false,
+  });
   final bool television;
   final String version;
+  final bool usesCompatibleRendering;
   static const channel = MethodChannel('duanju/device');
   static var _televisionMode = false;
   static var _phoneMode = false;
@@ -35,11 +40,15 @@ class AppDevice {
       final television = data?['television'];
       if (television is! bool) return fallback;
       final version = data?['version'];
+      final compatible = data?['compatibleRendering'];
       return AppDevice(
         television: television,
         version: version is String && version.isNotEmpty
             ? version
             : fallback.version,
+        usesCompatibleRendering: compatible is bool
+            ? compatible
+            : fallback.usesCompatibleRendering,
       );
     } on PlatformException {
       return fallback;

@@ -82,7 +82,7 @@ class ExoPlayerBridge(
                 val id = nextId++
                 val software = call.argument<Boolean>("software") == true
                 val lowMemory = call.argument<Boolean>("lowMemory") == true || isLowMemoryDevice()
-                val useSurfaceView = !software && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                val useSurfaceView = false
                 val instance = ExoPlayerInstance(
                     id = id,
                     context = appContext,
@@ -91,7 +91,7 @@ class ExoPlayerBridge(
                     software = software,
                     lowMemory = lowMemory,
                     useSurfaceView = useSurfaceView,
-                    useImageReader = !useSurfaceView && software && shouldUseImageReaderSurface(),
+                    useImageReader = software && shouldUseImageReaderSurface(),
                     emit = ::emitEvent,
                 )
                 instances.put(id, instance)
@@ -200,11 +200,12 @@ class ExoPlayerBridge(
         action(instance)
     }
 
-    private fun emitEvent(id: Int, event: Map<String, Any?>) {
+    private fun emitEvent(id: Int, event: MutableMap<String, Any?>) {
+        event["id"] = id
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            channel.invokeMethod("event", event + ("id" to id))
+            channel.invokeMethod("event", event)
         } else {
-            mainHandler.post { channel.invokeMethod("event", event + ("id" to id)) }
+            mainHandler.post { channel.invokeMethod("event", event) }
         }
     }
 
@@ -251,7 +252,7 @@ private class ExoPlayerInstance(
     private val lowMemory: Boolean,
     val useSurfaceView: Boolean,
     useImageReader: Boolean,
-    private val emit: (Int, Map<String, Any?>) -> Unit,
+    private val emit: (Int, MutableMap<String, Any?>) -> Unit,
 ) : Player.Listener {
 
     private val surfaceHost: VideoSurfaceHost? =
@@ -337,7 +338,7 @@ private class ExoPlayerInstance(
             videoFrameObserved = true
             return@Runnable
         }
-        emit(id, mapOf("type" to "error", "message" to "NO_VIDEO_FRAME_RENDERED"))
+        emit(id, mutableMapOf("type" to "error", "message" to "NO_VIDEO_FRAME_RENDERED"))
     }
 
     private val progressPoller = object : Runnable {
@@ -354,6 +355,7 @@ private class ExoPlayerInstance(
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            .forceEnableMediaCodecAsynchronousQueueing()
         if (software) {
             renderersFactory.setMediaCodecSelector(SoftwarePreferredCodecSelector)
         }
@@ -361,8 +363,8 @@ private class ExoPlayerInstance(
             .setBufferDurationsMs(
                 if (lowMemory) 8_000 else 15_000,
                 if (lowMemory) 20_000 else 35_000,
-                if (lowMemory) 1_000 else 1_500,
-                if (lowMemory) 2_500 else 4_000,
+                500,
+                1_500,
             )
             .setTargetBufferBytes(if (lowMemory) 12 * 1024 * 1024 else 32 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -403,7 +405,7 @@ private class ExoPlayerInstance(
         player.prepare()
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "state",
                 "playing" to play,
                 "completed" to false,
@@ -484,7 +486,7 @@ private class ExoPlayerInstance(
         lastDurationMs = -1L
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "state",
                 "playing" to false,
                 "completed" to false,
@@ -506,13 +508,13 @@ private class ExoPlayerInstance(
     fun setRate(rate: Float) {
         if (disposed) return
         player.playbackParameters = PlaybackParameters(rate)
-        emit(id, mapOf("type" to "rate", "rate" to rate.toDouble()))
+        emit(id, hashMapOf("type" to "rate", "rate" to rate.toDouble()))
     }
 
     fun setVolume(volume: Float) {
         if (disposed) return
         player.volume = (volume / 100f).coerceIn(0f, 1f)
-        emit(id, mapOf("type" to "volume", "volume" to volume.toDouble()))
+        emit(id, hashMapOf("type" to "volume", "volume" to volume.toDouble()))
     }
 
     fun setProgressInterval(intervalMs: Long) {
@@ -690,7 +692,7 @@ private class ExoPlayerInstance(
         lastDurationMs = durationMs
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "progress",
                 "positionMs" to positionMs,
                 "bufferedMs" to bufferedMs,
@@ -703,7 +705,7 @@ private class ExoPlayerInstance(
         if (disposed) return
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "videoCrop",
                 "left" to left,
                 "top" to top,
@@ -740,7 +742,7 @@ private class ExoPlayerInstance(
         lastVideoRotation = rotation
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "videoSize",
                 "width" to width,
                 "height" to height,
@@ -756,7 +758,7 @@ private class ExoPlayerInstance(
         emitProgress(force = true)
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "playbackState",
                 "buffering" to buffering,
                 "completed" to completed,
@@ -769,7 +771,7 @@ private class ExoPlayerInstance(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (disposed) return
-        emit(id, mapOf("type" to "playing", "playing" to isPlaying))
+        emit(id, hashMapOf("type" to "playing", "playing" to isPlaying))
         emitProgress(force = true)
         updateProgressPolling()
         updateFirstFrameWatchdog()
@@ -829,13 +831,13 @@ private class ExoPlayerInstance(
                 } else {
                     "UNSUPPORTED_VIDEO_TRACK: ${unsupportedVideoCodecs.joinToString(",")}"
                 }
-                emit(id, mapOf("type" to "error", "message" to detail))
+                emit(id, hashMapOf("type" to "error", "message" to detail))
             }
             return
         }
         emit(
             id,
-            mapOf(
+            hashMapOf(
                 "type" to "tracks",
                 "hasVideo" to hasPlayableVideo,
                 "hasAudio" to hasAudio,
@@ -864,7 +866,7 @@ private class ExoPlayerInstance(
             lastDurationMs = -1L
             emit(
                 id,
-                mapOf(
+                hashMapOf(
                     "type" to "transition",
                     "tag" to nextTag,
                     "auto" to (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO),
@@ -894,7 +896,7 @@ private class ExoPlayerInstance(
                 append(')')
             }
         }
-        emit(id, mapOf("type" to "error", "message" to detail))
+        emit(id, hashMapOf("type" to "error", "message" to detail))
     }
 
     private fun handleSurfaceAvailable() {

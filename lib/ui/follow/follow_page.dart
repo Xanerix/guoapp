@@ -53,6 +53,22 @@ class _FollowPageState extends State<FollowPage> {
   var _source = '';
   Set<String>? _selection;
   Future<void>? _refreshing;
+  late Listenable _listenable = _buildListenable();
+
+  Listenable _buildListenable() => Listenable.merge([
+    widget.store,
+    _query,
+    if (widget.updater != null) widget.updater!,
+  ]);
+
+  @override
+  void didUpdateWidget(FollowPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store ||
+        oldWidget.updater != widget.updater) {
+      _listenable = _buildListenable();
+    }
+  }
 
   @override
   void dispose() {
@@ -152,9 +168,7 @@ class _FollowPageState extends State<FollowPage> {
         : selected.length == 1
         ? tr('取消追剧该系列（共 {0} 季）？', [ids.length])
         : tr('取消追剧 {0} 项（共 {1} 季）？', [selected.length, ids.length]);
-    final content = hasSeries
-        ? tr('将取消所选系列中全部已追季，观看记录会保留。')
-        : tr('观看记录会保留。');
+    final content = hasSeries ? tr('将取消所选系列中全部已追季，观看记录会保留。') : tr('观看记录会保留。');
     final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -193,11 +207,7 @@ class _FollowPageState extends State<FollowPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      widget.store,
-      _query,
-      if (widget.updater != null) widget.updater!,
-    ]),
+    listenable: _listenable,
     builder: (context, _) {
       final follows = widget.store.favorites;
       final sources = followedSources(follows);
@@ -730,10 +740,7 @@ class _FollowPageState extends State<FollowPage> {
         ],
       );
       return pullable
-          ? PullRefresh(
-              onRefresh: () => _refresh(view.source),
-              child: scroll,
-            )
+          ? PullRefresh(onRefresh: () => _refresh(view.source), child: scroll)
           : scroll;
     },
   );
@@ -777,9 +784,7 @@ class _FollowPageState extends State<FollowPage> {
       badge: entry.updateBadge,
       cornerBadge: cornerBadge,
       selected: selection?.contains(entry.key),
-      onTap: selection == null
-          ? () => _open(entry)
-          : () => _toggle(entry.key),
+      onTap: selection == null ? () => _open(entry) : () => _toggle(entry.key),
       onMore: selection == null
           ? () => setState(() => _selection = {entry.key})
           : null,

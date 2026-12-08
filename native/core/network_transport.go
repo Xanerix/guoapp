@@ -35,7 +35,8 @@ func newCoreTransport(proxy func(*http.Request) (*url.URL, error), insecureTLS b
 	transport.TLSHandshakeTimeout = coreTLSHandshakeTimeout
 	transport.ResponseHeaderTimeout = coreResponseHeaderTimeout
 	transport.IdleConnTimeout = coreIdleConnTimeout
-	transport.MaxIdleConnsPerHost = 8
+	transport.MaxIdleConns = 64
+	transport.MaxIdleConnsPerHost = 16
 	transport.ForceAttemptHTTP2 = true
 	transport.HTTP2 = &http.HTTP2Config{
 		SendPingTimeout:  coreHTTP2ReadIdleTimeout,

@@ -40,11 +40,15 @@ func nativeClearDirectory(directory string) []string {
 }
 
 func (cache *nativeCoverCache) clear() {
+	cache.scanMu.Lock()
+	defer cache.scanMu.Unlock()
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	_ = os.RemoveAll(cache.directory)
 	cache.entries = map[string]nativeCoverEntry{}
 	cache.size = 0
+	cache.scanned = true
+	cache.dirReady = false
 	cache.memory = map[string]nativeMemoryCover{}
 	cache.memorySize = 0
 }
@@ -87,6 +91,9 @@ func (engine *nativeEngine) deleteAllData() ([]string, error) {
 	root := manager.root
 	manager.mu.Unlock()
 	manager.workers.Wait()
+	if engine.covers != nil {
+		engine.covers.clear()
+	}
 	var leftover []string
 	if filepath.IsAbs(root) && filepath.Dir(root) != root {
 		if err := os.RemoveAll(root); err != nil {

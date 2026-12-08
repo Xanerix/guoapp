@@ -73,15 +73,26 @@ class PlayerVideo extends StatelessWidget {
             final size = source == null || !box.isFinite || box.isEmpty
                 ? box
                 : fit.size(box, source, ratio);
-            final sized = ClipRect(
-              child: OverflowBox(
-                minWidth: size.width,
-                maxWidth: size.width,
-                minHeight: size.height,
-                maxHeight: size.height,
-                child: video,
-              ),
-            );
+            final fits =
+                size.width <= box.width + 0.5 &&
+                size.height <= box.height + 0.5;
+            final sized = fits
+                ? Center(
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: video,
+                    ),
+                  )
+                : ClipRect(
+                    child: OverflowBox(
+                      minWidth: size.width,
+                      maxWidth: size.width,
+                      minHeight: size.height,
+                      maxHeight: size.height,
+                      child: video,
+                    ),
+                  );
             final output = size * ratio;
             if (!Platform.isWindows ||
                 controller == null ||
@@ -119,6 +130,14 @@ class _ExoVideo extends StatefulWidget {
 class _ExoVideoState extends State<_ExoVideo> {
   final _wakelock = Wakelock();
   final _subscriptions = <StreamSubscription<dynamic>>[];
+  bool? _wakelockActive;
+  late Listenable _surfaceListenable = _buildSurfaceListenable();
+
+  Listenable _buildSurfaceListenable() => Listenable.merge([
+    widget.platform.surfaceViewId,
+    widget.platform.textureId,
+    widget.platform.videoCrop,
+  ]);
 
   @override
   void initState() {
@@ -129,6 +148,9 @@ class _ExoVideoState extends State<_ExoVideo> {
   @override
   void didUpdateWidget(_ExoVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.platform != widget.platform) {
+      _surfaceListenable = _buildSurfaceListenable();
+    }
     if (oldWidget.player != widget.player ||
         oldWidget.session != widget.session) {
       _unbind(oldWidget.session);
@@ -139,7 +161,10 @@ class _ExoVideoState extends State<_ExoVideo> {
   @override
   void dispose() {
     _unbind(widget.session);
-    _wakelock.disable();
+    if (_wakelockActive != false) {
+      _wakelockActive = false;
+      _wakelock.disable();
+    }
     super.dispose();
   }
 
@@ -172,6 +197,8 @@ class _ExoVideoState extends State<_ExoVideo> {
             session.error == null &&
             state.buffering &&
             !state.completed);
+    if (active == _wakelockActive) return;
+    _wakelockActive = active;
     if (active) {
       _wakelock.enable();
     } else {
@@ -183,11 +210,7 @@ class _ExoVideoState extends State<_ExoVideo> {
   Widget build(BuildContext context) {
     final platform = widget.platform;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        platform.surfaceViewId,
-        platform.textureId,
-        platform.videoCrop,
-      ]),
+      listenable: _surfaceListenable,
       builder: (context, _) {
         final surfaceViewId = platform.surfaceViewId.value;
         if (surfaceViewId != null) {

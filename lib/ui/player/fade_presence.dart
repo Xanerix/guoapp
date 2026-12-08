@@ -27,22 +27,30 @@ class FadePresence extends StatefulWidget {
 
 class _FadePresenceState extends State<FadePresence>
     with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(vsync: this)
-    ..addStatusListener((status) {
-      if (status != AnimationStatus.dismissed || widget.child != null) return;
-      if (SchedulerBinding.instance.schedulerPhase ==
-          SchedulerPhase.persistentCallbacks) {
-        _last = null;
-      } else if (mounted) {
-        setState(() => _last = null);
-      }
-    });
-  late final _curve = CurvedAnimation(
-    parent: _controller,
-    curve: Motion.enter,
-    reverseCurve: Motion.exit,
-  );
+  AnimationController? _controller;
+  CurvedAnimation? _curve;
   Widget? _last;
+
+  AnimationController _ensureController() {
+    final existing = _controller;
+    if (existing != null) return existing;
+    final controller = _controller = AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.dismissed || widget.child != null) return;
+        if (SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+          _last = null;
+        } else if (mounted) {
+          setState(() => _last = null);
+        }
+      });
+    _curve = CurvedAnimation(
+      parent: controller,
+      curve: Motion.enter,
+      reverseCurve: Motion.exit,
+    );
+    return controller;
+  }
 
   @override
   void didChangeDependencies() {
@@ -57,38 +65,40 @@ class _FadePresenceState extends State<FadePresence>
   }
 
   void _sync() {
+    if (widget.child == null && _controller == null) return;
     final d = Motion.of(context, widget.duration);
-    _controller
+    final controller = _ensureController()
       ..duration = d
       ..reverseDuration = d;
     if (widget.child != null) {
       _last = widget.child;
-      if (_controller.status != AnimationStatus.completed &&
-          _controller.status != AnimationStatus.forward) {
-        _controller.forward();
+      if (controller.status != AnimationStatus.completed &&
+          controller.status != AnimationStatus.forward) {
+        controller.forward();
       }
-    } else if (_controller.status == AnimationStatus.completed ||
-        _controller.status == AnimationStatus.forward) {
-      _controller.reverse();
+    } else if (controller.status == AnimationStatus.completed ||
+        controller.status == AnimationStatus.forward) {
+      controller.reverse();
     }
   }
 
   @override
   void dispose() {
-    _curve.dispose();
-    _controller.dispose();
+    _curve?.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final last = _last;
-    if (last == null) return const SizedBox.shrink();
+    final curve = _curve;
+    if (last == null || curve == null) return const SizedBox.shrink();
     final visible = widget.child != null;
-    Widget body = FadeTransition(opacity: _curve, child: last);
+    Widget body = FadeTransition(opacity: curve, child: last);
     if (widget.scaleFrom != 1) {
       body = ScaleTransition(
-        scale: Tween(begin: widget.scaleFrom, end: 1.0).animate(_curve),
+        scale: Tween(begin: widget.scaleFrom, end: 1.0).animate(curve),
         alignment: widget.alignment,
         child: body,
       );
@@ -98,7 +108,7 @@ class _FadePresenceState extends State<FadePresence>
         position: Tween(
           begin: widget.slideFrom,
           end: Offset.zero,
-        ).animate(_curve),
+        ).animate(curve),
         child: body,
       );
     }

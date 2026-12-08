@@ -8,12 +8,12 @@ import '../../app_language.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
-import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'danmaku_overlay.dart';
 import 'fade_presence.dart';
 import 'playback_handle.dart';
+import 'playback_sheets.dart';
 import 'player_status.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
@@ -459,14 +459,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark
-        ? theme
-        : AppTheme.build(
-            theme.colorScheme.primary,
-            Brightness.dark,
-            television: true,
-          );
+    final dark = playerTheme(context, television: true);
     return Theme(
       data: dark,
       child: ListenableBuilder(
@@ -864,8 +857,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         if (!focusable) return bar;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapUp: (details) =>
-              _commitPointerSeek(_seekFraction(details.localPosition.dx, width)),
+          onTapUp: (details) => _commitPointerSeek(
+            _seekFraction(details.localPosition.dx, width),
+          ),
           onHorizontalDragStart: (details) =>
               _previewSeekAt(details.localPosition.dx, width),
           onHorizontalDragUpdate: (details) =>

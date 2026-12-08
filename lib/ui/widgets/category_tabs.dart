@@ -97,7 +97,9 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
       (value, _) => !widget.options.any((option) => option.value == value),
     );
     final television = form == FormFactor.television;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure(padding));
+    if (widget.pager == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measure(padding));
+    }
     final indicator = _indicator;
     final showAll = switch (widget.onShowAll) {
       final onShowAll? when _overflows => Padding(
@@ -328,5 +330,10 @@ class _PagerIndicator extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PagerIndicator oldDelegate) => true;
+  bool shouldRepaint(_PagerIndicator oldDelegate) =>
+      oldDelegate.pager != pager ||
+      oldDelegate.selected != selected ||
+      oldDelegate.inset != inset ||
+      oldDelegate.color != color ||
+      oldDelegate.tabs.length != tabs.length;
 }

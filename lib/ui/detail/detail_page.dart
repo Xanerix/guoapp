@@ -193,6 +193,9 @@ class _DetailPageState extends State<DetailPage> {
   final _groupScroll = ScrollController();
   final _televisionDetail = GlobalKey<TelevisionDetailState>();
   bool _entered = false;
+  bool _preopenScheduled = false;
+  Object? _exceedsKey;
+  bool _exceedsCached = false;
   PlaybackHandle? _watched;
   late final bool _direct =
       !AppScope.of(context).television &&
@@ -345,6 +348,22 @@ class _DetailPageState extends State<DetailPage> {
               episodeCount: details.episodes.length,
             ) ??
             false)) {
+      return;
+    }
+    final routeAnimation = ModalRoute.of(context)?.animation;
+    if (!_autoplayPending &&
+        routeAnimation != null &&
+        !routeAnimation.isCompleted) {
+      if (_preopenScheduled) return;
+      _preopenScheduled = true;
+      void onStatus(AnimationStatus status) {
+        if (status != AnimationStatus.completed) return;
+        routeAnimation.removeStatusListener(onStatus);
+        _preopenScheduled = false;
+        if (mounted) _preopen();
+      }
+
+      routeAnimation.addStatusListener(onStatus);
       return;
     }
     final index = details.resumeIndex;
@@ -1022,45 +1041,43 @@ class _DetailPageState extends State<DetailPage> {
   Widget _followingHeadline(DramaDetails details, _Metrics m, double top) =>
       ConstrainedBox(
         constraints: BoxConstraints(minHeight: m.cover.height - top),
-        child: IntrinsicHeight(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _headline(details, m),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FollowPill(
-                      store: widget.store,
-                      drama: details.drama,
-                      height: m.follow,
-                    ),
-                    if (widget.store.canManageOtherFollows)
-                      FocusRing(
-                        radius: m.follow / 2,
-                        child: IconButton.filledTonal(
-                          tooltip: tr('为其他用户追剧'),
-                          onPressed: () => _manageOtherFollows(details.drama),
-                          style: IconButton.styleFrom(
-                            minimumSize: Size.square(m.follow),
-                            fixedSize: Size.square(m.follow),
-                          ),
-                          icon: Icon(
-                            Icons.group_add_outlined,
-                            size: m.follow * 0.48,
-                          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _headline(details, m),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FollowPill(
+                    store: widget.store,
+                    drama: details.drama,
+                    height: m.follow,
+                  ),
+                  if (widget.store.canManageOtherFollows)
+                    FocusRing(
+                      radius: m.follow / 2,
+                      child: IconButton.filledTonal(
+                        tooltip: tr('为其他用户追剧'),
+                        onPressed: () => _manageOtherFollows(details.drama),
+                        style: IconButton.styleFrom(
+                          minimumSize: Size.square(m.follow),
+                          fixedSize: Size.square(m.follow),
+                        ),
+                        icon: Icon(
+                          Icons.group_add_outlined,
+                          size: m.follow * 0.48,
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
 
@@ -1185,15 +1202,19 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   bool _exceeds(String text, TextStyle style, int maxLines, double width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final key = (text, style, maxLines, width, scaler);
+    if (key == _exceedsKey) return _exceedsCached;
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       maxLines: maxLines,
       textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: scaler,
     )..layout(maxWidth: width);
     final exceeds = painter.didExceedMaxLines;
     painter.dispose();
-    return exceeds;
+    _exceedsKey = key;
+    return _exceedsCached = exceeds;
   }
 
   Widget _warning(String text, _Metrics m) {

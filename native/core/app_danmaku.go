@@ -28,19 +28,24 @@ type nativeOfflineDanmaku struct {
 }
 
 func readOfflineDanmaku(path string) (nativeOfflineDanmaku, bool) {
+	cached, _, _, ok := readOfflineDanmakuWithMeta(path)
+	return cached, ok
+}
+
+func readOfflineDanmakuWithMeta(path string) (nativeOfflineDanmaku, int64, int64, bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > danmakuMaxFileBytes {
-		return nativeOfflineDanmaku{}, false
+		return nativeOfflineDanmaku{}, 0, 0, false
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nativeOfflineDanmaku{}, false
+		return nativeOfflineDanmaku{}, 0, 0, false
 	}
 	var cached nativeOfflineDanmaku
 	if json.Unmarshal(raw, &cached) != nil || cached.Version != 1 || cached.EpisodeID == "" {
-		return nativeOfflineDanmaku{}, false
+		return nativeOfflineDanmaku{}, 0, 0, false
 	}
-	return cached, true
+	return cached, info.ModTime().UnixNano(), info.Size(), true
 }
 
 func sliceOfflineDanmaku(cached nativeOfflineDanmaku, episodeID string, startMS, durationMS int64) DanmakuPage {
@@ -90,7 +95,28 @@ func (engine *nativeEngine) nativeDanmaku(ctx context.Context, input nativeInput
 		return DanmakuPage{}, errors.New("播放会话已过期")
 	}
 	if choice.danmakuFile != "" {
-		if cached, ok := readOfflineDanmaku(choice.danmakuFile); ok {
+		if choice.danmakuCached != nil {
+			if info, err := os.Stat(choice.danmakuFile); err == nil &&
+				info.Mode().IsRegular() &&
+				info.ModTime().UnixNano() == choice.danmakuModTime &&
+				info.Size() == choice.danmakuFileSize {
+				episodeID := choice.danmakuID
+				if episodeID == "" {
+					episodeID = choice.danmakuVideo
+				}
+				return sliceOfflineDanmaku(*choice.danmakuCached, episodeID, input.StartMS, input.DurationMS), ctx.Err()
+			}
+		}
+		if cached, modTime, fileSize, ok := readOfflineDanmakuWithMeta(choice.danmakuFile); ok {
+			copyCached := cached
+			engine.mu.Lock()
+			if current, ok := engine.playbacks[input.PlaybackSession]; ok && current.danmakuFile == choice.danmakuFile {
+				current.danmakuCached = &copyCached
+				current.danmakuModTime = modTime
+				current.danmakuFileSize = fileSize
+				engine.playbacks[input.PlaybackSession] = current
+			}
+			engine.mu.Unlock()
 			episodeID := choice.danmakuID
 			if episodeID == "" {
 				episodeID = choice.danmakuVideo
@@ -251,5 +277,15 @@ func (engine *nativeEngine) cacheDownloadDanmaku(ctx context.Context, jobID stri
 	if err := manager.saveLocked(); err != nil {
 		return nil, err
 	}
+	engine.mu.Lock()
+	for token, choice := range engine.playbacks {
+		if choice.danmakuFile == target {
+			choice.danmakuCached = nil
+			choice.danmakuModTime = 0
+			choice.danmakuFileSize = 0
+			engine.playbacks[token] = choice
+		}
+	}
+	engine.mu.Unlock()
 	return map[string]any{"count": len(items), "cached": true}, nil
 }

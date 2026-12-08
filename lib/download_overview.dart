@@ -27,6 +27,7 @@ class DownloadOverview extends ChangeNotifier {
   int _watchers = 0;
   bool _disposed = false;
   List<DownloadJob> _jobs = const [];
+  String _lastSignature = '';
 
   bool get available => store.canDownload && repository.supportsDownloads;
   bool get polling => _timer?.isActive ?? false;
@@ -128,9 +129,10 @@ class DownloadOverview extends ChangeNotifier {
   ].join('\n');
 
   void _replace(List<DownloadJob> jobs) {
-    if (identical(jobs, _jobs) || _signature(jobs) == _signature(_jobs)) {
-      return;
-    }
+    if (identical(jobs, _jobs)) return;
+    final nextSignature = _signature(jobs);
+    if (nextSignature == _lastSignature) return;
+    _lastSignature = nextSignature;
     _jobs = jobs;
     if (!_disposed) notifyListeners();
   }
