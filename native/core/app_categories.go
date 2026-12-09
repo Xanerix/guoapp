@@ -64,7 +64,6 @@ func (engine *nativeEngine) nativeCategories(ctx context.Context, source string,
 
 func (engine *nativeEngine) rememberCategories(source, version string, all []Category) {
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	if engine.categoryOptions == nil {
 		engine.categoryOptions = map[string][]Category{}
 	}
@@ -75,9 +74,11 @@ func (engine *nativeEngine) rememberCategories(source, version string, all []Cat
 	engine.categoryVersions[source] = version
 	if engine.downloader.isIncognito(source) {
 		engine.markIncognitoSourceLocked(source)
+		engine.mu.Unlock()
 		return
 	}
-	engine.writeCatalogDiskLocked()
+	engine.mu.Unlock()
+	engine.scheduleCatalogDiskWrite()
 }
 
 func providerModuleVersion(p Provider) string {

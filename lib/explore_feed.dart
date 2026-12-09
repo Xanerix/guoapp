@@ -34,6 +34,12 @@ class ExploreFeed extends ChangeNotifier {
   final _feeds = <String, DramaFeed>{};
   final _rankings = <String, Map<String, int>>{};
   Object? _storeSignature;
+  List<CatalogCategory>? _tabsCache;
+  int _tabsRevision = -1;
+  String? _resumeSource;
+  String? _resumeTab;
+  int _resumeRevision = -1;
+  WatchEntry? _resumeEntry;
   bool _disposed = false;
 
   Listenable get structure => _structure;
@@ -57,7 +63,7 @@ class ExploreFeed extends ChangeNotifier {
     return (
       currentSource,
       banner,
-      store.history,
+      store.libraryRevision,
       resume?.drama.id,
       resume?.episode,
       resume?.finished,
@@ -71,8 +77,11 @@ class ExploreFeed extends ChangeNotifier {
   List<CatalogCategory> get tabs {
     final catalog = _catalog;
     if (catalog == null) return const [];
+    final cached = _tabsCache;
+    if (cached != null && _tabsRevision == catalog.revision) return cached;
     final [all, ...genres] = catalog.categories;
-    return [
+    _tabsRevision = catalog.revision;
+    return _tabsCache = [
       if (catalog.recommends) recommendTab,
       all,
       for (final board in catalog.boards) rankingTab(board),
@@ -93,7 +102,16 @@ class ExploreFeed extends ChangeNotifier {
     if (!store.exploreBanner) return null;
     final source = this.source;
     if (source == null || tab.id != tabs.first.id) return null;
-    return store.history
+    final revision = store.libraryRevision;
+    if (_resumeSource == source.id &&
+        _resumeTab == tab.id &&
+        _resumeRevision == revision) {
+      return _resumeEntry;
+    }
+    _resumeSource = source.id;
+    _resumeTab = tab.id;
+    _resumeRevision = revision;
+    return _resumeEntry = store.history
         .where((entry) => entry.drama.source == source.id)
         .firstOrNull;
   }
@@ -129,6 +147,12 @@ class ExploreFeed extends ChangeNotifier {
     unawaited(repository.cancelCatalog());
     unawaited(repository.cancelRecommendations());
     _dropFeeds();
+    _tabsCache = null;
+    _tabsRevision = -1;
+    _resumeSource = null;
+    _resumeTab = null;
+    _resumeRevision = -1;
+    _resumeEntry = null;
     if (id.isEmpty) {
       _catalog = null;
       return;
@@ -146,6 +170,7 @@ class ExploreFeed extends ChangeNotifier {
       await catalog.loadCategories(force: force);
     } catch (_) {}
     if (_disposed || catalog != _catalog) return;
+    _tabsCache = null;
     _prefetch();
     _notify(structural: true);
   }

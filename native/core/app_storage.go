@@ -97,7 +97,23 @@ func nativeDefaultDownloads(directory string) string {
 	return filepath.Join(directory, "downloads")
 }
 
+func nativeHasSymlink(ctx context.Context, root string) error {
+	return filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return errors.New("下载目录中包含符号链接，无法迁移")
+		}
+		return nil
+	})
+}
+
 func nativeCopyTree(ctx context.Context, source, target string) error {
+	buffer := make([]byte, 512<<10)
 	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -126,7 +142,6 @@ func nativeCopyTree(ctx context.Context, source, target string) error {
 			return err
 		}
 		defer output.Close()
-		buffer := make([]byte, 512<<10)
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -148,7 +163,7 @@ func nativeCopyTree(ctx context.Context, source, target string) error {
 				return readErr
 			}
 		}
-		return output.Sync()
+		return nil
 	})
 }
 
@@ -165,8 +180,6 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 		target = filepath.Join(filepath.Clean(resolved), "zhenguojian-downloads")
 	}
 	manager := engine.downloads
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	manager.mu.Lock()
 	if manager.loadErr != nil {
 		manager.mu.Unlock()
@@ -196,6 +209,7 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 		return "", "", errors.New("无法检查目标目录：" + err.Error())
 	}
 	manager.moving = true
+	source := manager.root
 	for id, job := range manager.jobs {
 		if job.State == "queued" || job.State == "downloading" {
 			job.State = "paused"
@@ -206,23 +220,38 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 	}
 	saveErr := manager.saveLocked()
 	manager.mu.Unlock()
+
+	defer func() {
+		manager.mu.Lock()
+		manager.moving = false
+		manager.mu.Unlock()
+	}()
+
 	manager.workers.Wait()
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
-	defer func() { manager.moving = false }()
 	if saveErr != nil {
 		return "", "", saveErr
 	}
-	source := manager.root
-	if err := os.Mkdir(target, 0700); err != nil {
-		return "", "", errors.New("无法创建目标目录，请检查权限或选择其他位置")
-	}
-	if err := nativeCopyTree(ctx, source, target); err != nil {
-		_ = os.RemoveAll(target)
+	if err := nativeHasSymlink(ctx, source); err != nil {
 		return "", "", errors.New("文件迁移未完成，原文件已保留，请检查空间与目录权限")
 	}
+	renamed := false
+	if err := os.Rename(source, target); err == nil {
+		renamed = true
+	} else {
+		if err := os.Mkdir(target, 0700); err != nil {
+			return "", "", errors.New("无法创建目标目录，请检查权限或选择其他位置")
+		}
+		if err := nativeCopyTree(ctx, source, target); err != nil {
+			_ = os.RemoveAll(target)
+			return "", "", errors.New("文件迁移未完成，原文件已保留，请检查空间与目录权限")
+		}
+	}
 	if err := ctx.Err(); err != nil {
-		_ = os.RemoveAll(target)
+		if renamed {
+			_ = os.Rename(target, source)
+		} else {
+			_ = os.RemoveAll(target)
+		}
 		return "", "", err
 	}
 	location := filepath.Join(engine.directory, "download-location.json")
@@ -236,12 +265,20 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 		persistErr = nativeDownloadWrite(location, data)
 	}
 	if persistErr != nil {
-		_ = os.RemoveAll(target)
+		if renamed {
+			_ = os.Rename(target, source)
+		} else {
+			_ = os.RemoveAll(target)
+		}
 		return "", "", errors.New("保存下载目录失败，原文件已保留")
 	}
+	manager.mu.Lock()
 	manager.root = target
-	if err := os.RemoveAll(source); err != nil {
-		return source, err.Error(), nil
+	manager.mu.Unlock()
+	if !renamed {
+		if err := os.RemoveAll(source); err != nil {
+			return source, err.Error(), nil
+		}
 	}
 	return "", "", nil
 }

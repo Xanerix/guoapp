@@ -105,3 +105,27 @@ func TestStorageCountsCache(t *testing.T) {
 		t.Fatalf("bytes = %d, files = %d; want 2, 1", info.Bytes, info.Files)
 	}
 }
+
+func TestClearCacheCancelsPendingFlushAndDropsStaleSnapshots(t *testing.T) {
+	base := t.TempDir()
+	engine := testDataEngine(t, filepath.Join(base, "data"), filepath.Join(base, "data", "cache"), filepath.Join(base, "data", "downloads"))
+	engine.catalogs = map[string][]LibraryDrama{
+		"hongguo": {{ID: "hongguo:1", Source: "hongguo", Title: "旧剧"}},
+	}
+	engine.catalogStates = map[string]nativeCatalogState{}
+
+	engine.mu.Lock()
+	staleSnapshot := engine.snapshotCatalogDiskLocked()
+	engine.mu.Unlock()
+	engine.scheduleCatalogDiskWrite()
+
+	if err := engine.clearCache(); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.writeCatalogSnapshot(staleSnapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(engine.cacheDirectory, "catalogs.json")); !os.IsNotExist(err) {
+		t.Fatalf("过期快照不应重新写入 catalogs.json: %v", err)
+	}
+}

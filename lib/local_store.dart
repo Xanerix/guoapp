@@ -172,7 +172,11 @@ class LocalStore extends ChangeNotifier {
 
   Listenable get appConfig => _appConfig;
 
+  var _libraryRevision = 0;
+  int get libraryRevision => _libraryRevision;
+
   void _invalidateCaches() {
+    _libraryRevision++;
     _cachedHistory = null;
     _cachedFavorites = null;
     _cachedPlayback = null;
@@ -538,6 +542,7 @@ class LocalStore extends ChangeNotifier {
       _cachedSources = null;
       _cachedHistory = null;
       _cachedFavorites = null;
+      _libraryRevision++;
     }
   }
 
@@ -1081,6 +1086,7 @@ class LocalStore extends ChangeNotifier {
     _favorites = favorites;
     _followStates = states;
     _cachedFavorites = null;
+    _libraryRevision++;
   }
 
   Future<void> _saveHistory(
@@ -1095,6 +1101,7 @@ class LocalStore extends ChangeNotifier {
       ..clear()
       ..addEntries(rows.map((entry) => MapEntry(entry.drama.id, entry)));
     _cachedHistory = null;
+    _libraryRevision++;
   }
 
   Set<String> get _activeSearchKeys => {
@@ -1485,46 +1492,42 @@ class LocalStore extends ChangeNotifier {
     final updates = dramas.toList();
     return _queue(() async {
       if (locked || epoch != _epoch) return;
-      final favorites = Map.of(_favorites);
-      final history = Map.of(_history);
-      final states = Map.of(_followStates);
-      var favoritesChanged = false,
-          historyChanged = false,
-          statesChanged = false;
+      Map<String, Drama>? favorites;
+      Map<String, WatchEntry>? history;
+      Map<String, FollowState>? states;
       for (final drama in updates) {
         if (!allowsSource(drama.source) || isIncognito(drama.source)) continue;
-        if (favorites[drama.id] case final favorite?) {
+        if ((favorites?[drama.id] ?? _favorites[drama.id])
+            case final favorite?) {
           final merged = favorite.merge(drama);
           if (!_sameDrama(merged, favorite)) {
-            favorites[drama.id] = merged;
-            favoritesChanged = true;
+            (favorites ??= Map.of(_favorites))[drama.id] = merged;
           }
-          final previousState = states[drama.id]!;
+          final previousState =
+              states?[drama.id] ?? _followStates[drama.id]!;
           final nextState = previousState.observe(merged);
           if (!_sameFollowState(nextState, previousState)) {
-            states[drama.id] = nextState;
-            statesChanged = true;
+            (states ??= Map.of(_followStates))[drama.id] = nextState;
           }
         }
-        if (history[drama.id] case final watched?) {
+        if ((history?[drama.id] ?? _history[drama.id]) case final watched?) {
           final merged = watched.drama.merge(drama);
           if (!_sameDrama(merged, watched.drama)) {
-            history[drama.id] = WatchEntry(
+            (history ??= Map.of(_history))[drama.id] = WatchEntry(
               drama: merged,
               episode: watched.episode,
               position: watched.position,
               duration: watched.duration,
               updatedAt: watched.updatedAt,
             );
-            historyChanged = true;
           }
         }
       }
-      if (!favoritesChanged && !historyChanged && !statesChanged) return;
-      if (statesChanged || favoritesChanged) {
-        await _saveFavorites(favorites, states);
+      if (favorites == null && history == null && states == null) return;
+      if (favorites != null || states != null) {
+        await _saveFavorites(favorites ?? _favorites, states ?? _followStates);
       }
-      if (historyChanged) await _saveHistory(history.values);
+      if (history != null) await _saveHistory(history.values);
       _notify();
       _notifySync(immediate: false);
     });

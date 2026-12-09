@@ -64,6 +64,28 @@ func (engine *nativeEngine) clearCache() error {
 	if nativePathInside(engine.cacheDirectory, engine.directory) || nativePathInside(engine.cacheDirectory, root) {
 		return errors.New("缓存目录包含应用数据，无法清理")
 	}
+	engine.mu.Lock()
+	engine.cancelPendingCatalogFlush()
+	engine.catalogDiskVersion++
+	catalogVersion := engine.catalogDiskVersion
+	engine.mu.Unlock()
+	engine.catalogWriteMu.Lock()
+	defer engine.catalogWriteMu.Unlock()
+	if catalogVersion > engine.catalogWrittenVersion {
+		engine.catalogWrittenVersion = catalogVersion
+	}
+	if engine.downloader != nil {
+		rankings := &engine.downloader.rankings
+		rankings.mu.Lock()
+		rankings.version++
+		rankingVersion := rankings.version
+		rankings.mu.Unlock()
+		rankings.writeMu.Lock()
+		defer rankings.writeMu.Unlock()
+		if rankingVersion > rankings.writtenVersion {
+			rankings.writtenVersion = rankingVersion
+		}
+	}
 	engine.covers.clear()
 	if leftover := nativeClearDirectory(engine.cacheDirectory); len(leftover) > 0 {
 		return errors.New("部分缓存正在使用，未能全部清理")
@@ -75,6 +97,27 @@ func (engine *nativeEngine) deleteAllData() ([]string, error) {
 	manager := engine.downloads
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
+	engine.cancelPendingCatalogFlush()
+	engine.catalogDiskVersion++
+	catalogVersion := engine.catalogDiskVersion
+	engine.catalogWriteMu.Lock()
+	defer engine.catalogWriteMu.Unlock()
+	if catalogVersion > engine.catalogWrittenVersion {
+		engine.catalogWrittenVersion = catalogVersion
+	}
+	engine.providerStatesSaved = nil
+	if engine.downloader != nil {
+		rankings := &engine.downloader.rankings
+		rankings.mu.Lock()
+		rankings.version++
+		rankingVersion := rankings.version
+		rankings.mu.Unlock()
+		rankings.writeMu.Lock()
+		defer rankings.writeMu.Unlock()
+		if rankingVersion > rankings.writtenVersion {
+			rankings.writtenVersion = rankingVersion
+		}
+	}
 	manager.mu.Lock()
 	if manager.moving {
 		manager.mu.Unlock()

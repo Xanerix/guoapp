@@ -102,7 +102,7 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		module, err := readModule(filepath.Join(engine.downloader.moduleRoot(), entry.Name()))
+		module, err := readModuleManifest(filepath.Join(engine.downloader.moduleRoot(), entry.Name()))
 		if err != nil {
 			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Error: err.Error()})
 			continue
@@ -162,7 +162,7 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	if err := os.WriteFile(filepath.Join(folder, info.Token+".zip"), raw, 0o600); err != nil {
 		return nativeModuleInfo{}, err
 	}
-	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), module.manifest.ID)); err == nil {
+	if installed, err := readModuleManifest(filepath.Join(engine.downloader.moduleRoot(), module.manifest.ID)); err == nil {
 		info.Installed, info.Previous = true, installed.manifest.Version
 	}
 	return info, nil

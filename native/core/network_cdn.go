@@ -219,6 +219,10 @@ func (transport *cdnTransport) tlsProxyDialer(host string) func(context.Context,
 	}
 }
 
+func (transport *cdnTransport) closeIdleConnectionsOnly() {
+	transport.base.CloseIdleConnections()
+}
+
 func (transport *cdnTransport) CloseIdleConnections() {
 	transport.base.CloseIdleConnections()
 	if transport.resolver != nil {

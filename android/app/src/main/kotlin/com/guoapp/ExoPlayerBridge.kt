@@ -367,7 +367,8 @@ private class ExoPlayerInstance(
                 1_500,
             )
             .setTargetBufferBytes(if (lowMemory) 12 * 1024 * 1024 else 32 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(if (lowMemory) 5_000 else 10_000, true)
             .build()
 
         player = ExoPlayer.Builder(context, renderersFactory)

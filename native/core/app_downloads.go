@@ -595,6 +595,12 @@ func (manager *nativeDownloads) scheduleLocked() {
 	if manager.moving {
 		return
 	}
+	type pendingStart struct {
+		record *nativeDownloadRecord
+		ctx    context.Context
+		cancel context.CancelFunc
+	}
+	var started []pendingStart
 	for len(manager.active) < max(1, manager.concurrency) {
 		var next *nativeDownloadRecord
 		for _, candidate := range manager.jobs {
@@ -607,20 +613,28 @@ func (manager *nativeDownloads) scheduleLocked() {
 			}
 		}
 		if next == nil {
-			return
+			break
 		}
 		ctx, cancel := context.WithCancel(withProxySource(context.Background(), next.Drama.Source))
 		next.State, next.Error = "downloading", ""
 		manager.active[next.ID] = cancel
-		if err := manager.saveLocked(); err != nil {
-			next.State, next.Error = "failed", err.Error()
-			delete(manager.active, next.ID)
-			cancel()
-			return
+		started = append(started, pendingStart{record: next, ctx: ctx, cancel: cancel})
+	}
+	if len(started) == 0 {
+		return
+	}
+	if err := manager.saveLocked(); err != nil {
+		for _, item := range started {
+			item.record.State, item.record.Error = "failed", err.Error()
+			delete(manager.active, item.record.ID)
+			item.cancel()
 		}
-		copy := next.nativeDownloadJob
+		return
+	}
+	for _, item := range started {
+		copyJob := item.record.nativeDownloadJob
 		manager.workers.Add(1)
-		go manager.run(ctx, copy)
+		go manager.run(item.ctx, copyJob)
 	}
 }
 
@@ -635,9 +649,6 @@ func (manager *nativeDownloads) progress(id string, downloaded, total int64, pro
 	if job.Bytes != downloaded || job.Total != total || job.Progress != clamped {
 		job.Bytes, job.Total, job.Progress = downloaded, total, clamped
 		manager.invalidateSnapshotLocked()
-	}
-	if time.Since(manager.lastSaved) >= time.Second {
-		_ = manager.saveLocked()
 	}
 }
 

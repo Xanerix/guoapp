@@ -145,29 +145,46 @@ type nativePlan struct {
 	RouteCount      int               `json:"routeCount"`
 }
 
+type nativeSearchEntry struct {
+	title string
+	desc  string
+	tags  []string
+	text  string
+}
+
 type nativeEngine struct {
-	settingsMu          sync.Mutex
-	settings            nativeResourceSettings
-	readMu              sync.Mutex
-	reads               map[string]nativeReadRequest
-	readCount           int
-	work                map[string]bool
-	downloads           *nativeDownloads
-	downloader          *Downloader
-	directory           string
-	cacheDirectory      string
-	defaultDownloads    string
-	mu                  sync.Mutex
-	installIDMu         sync.Mutex
-	catalogs            map[string][]LibraryDrama
-	catalogStates       map[string]nativeCatalogState
-	categoryOptions     map[string][]Category
-	categoryVersions    map[string]string
-	providerStates      map[string]json.RawMessage
-	providerStatesSaved []byte
-	recommendations     map[string]nativeRecommendationState
-	incognitoSources    map[string]bool
-	catalogSaveError    error
+	settingsMu            sync.Mutex
+	settings              nativeResourceSettings
+	readMu                sync.Mutex
+	reads                 map[string]nativeReadRequest
+	readCount             int
+	work                  map[string]bool
+	downloads             *nativeDownloads
+	downloader            *Downloader
+	directory             string
+	cacheDirectory        string
+	defaultDownloads      string
+	mu                    sync.Mutex
+	installIDMu           sync.Mutex
+	catalogs              map[string][]LibraryDrama
+	catalogIndex          map[string]map[string]int
+	catalogStates         map[string]nativeCatalogState
+	categoryOptions       map[string][]Category
+	categoryVersions      map[string]string
+	providerStates        map[string]json.RawMessage
+	providerStatesSaved   []byte
+	recommendations       map[string]nativeRecommendationState
+	incognitoSources      map[string]bool
+	catalogSaveError      error
+	catalogSaveErrVersion uint64
+	catalogDiskVersion    uint64
+	catalogWrittenVersion uint64
+	catalogWriteMu        sync.Mutex
+	catalogFlushMu        sync.Mutex
+	catalogFlushToken     uint64
+	catalogFlushTimer     *time.Timer
+	searchCacheMu         sync.RWMutex
+	searchCache           map[string]nativeSearchEntry
 	covers              *nativeCoverCache
 	stream              *nativeStreamServer
 	cast                nativeCast
@@ -634,7 +651,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 			words[index] = NativeSearchText(word)
 		}
 		for _, item := range items {
-			text := NativeSearchText(item.Title + " " + item.Description + " " + strings.Join(item.Tags, " "))
+			text := engine.dramaSearchText(item)
 			matches := true
 			for _, word := range words {
 				if !strings.Contains(text, word) {

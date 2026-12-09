@@ -4,7 +4,9 @@ import 'app_language.dart';
 
 const hongguoSourceId = 'hongguo';
 
-bool validSourceId(String id) => RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id);
+final _sourceIdPattern = RegExp(r'^[a-z0-9_-]{1,64}$');
+
+bool validSourceId(String id) => _sourceIdPattern.hasMatch(id);
 
 class SourceSite {
   const SourceSite(

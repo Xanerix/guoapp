@@ -46,9 +46,11 @@ func joinNativeWarnings(warnings ...string) string {
 
 func (engine *nativeEngine) retryCatalogSave() (bool, error) {
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	if engine.catalogSaveError == nil {
+		engine.mu.Unlock()
 		return false, nil
 	}
-	return true, engine.writeCatalogDiskLocked()
+	snapshot := engine.snapshotCatalogDiskLocked()
+	engine.mu.Unlock()
+	return true, engine.writeCatalogSnapshot(snapshot)
 }

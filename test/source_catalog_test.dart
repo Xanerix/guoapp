@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/ranking_models.dart';
 import 'package:duanju_app/source_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +15,22 @@ class _TopicRepository extends FakeRepository {
         hasMore: true,
         page: page,
       );
+}
+
+class _EarlyFailureRepository extends FakeRepository {
+  final cachedCompleter = Completer<CatalogPage>();
+
+  @override
+  Future<CatalogPage> cached(String source, {String category = ''}) =>
+      cachedCompleter.future;
+
+  @override
+  Future<List<RankingBoard>> rankingBoards() =>
+      Future<List<RankingBoard>>.error(StateError('boards failed'));
+
+  @override
+  Future<List<CatalogCategory>> categories(String source, {bool force = false}) =>
+      Future<List<CatalogCategory>>.error(StateError('remote failed'));
 }
 
 void main() {
@@ -91,5 +110,29 @@ void main() {
     expect(huangdou.hasMore, isFalse);
     expect(hongguo.hasMore, isTrue);
     expect(repository.catalogRequests, ['huangdou||剧名|1', 'hongguo||剧名|2']);
+  });
+
+  test('early concurrent failures do not become unhandled zone errors', () async {
+    final unhandled = <Object>[];
+    final repository = _EarlyFailureRepository();
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    Object? caught;
+
+    await runZonedGuarded(
+      () async {
+        final loading = catalog.loadCategories();
+        await Future<void>.delayed(Duration.zero);
+        repository.cachedCompleter.complete(CatalogPage(const []));
+        try {
+          await loading;
+        } catch (error) {
+          caught = error;
+        }
+      },
+      (error, _) => unhandled.add(error),
+    );
+
+    expect(unhandled, isEmpty);
+    expect(caught, isA<StateError>());
   });
 }

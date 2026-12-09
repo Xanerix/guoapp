@@ -843,6 +843,32 @@ void main() {
         expect(store.following(first.id)?.newEpisodes, 5);
       },
     );
+
+    test('refreshDramas merges duplicate ids in one batch without losing earlier fields', () async {
+      final store = await _open();
+      await store.toggleFavorite(first);
+      await store.saveWatch(watching(first));
+
+      await store.refreshDramas([
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          cover: 'https://example.com/new-cover.jpg',
+        ),
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          episodes: 99,
+        ),
+      ]);
+
+      expect(store.favorites.single.cover, 'https://example.com/new-cover.jpg');
+      expect(store.favorites.single.episodes, 99);
+      expect(store.watched(first.id)?.drama.cover, 'https://example.com/new-cover.jpg');
+      expect(store.watched(first.id)?.drama.episodes, 99);
+    });
   });
 
   test('a recent search can be forgotten on its own', () async {

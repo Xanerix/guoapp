@@ -288,6 +288,11 @@ func (stream *nativeStreamServer) nativeServeDecrypted(ctx context.Context, writ
 		respond()
 		return
 	}
+	if len(layout.moov) > 0 && start >= layout.start && end < layout.start+int64(len(layout.moov)) {
+		respond()
+		_, _ = writer.Write(layout.moov[start-layout.start : end-layout.start+1])
+		return
+	}
 	if asset.localFile != "" {
 		file, err := os.Open(asset.localFile)
 		if err != nil {
@@ -338,7 +343,7 @@ func cencWriteCached(writer http.ResponseWriter, cached []byte, layout *cencLayo
 	buf := getStreamCopyBuffer()
 	defer putStreamCopyBuffer(buf)
 	chunk := buf[:]
-	cursor := 0
+	cursor := -1
 	for offset := int64(0); offset < int64(len(cached)); {
 		size := copy(chunk, cached[offset:])
 		layout.applyAt(start+offset, chunk[:size], &cursor)
@@ -354,7 +359,7 @@ func cencWriteDecrypted(writer http.ResponseWriter, reader io.Reader, layout *ce
 	buf := getStreamCopyBuffer()
 	defer putStreamCopyBuffer(buf)
 	buffer := buf[:]
-	cursor := 0
+	cursor := -1
 	for offset := start; offset <= end; {
 		limit := min(int64(len(buffer)), end-offset+1)
 		size, err := reader.Read(buffer[:limit])

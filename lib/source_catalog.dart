@@ -2,8 +2,10 @@ import 'core_bridge.dart';
 import 'models.dart';
 import 'ranking_models.dart';
 
+final _spacePattern = RegExp(r'\s+');
+
 String categoryName(String name) {
-  final compact = name.trim().replaceAll(RegExp(r'\s+'), '');
+  final compact = name.trim().replaceAll(_spacePattern, '');
   return switch (compact) {
     'AI成人短剧' || 'AI短剧' => 'AI 短剧',
     'AI成人漫剧' || 'AI漫剧' => 'AI 漫剧',
@@ -22,10 +24,12 @@ class SourceCatalog {
   List<CatalogCategory> _remote = const [];
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
+  int _revision = 0;
 
   static const recommendGenre = 'find_drama';
   static const topicPrefix = 'tag:';
 
+  int get revision => _revision;
   bool get recommends => source.recommends;
 
   List<RankingBoard> get boards => _boards;
@@ -54,16 +58,35 @@ class SourceCatalog {
   }
 
   Future<void> loadCategories({bool force = false}) async {
-    try {
-      remember((await repository.cached(source.id)).items);
-    } catch (_) {}
-    try {
+    final cached = repository
+        .cached(source.id)
+        .then<CatalogPage?>((page) => page, onError: (_) => null);
+    final boards = repository
+        .rankingBoards()
+        .then<List<RankingBoard>?>((list) => list, onError: (_) => null);
+    final remote = repository.categories(source.id, force: force).then<
+      ({List<CatalogCategory>? value, Object? error, StackTrace? stack})
+    >(
+      (value) => (value: value, error: null, stack: null),
+      onError: (Object error, StackTrace stack) =>
+          (value: null, error: error, stack: stack),
+    );
+    final cachedPage = await cached;
+    if (cachedPage != null) remember(cachedPage.items);
+    final boardList = await boards;
+    if (boardList != null) {
       _boards = [
-        for (final board in await repository.rankingBoards())
+        for (final board in boardList)
           if (board.source == source.id) board,
       ];
-    } catch (_) {}
-    _remote = await repository.categories(source.id, force: force);
+      _revision++;
+    }
+    final remoteResult = await remote;
+    if (remoteResult.error != null) {
+      Error.throwWithStackTrace(remoteResult.error!, remoteResult.stack!);
+    }
+    _remote = remoteResult.value!;
+    _revision++;
   }
 
   Future<RankingPage> ranking(
@@ -73,10 +96,17 @@ class SourceCatalog {
   }) => repository.rankings(board, page: page, force: force);
 
   void remember(Iterable<Drama> items) {
+    var changed = false;
     for (final drama in items) {
       if (drama.source != source.id) continue;
-      _library[drama.id] = _library[drama.id]?.merge(drama) ?? drama;
+      final previous = _library[drama.id];
+      final merged = previous?.merge(drama) ?? drama;
+      _library[drama.id] = merged;
+      if (previous == null || previous.category != merged.category) {
+        changed = true;
+      }
     }
+    if (changed) _revision++;
   }
 
   Future<CatalogPage> cached(CatalogCategory category) async => _within(

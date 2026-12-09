@@ -194,4 +194,21 @@ void main() {
     await pumpEventQueue();
     expect(_titles(explore), ['新名', '推荐剧三']);
   });
+
+  test('switching sources does not reuse cached resume from another source', () async {
+    if (!allSourcesEnabled) return;
+    late LocalStore store;
+    final explore = await _open(FakeRepository(), (value) async {
+      store = value;
+      await store.setSource('hanxiaoquan');
+      await store.saveWatch(watching(drama('h1', source: 'hanxiaoquan'), episode: 3));
+    });
+    expect(explore.source?.id, 'hanxiaoquan');
+    expect(explore.resume?.drama.source, 'hanxiaoquan');
+
+    await store.setSource('guipian');
+    await pumpEventQueue();
+    expect(explore.source?.id, 'guipian');
+    expect(explore.resume, isNull);
+  });
 }

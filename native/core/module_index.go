@@ -102,18 +102,87 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 }
 
 func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry, int, error) {
-	var failures []string
-	for mirror, address := range moduleIndexAddresses {
-		raw, err := engine.fetchModuleResource(ctx, address, moduleIndexBytes)
-		if err == nil {
-			var entries []moduleIndexEntry
-			if entries, err = parseModuleIndex(raw); err == nil {
-				return entries, mirror, nil
+	count := len(moduleIndexAddresses)
+	if count == 0 {
+		return nil, 0, errors.New("读取模块索引失败：无可用镜像")
+	}
+	type mirrorResult struct {
+		mirror  int
+		entries []moduleIndexEntry
+		err     error
+	}
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan mirrorResult, count)
+	launch := func(idx int) {
+		address := moduleIndexAddresses[idx]
+		go func() {
+			raw, err := engine.fetchModuleResource(raceCtx, address, moduleIndexBytes)
+			if err == nil {
+				var entries []moduleIndexEntry
+				if entries, err = parseModuleIndex(raw); err == nil {
+					results <- mirrorResult{mirror: idx, entries: entries}
+					return
+				}
+			}
+			results <- mirrorResult{mirror: idx, err: err}
+		}()
+	}
+	failures := make([]string, count)
+	launched, completed := 0, 0
+	launch(0)
+	launched = 1
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	for completed < count {
+		if launched < count {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+				if completed == launched {
+					launch(launched)
+					launched++
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-timer.C:
+				launch(launched)
+				launched++
+				if launched < count {
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
+			}
+		} else {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
 			}
 		}
-		failures = append(failures, err.Error())
 	}
-	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(failures, "；"))
+	nonEmpty := failures[:0]
+	for _, f := range failures {
+		if f != "" {
+			nonEmpty = append(nonEmpty, f)
+		}
+	}
+	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(nonEmpty, "；"))
 }
 
 func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, error) {

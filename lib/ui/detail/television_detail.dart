@@ -27,6 +27,7 @@ const _focusDuration = Duration(milliseconds: 150);
 const _focusShadow = [
   BoxShadow(color: Color(0x80000000), blurRadius: 22, offset: Offset(0, 8)),
 ];
+final _yearPattern = RegExp(r'^\d{4}');
 final _arrows = {
   LogicalKeyboardKey.arrowUp,
   LogicalKeyboardKey.arrowDown,
@@ -544,7 +545,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
   Widget _header() {
     final drama = _details.drama;
     final count = _episodes.isNotEmpty ? _episodes.length : drama.episodes;
-    final year = RegExp(r'^\d{4}').stringMatch(drama.onlineDate);
+    final year = _yearPattern.stringMatch(drama.onlineDate);
     final status = [
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,

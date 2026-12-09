@@ -112,11 +112,8 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 	}
 	if drama.Cover == "" {
 		engine.mu.Lock()
-		for _, cached := range engine.catalogs[source] {
-			if cached.ID == drama.ID && cached.Cover != "" {
-				drama.Cover = cached.Cover
-				break
-			}
+		if cached, found := engine.lookupDramaLocked(source, drama.ID); found && cached.Cover != "" {
+			drama.Cover = cached.Cover
 		}
 		engine.mu.Unlock()
 	}
@@ -151,22 +148,24 @@ func (engine *nativeEngine) loadCover(ctx context.Context, drama LibraryDrama, f
 }
 
 func (engine *nativeEngine) saveCoverAddress(id, address string) {
-	if engine.downloader.isIncognito(nativeDramaSource(id)) {
+	source := nativeDramaSource(id)
+	if engine.downloader.isIncognito(source) {
 		return
 	}
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	changed := false
-	for _, items := range engine.catalogs {
-		for index := range items {
-			if items[index].ID == id && items[index].Cover != address {
-				items[index].Cover = address
-				changed = true
-			}
+	for key, items := range engine.catalogs {
+		if source != "" && nativeBaseSource(key) != source {
+			continue
+		}
+		if idx, ok := engine.catalogIndexLocked(key)[id]; ok && idx < len(items) && items[idx].ID == id && items[idx].Cover != address {
+			items[idx].Cover = address
+			changed = true
 		}
 	}
+	engine.mu.Unlock()
 	if changed {
-		engine.writeCatalogDiskLocked()
+		engine.scheduleCatalogDiskWrite()
 	}
 }
 

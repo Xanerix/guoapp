@@ -215,15 +215,11 @@ func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*ht
 			DidResume: state.DidResume, CipherSuite: state.CipherSuite, NegotiatedProtocol: state.NegotiatedProtocol,
 			ServerName: state.ServerName, PeerCertificates: state.PeerCertificates, VerifiedChains: state.VerifiedChains}
 	}
-	if transport.record != nil {
-		level := "info"
-		if result.StatusCode >= 400 || strings.EqualFold(result.Header.Get("Cf-Mitigated"), "challenge") {
-			level = "warning"
-		}
-		transport.record(diagnosticEvent{Event: "network.browser_request", Level: level, Source: transport.source(request.URL),
+	if transport.record != nil && (result.StatusCode >= 400 || strings.EqualFold(result.Header.Get("Cf-Mitigated"), "challenge")) {
+		transport.record(diagnosticEvent{Event: "network.browser_request", Level: "warning", Source: transport.source(request.URL),
 			Host: request.URL.Hostname(), HTTPStatus: result.StatusCode, Client: huangguoBrowserProfile,
 			Protocol: result.Proto, CFRay: Truncate(result.Header.Get("Cf-Ray"), 128),
-			ResponseType: Truncate(result.Header.Get("Content-Type"), 128), Message: "浏览器指纹请求完成"})
+			ResponseType: Truncate(result.Header.Get("Content-Type"), 128), Message: "浏览器指纹请求异常"})
 	}
 	return result, nil
 }
@@ -237,6 +233,10 @@ func (transport *huangguoBrowserTransport) closeIdlePool() {
 	transport.mu.Unlock()
 	for _, client := range clients {
 		client.CloseIdleConnections()
+	}
+	if soft, ok := transport.base.(interface{ closeIdleConnectionsOnly() }); ok {
+		soft.closeIdleConnectionsOnly()
+		return
 	}
 	if closer, ok := transport.base.(interface{ CloseIdleConnections() }); ok {
 		closer.CloseIdleConnections()

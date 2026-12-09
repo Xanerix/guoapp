@@ -31,6 +31,7 @@ type diagnosticLog struct {
 	mu          sync.Mutex
 	path        string
 	limit       int64
+	dirReady    bool
 	warningOnce sync.Once
 }
 
@@ -58,8 +59,11 @@ func (log *diagnosticLog) write(event diagnosticEvent) error {
 	if int64(len(data)) > log.limit {
 		return errors.New("单条诊断日志过大")
 	}
-	if err := os.MkdirAll(filepath.Dir(log.path), 0700); err != nil {
-		return err
+	if !log.dirReady {
+		if err := os.MkdirAll(filepath.Dir(log.path), 0700); err != nil {
+			return err
+		}
+		log.dirReady = true
 	}
 	info, err := os.Stat(log.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

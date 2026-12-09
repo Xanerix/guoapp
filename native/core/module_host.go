@@ -20,11 +20,16 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dop251/goja"
 	"golang.org/x/net/html"
 )
+
+var moduleGzipWriterPool = sync.Pool{
+	New: func() any { return gzip.NewWriter(io.Discard) },
+}
 
 const (
 	moduleCacheEntries    = 512
@@ -145,11 +150,11 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 			if err != nil {
 				return nil, errors.New("网页无法解析")
 			}
-			return instance.jsonValue(moduleHTMLTree(document))
+			return moduleHTMLValue(vm, document), nil
 		},
 		"utf8Encode": func(text string) goja.Value { return bytesValue([]byte(text)) },
-		"utf8Decode": func(data goja.Value) string { return strings.ToValidUTF8(string(bytesOf(data)), "�") },
-		"hexEncode":  func(data goja.Value) string { return hex.EncodeToString(bytesOf(data)) },
+		"utf8Decode": func(data goja.Value) string { return strings.ToValidUTF8(string(instance.bytesView(data)), "�") },
+		"hexEncode":  func(data goja.Value) string { return hex.EncodeToString(instance.bytesView(data)) },
 		"hexDecode": func(text string) (goja.Value, error) {
 			data, err := hex.DecodeString(strings.TrimSpace(text))
 			if err != nil {
@@ -157,7 +162,7 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 			}
 			return bytesValue(data), nil
 		},
-		"base64Encode": func(data goja.Value) string { return base64.StdEncoding.EncodeToString(bytesOf(data)) },
+		"base64Encode": func(data goja.Value) string { return base64.StdEncoding.EncodeToString(instance.bytesView(data)) },
 		"base64Decode": func(text string) (goja.Value, error) {
 			text = strings.TrimSpace(text)
 			data, err := base64.StdEncoding.Strict().DecodeString(text)
@@ -170,15 +175,15 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 			return bytesValue(data), nil
 		},
 		"md5": func(data goja.Value) goja.Value {
-			sum := md5.Sum(bytesOf(data))
+			sum := md5.Sum(instance.bytesView(data))
 			return bytesValue(sum[:])
 		},
 		"sha256": func(data goja.Value) goja.Value {
-			sum := sha256.Sum256(bytesOf(data))
+			sum := sha256.Sum256(instance.bytesView(data))
 			return bytesValue(sum[:])
 		},
 		"sha512": func(data goja.Value) goja.Value {
-			sum := sha512.Sum512(bytesOf(data))
+			sum := sha512.Sum512(instance.bytesView(data))
 			return bytesValue(sum[:])
 		},
 		"randomBytes": func(size int) (goja.Value, error) {
@@ -209,17 +214,22 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 		},
 		"gzip": func(data goja.Value) (goja.Value, error) {
 			var packed bytes.Buffer
-			writer := gzip.NewWriter(&packed)
-			if _, err := writer.Write(bytesOf(data)); err != nil {
-				return nil, err
+			writer := moduleGzipWriterPool.Get().(*gzip.Writer)
+			writer.Reset(&packed)
+			_, writeErr := writer.Write(instance.bytesView(data))
+			closeErr := writer.Close()
+			writer.Reset(io.Discard)
+			moduleGzipWriterPool.Put(writer)
+			if writeErr != nil {
+				return nil, writeErr
 			}
-			if err := writer.Close(); err != nil {
-				return nil, err
+			if closeErr != nil {
+				return nil, closeErr
 			}
 			return bytesValue(packed.Bytes()), nil
 		},
 		"gunzip": func(data goja.Value) (goja.Value, error) {
-			reader, err := gzip.NewReader(bytes.NewReader(bytesOf(data)))
+			reader, err := gzip.NewReader(bytes.NewReader(instance.bytesView(data)))
 			if err != nil {
 				return nil, errors.New("gzip 内容无效")
 			}
@@ -315,6 +325,17 @@ func moduleGCM(key, nonce []byte) (cipher.AEAD, []byte, error) {
 	return aead, nonce, nil
 }
 
+func (instance *jsInstance) bytesView(value goja.Value) []byte {
+	if text, ok := value.Export().(string); ok {
+		return []byte(text)
+	}
+	var data []byte
+	if err := instance.vm.ExportTo(value, &data); err != nil {
+		panic(instance.vm.NewTypeError("需要字符串或字节数组"))
+	}
+	return data
+}
+
 func (instance *jsInstance) bytesOf(value goja.Value) []byte {
 	if text, ok := value.Export().(string); ok {
 		return []byte(text)
@@ -401,6 +422,7 @@ func preserveIntegers(text string) string {
 	var out strings.Builder
 	out.Grow(len(text) + 64)
 	inString, escaped := false, false
+	chunkStart := 0
 	for index := 0; index < len(text); {
 		char := text[index]
 		switch {
@@ -412,48 +434,86 @@ func preserveIntegers(text string) string {
 			} else if char == '"' {
 				inString = false
 			}
+			index++
 		case char == '"':
 			inString = true
-		case char == '-' || char >= '0' && char <= '9':
+			index++
+		case char == '-' || (char >= '0' && char <= '9'):
 			end := index + 1
-			for end < len(text) && strings.IndexByte("0123456789+-.eE", text[end]) >= 0 {
-				end++
+			hasFloat := false
+			for end < len(text) {
+				b := text[end]
+				if b >= '0' && b <= '9' {
+					end++
+					continue
+				}
+				if b == '.' || b == 'e' || b == 'E' || b == '+' || b == '-' {
+					if b != '-' {
+						hasFloat = true
+					}
+					end++
+					continue
+				}
+				break
 			}
 			token := text[index:end]
-			if value, err := strconv.ParseInt(token, 10, 64); !strings.ContainsAny(token, ".eE+") && (err != nil || value > 1<<53-1 || value < -(1<<53-1)) {
+			digits := len(token)
+			if token[0] == '-' {
+				digits--
+			}
+			needQuote := false
+			if !hasFloat && digits >= 16 {
+				if value, err := strconv.ParseInt(token, 10, 64); err != nil || value > 1<<53-1 || value < -(1<<53-1) {
+					needQuote = true
+				}
+			}
+			if needQuote {
+				out.WriteString(text[chunkStart:index])
 				out.WriteByte('"')
 				out.WriteString(token)
 				out.WriteByte('"')
-			} else {
-				out.WriteString(token)
+				chunkStart = end
 			}
 			index = end
-			continue
+		default:
+			index++
 		}
-		out.WriteByte(char)
-		index++
 	}
+	if chunkStart == 0 {
+		return text
+	}
+	out.WriteString(text[chunkStart:])
 	return out.String()
 }
 
-func moduleHTMLTree(node *html.Node) jsHTMLNode {
-	var converted jsHTMLNode
+func moduleHTMLValue(vm *goja.Runtime, node *html.Node) *goja.Object {
+	obj := vm.NewObject()
 	switch node.Type {
 	case html.TextNode:
-		return jsHTMLNode{Text: node.Data}
+		if node.Data != "" {
+			_ = obj.Set("text", node.Data)
+		}
+		return obj
 	case html.ElementNode:
-		converted.Tag = node.Data
+		if node.Data != "" {
+			_ = obj.Set("tag", node.Data)
+		}
 		if len(node.Attr) > 0 {
-			converted.Attrs = make(map[string]string, len(node.Attr))
+			attrs := vm.NewObject()
 			for _, attribute := range node.Attr {
-				converted.Attrs[attribute.Key] = attribute.Val
+				_ = attrs.Set(attribute.Key, attribute.Val)
 			}
+			_ = obj.Set("attrs", attrs)
 		}
 	}
+	var children []any
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.TextNode || child.Type == html.ElementNode {
-			converted.Children = append(converted.Children, moduleHTMLTree(child))
+			children = append(children, moduleHTMLValue(vm, child))
 		}
 	}
-	return converted
+	if len(children) > 0 {
+		_ = obj.Set("children", vm.NewArray(children...))
+	}
+	return obj
 }

@@ -18,10 +18,12 @@ type mp4Box struct {
 }
 
 type cencSample struct {
-	offset int64
-	size   int64
-	iv     [16]byte
-	spans  []uint32
+	offset     int64
+	size       int64
+	iv         [16]byte
+	spanStart  uint32
+	spanLen    uint32
+	fullSample bool
 }
 
 type cencLayout struct {
@@ -30,6 +32,7 @@ type cencLayout struct {
 	moov    []byte
 	total   int64
 	samples []cencSample
+	spans   []uint32
 }
 
 var errCENCLayout = errors.New("加密视频的文件结构无法识别")
@@ -83,7 +86,7 @@ func mp4Table(data []byte, box mp4Box, skip, width int) ([]byte, int, error) {
 	return rows, count, nil
 }
 
-func cencTrackSamples(moov []byte, track mp4Box) ([]cencSample, error) {
+func cencTrackSamples(moov []byte, track mp4Box, spansOut *[]uint32) ([]cencSample, error) {
 	table := track
 	for _, kind := range []string{"mdia", "minf", "stbl"} {
 		child, found := mp4Child(moov, table.body, table.end, kind)
@@ -182,7 +185,7 @@ func cencTrackSamples(moov []byte, track mp4Box) ([]cencSample, error) {
 			if len(samples) == count {
 				break
 			}
-			sample := cencSample{offset: offset, size: int64(uniform)}
+			sample := cencSample{offset: offset, size: int64(uniform), fullSample: !subsamples}
 			if uniform == 0 {
 				sample.size = int64(binary.BigEndian.Uint32(sizeRows[len(samples)*4:]))
 			}
@@ -200,13 +203,12 @@ func cencTrackSamples(moov []byte, track mp4Box) ([]cencSample, error) {
 				if len(auxiliaryRows) < spans*6 {
 					return nil, errCENCLayout
 				}
-				sample.spans = make([]uint32, 0, spans*2)
+				sample.spanStart = uint32(len(*spansOut))
+				sample.spanLen = uint32(spans * 2)
 				for range spans {
-					sample.spans = append(sample.spans, uint32(binary.BigEndian.Uint16(auxiliaryRows)), binary.BigEndian.Uint32(auxiliaryRows[2:]))
+					*spansOut = append(*spansOut, uint32(binary.BigEndian.Uint16(auxiliaryRows)), binary.BigEndian.Uint32(auxiliaryRows[2:]))
 					auxiliaryRows = auxiliaryRows[6:]
 				}
-			} else {
-				sample.spans = []uint32{0, uint32(sample.size)}
 			}
 			samples = append(samples, sample)
 			offset += sample.size
@@ -243,13 +245,22 @@ func newCENCLayout(moov []byte, start, total int64, key []byte) (*cencLayout, er
 		if track.kind != "trak" {
 			continue
 		}
-		samples, err := cencTrackSamples(moov, track)
+		samples, err := cencTrackSamples(moov, track, &layout.spans)
 		if err != nil {
 			return nil, err
 		}
 		layout.samples = append(layout.samples, samples...)
 	}
-	sort.Slice(layout.samples, func(i, j int) bool { return layout.samples[i].offset < layout.samples[j].offset })
+	sorted := true
+	for i := 1; i < len(layout.samples); i++ {
+		if layout.samples[i].offset < layout.samples[i-1].offset {
+			sorted = false
+			break
+		}
+	}
+	if !sorted {
+		sort.Slice(layout.samples, func(i, j int) bool { return layout.samples[i].offset < layout.samples[j].offset })
+	}
 	return layout, nil
 }
 
@@ -332,7 +343,7 @@ func (layout *cencLayout) keystreamWith(sample *cencSample, position int64, data
 }
 
 func (layout *cencLayout) apply(offset int64, data []byte) {
-	cursor := 0
+	cursor := -1
 	layout.applyAt(offset, data, &cursor)
 }
 
@@ -348,12 +359,20 @@ func (layout *cencLayout) applyAt(offset int64, data []byte, cursor *int) {
 	first := 0
 	if cursor != nil && *cursor >= 0 && *cursor < n && layout.samples[*cursor].offset <= offset {
 		first = *cursor
-		for first < n && layout.samples[first].offset+layout.samples[first].size <= offset {
+		limit := min(n, first+16)
+		for first < limit && layout.samples[first].offset+layout.samples[first].size <= offset {
 			first++
+		}
+		if first < n && layout.samples[first].offset+layout.samples[first].size <= offset {
+			first += sort.Search(n-first, func(index int) bool {
+				sample := &layout.samples[first+index]
+				return sample.offset+sample.size > offset
+			})
 		}
 	} else {
 		first = sort.Search(n, func(index int) bool {
-			return layout.samples[index].offset+layout.samples[index].size > offset
+			sample := &layout.samples[index]
+			return sample.offset+sample.size > offset
 		})
 	}
 	if cursor != nil {
@@ -367,10 +386,21 @@ func (layout *cencLayout) applyAt(offset int64, data []byte, cursor *int) {
 	index := first
 	for ; index < n && layout.samples[index].offset < end; index++ {
 		sample := &layout.samples[index]
+		if sample.fullSample {
+			position := sample.offset
+			if low, high := max(offset, position), min(end, position+sample.size); low < high {
+				layout.keystreamWith(sample, low-position, data[low-offset:high-offset], scratch)
+			}
+			continue
+		}
+		if sample.spanLen == 0 {
+			continue
+		}
+		spans := layout.spans[sample.spanStart : sample.spanStart+sample.spanLen]
 		position, protected := sample.offset, int64(0)
-		for span := 0; span+1 < len(sample.spans); span += 2 {
-			position += int64(sample.spans[span])
-			length := int64(sample.spans[span+1])
+		for span := 0; span+1 < len(spans); span += 2 {
+			position += int64(spans[span])
+			length := int64(spans[span+1])
 			if low, high := max(offset, position), min(end, position+length); low < high {
 				layout.keystreamWith(sample, protected+low-position, data[low-offset:high-offset], scratch)
 			}

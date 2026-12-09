@@ -13,6 +13,7 @@ import '../theme/motion.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/label_fit.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/search_field.dart';
@@ -632,7 +633,7 @@ class _HistoryPageState extends State<HistoryPage> {
       progress: total > 0 ? entry.episode / total : 0,
       caption: total > 0 && entry.episode >= total && entry.finished
           ? tr('已看完')
-          : total > 0 && _fits(context, long, width)
+          : total > 0 && labelFits(context, long, width)
           ? long
           : tr('看到第 {0} 集', [entry.episode]),
       tag: SourceSite.byId(drama.source).name,
@@ -649,21 +650,4 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  bool _fits(BuildContext context, String text, double width) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: DefaultTextStyle.of(context).style.copyWith(
-          fontSize: AppScope.of(context).television ? 13 : 12,
-          height: 1.3,
-        ),
-      ),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final fits = painter.width <= width - 4;
-    painter.dispose();
-    return fits;
-  }
 }

@@ -138,8 +138,12 @@ class MainActivity : FlutterActivity() {
         return runCatching { base.createConfigurationContext(densityOnly) }.getOrDefault(base)
     }
 
+    private val televisionDevice by lazy { computeTelevisionDevice() }
+
+    private fun isTelevisionDevice(): Boolean = televisionDevice
+
     @Suppress("DEPRECATION")
-    private fun isTelevisionDevice(): Boolean {
+    private fun computeTelevisionDevice(): Boolean {
         val configuration = resources.configuration
         val mode = (getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
             ?: (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK)
@@ -188,9 +192,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun setRequestedOrientation(requestedOrientation: Int) {
-        super.setRequestedOrientation(
+        val target =
             if (televisionMode) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else requestedOrientation
-        )
+        if (target == this.requestedOrientation) return
+        super.setRequestedOrientation(target)
     }
 
     private fun setPlayerOrientation(mode: String) {

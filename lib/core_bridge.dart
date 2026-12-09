@@ -35,6 +35,8 @@ typedef _NativeSymbols = ({
   _DartFree free,
 });
 
+final _hex32Pattern = RegExp(r'^[0-9a-f]{32}$');
+
 _NativeSymbols? _nativeSymbols;
 
 DynamicLibrary _openNativeLibrary() {
@@ -69,7 +71,10 @@ _NativeSymbols _resolveNativeSymbols() {
   final request = library.lookupFunction<_NativeRequest, _DartRequest>(
     'DuanjuRequest',
   );
-  final free = library.lookupFunction<_NativeFree, _DartFree>('DuanjuFree');
+  final free = library.lookupFunction<_NativeFree, _DartFree>(
+    'DuanjuFree',
+    isLeaf: true,
+  );
   return _nativeSymbols = (library: library, request: request, free: free);
 }
 
@@ -387,6 +392,7 @@ class NativeRepository extends AppRepository {
   static final _coverDecoder = CoverDecoder();
   static final _coverPaths = <String, String>{};
   static final _memoryCovers = <String, Uint8List>{};
+  static final _coverInflight = <String, Future<CoverAsset>>{};
   NativeRepository({this.background = false});
   final bool background;
   LocalStore? access;
@@ -881,7 +887,7 @@ class NativeRepository extends AppRepository {
     final current = await sourceAccount(source);
     if (current.loggedIn || !current.guest) return current;
     final id = (await installId()).trim();
-    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) {
+    if (!_hex32Pattern.hasMatch(id)) {
       throw AppFailure(tr('设备号无效'));
     }
     try {
@@ -1386,8 +1392,22 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<CoverAsset> cover(Drama drama, {bool force = false}) async {
+  Future<CoverAsset> cover(Drama drama, {bool force = false}) {
     final key = '${drama.id}\u0000${drama.cover}';
+    if (force) return _loadCover(drama, key, force: true);
+    final pending = _coverInflight[key];
+    if (pending != null) return pending;
+    final future = _loadCover(drama, key);
+    _coverInflight[key] = future;
+    future.whenComplete(() => _coverInflight.remove(key)).ignore();
+    return future;
+  }
+
+  Future<CoverAsset> _loadCover(
+    Drama drama,
+    String key, {
+    bool force = false,
+  }) async {
     final incognito = _isCoverIncognito(drama);
     if (incognito) {
       final known = force ? null : _memoryCovers[key];

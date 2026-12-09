@@ -252,30 +252,53 @@ func (engine *nativeEngine) cacheDownloadDanmaku(ctx context.Context, jobID stri
 	}
 
 	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	if manager.loadErr != nil {
-		return nil, manager.loadErr
+		loadErr := manager.loadErr
+		manager.mu.Unlock()
+		return nil, loadErr
 	}
 	if manager.moving {
+		manager.mu.Unlock()
 		return nil, errors.New("下载目录正在迁移，请稍后重试")
 	}
 	current := manager.jobs[jobID]
 	if current == nil || current.State != "completed" {
+		manager.mu.Unlock()
 		return nil, errors.New("下载任务已变更，取消保存弹幕")
 	}
 	target := manager.danmakuFile(jobID)
+	manager.mu.Unlock()
+
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return nil, errors.New("无法创建弹幕缓存目录，请检查存储空间")
 	}
 	if err := nativeDownloadWrite(target, payload); err != nil {
 		return nil, errors.New("无法保存弹幕文件，请检查存储空间")
 	}
+
+	manager.mu.Lock()
+	if manager.loadErr != nil {
+		loadErr := manager.loadErr
+		manager.mu.Unlock()
+		return nil, loadErr
+	}
+	if manager.moving || manager.danmakuFile(jobID) != target {
+		manager.mu.Unlock()
+		return nil, errors.New("下载目录正在迁移，请稍后重试")
+	}
+	current = manager.jobs[jobID]
+	if current == nil || current.State != "completed" {
+		manager.mu.Unlock()
+		return nil, errors.New("下载任务已变更，取消保存弹幕")
+	}
 	current.DurationMS = duration
 	current.DanmakuCached = true
 	current.DanmakuCount = len(items)
 	current.Revision++
-	if err := manager.saveLocked(); err != nil {
-		return nil, err
+	saveErr := manager.saveLocked()
+	manager.mu.Unlock()
+	if saveErr != nil {
+		return nil, saveErr
 	}
 	engine.mu.Lock()
 	for token, choice := range engine.playbacks {

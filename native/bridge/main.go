@@ -6,8 +6,19 @@ package main
 import "C"
 import (
 	"duanjuapp/native/core"
-	"unsafe"
+	"runtime"
+	"runtime/debug"
 )
+
+func init() {
+	if runtime.GOOS == "android" {
+		debug.SetGCPercent(150)
+		debug.SetMemoryLimit(96 << 20)
+		if cores := runtime.NumCPU(); cores > 4 {
+			runtime.GOMAXPROCS(4)
+		}
+	}
+}
 
 //export DuanjuRequest
 func DuanjuRequest(input *C.char) *C.char {
@@ -16,8 +27,5 @@ func DuanjuRequest(input *C.char) *C.char {
 	}
 	return C.CString(core.NativeRequest(C.GoString(input)))
 }
-
-//export DuanjuFree
-func DuanjuFree(value *C.char) { C.free(unsafe.Pointer(value)) }
 
 func main() {}

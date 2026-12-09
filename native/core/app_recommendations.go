@@ -29,6 +29,38 @@ func (engine *nativeEngine) recommender(source string) (Recommender, error) {
 	return nil, errors.New("请选择有效站源")
 }
 
+func (engine *nativeEngine) cachedRecommendationsRaw(source, genre string, withCovers bool) nativeCatalogResult {
+	key := nativeRecommendationKey(source, genre)
+	engine.mu.Lock()
+	items := append([]LibraryDrama{}, engine.catalogs[key]...)
+	state, foundState := engine.catalogStates[key]
+	saveErr := engine.catalogSaveError
+	_, foundRec := engine.recommendations[key]
+	engine.mu.Unlock()
+	for index := range items {
+		items[index].Cover = engine.downloader.repairCover(items[index])
+	}
+	age := time.Since(state.UpdatedAt)
+	result := nativeCatalogResult{
+		Items: items, Page: max(1, state.Page), HasMore: !foundState || state.HasMore,
+		Fresh:   len(items) > 0 && state.Warning == "" && !state.UpdatedAt.IsZero() && age >= 0 && age < nativeCatalogTTL,
+		Warning: state.Warning,
+	}
+	if saveErr != nil {
+		result.Warning = joinNativeWarnings(result.Warning, saveErr.Error())
+		result.saveError = saveErr
+		result.Fresh, result.HasMore = false, true
+	}
+	if !foundRec && len(result.Items) > 0 {
+		result.Fresh, result.HasMore = false, false
+		result.Warning = joinNativeWarnings(result.Warning, "推荐位置已失效，请刷新推荐")
+	}
+	if withCovers {
+		result.CoverPaths = engine.covers.cachedPaths(result.Items)
+	}
+	return result
+}
+
 func (engine *nativeEngine) cachedRecommendations(source, genre string) (nativeCatalogResult, error) {
 	recommender, err := engine.recommender(source)
 	if err != nil {
@@ -37,16 +69,7 @@ func (engine *nativeEngine) cachedRecommendations(source, genre string) (nativeC
 	if err := recommender.ValidRecommendation(genre, nil); err != nil {
 		return nativeCatalogResult{}, err
 	}
-	key := nativeRecommendationKey(source, genre)
-	result := engine.nativeCached(key)
-	engine.mu.Lock()
-	_, found := engine.recommendations[key]
-	engine.mu.Unlock()
-	if !found && len(result.Items) > 0 {
-		result.Fresh, result.HasMore = false, false
-		result.Warning = joinNativeWarnings(result.Warning, "推荐位置已失效，请刷新推荐")
-	}
-	return result, nil
+	return engine.cachedRecommendationsRaw(source, genre, true), nil
 }
 
 func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nativeInput) (nativeCatalogResult, error) {
@@ -65,19 +88,21 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	}
 	defer unlock()
 	if retried, err := engine.retryCatalogSave(); retried {
-		cached, _ := engine.cachedRecommendations(source, genre)
+		cached := engine.cachedRecommendationsRaw(source, genre, true)
 		if err != nil || len(cached.Items) > 0 {
 			return cached, nil
 		}
 	}
-	cached, _ := engine.cachedRecommendations(source, genre)
+	cached := engine.cachedRecommendationsRaw(source, genre, false)
 	engine.mu.Lock()
 	state, found := engine.recommendations[key]
 	engine.mu.Unlock()
 	if !input.Force && found && len(cached.Items) > 0 && (input.Command != "more" || !state.HasMore) {
+		cached.CoverPaths = engine.covers.cachedPaths(cached.Items)
 		return cached, nil
 	}
 	if !input.Force && !found && len(cached.Items) > 0 {
+		cached.CoverPaths = engine.covers.cachedPaths(cached.Items)
 		return cached, nil
 	}
 	if input.Force || !found {
@@ -90,6 +115,7 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		}
 		cached.Fresh = false
 		cached.Warning = joinNativeWarnings(cached.Warning, PublicError(err).Error())
+		cached.CoverPaths = engine.covers.cachedPaths(cached.Items)
 		return cached, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -108,13 +134,9 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		seen[drama.ID] = true
 	}
 	fresh := make([]LibraryDrama, 0, len(page.Dramas))
-	known := make(map[string]LibraryDrama, len(engine.catalogs[source]))
-	for _, drama := range engine.catalogs[source] {
-		known[drama.ID] = drama
-	}
 	for _, drama := range page.Dramas {
 		item := NativeNormalize(drama)
-		if old, exists := known[item.ID]; exists {
+		if old, exists := engine.lookupDramaLocked(source, item.ID); exists {
 			item = MergeNativeDrama(old, item)
 		}
 		if !seen[item.ID] {
@@ -136,7 +158,9 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	state.HasMore = page.HasMore
 	engine.recommendations[key] = state
 	engine.catalogs[key] = items
+	engine.invalidateCatalogIndexLocked(key)
 	engine.catalogs[source] = mergeNativeCatalog(engine.catalogs[source], fresh)
+	engine.invalidateCatalogIndexLocked(source)
 	engine.commitProviderStateLocked(source)
 	engine.catalogStates[key] = nativeCatalogState{UpdatedAt: time.Now(), Page: state.Page, HasMore: state.HasMore}
 	result := nativeCatalogResult{Items: append([]LibraryDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
@@ -145,10 +169,11 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		engine.mu.Unlock()
 		return result, nil
 	}
-	if err := engine.writeCatalogDiskLocked(); err != nil {
+	snapshot := engine.snapshotCatalogDiskLocked()
+	engine.mu.Unlock()
+	if err := engine.writeCatalogSnapshot(snapshot); err != nil {
 		result.Fresh, result.Warning, result.saveError = false, err.Error(), err
 	}
-	engine.mu.Unlock()
 	result.CoverPaths = engine.covers.cachedPaths(result.Items)
 	return result, nil
 }

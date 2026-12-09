@@ -84,8 +84,9 @@ func cencTestFile(key []byte, spans [][]uint32, chunkOffsets [2]uint32) ([]byte,
 func TestCENCLayoutDecryptsAnyRange(t *testing.T) {
 	key := []byte("0123456789abcdef")
 	for name, spans := range map[string][][]uint32{
-		"整帧加密": nil,
-		"分段加密": {{5, 35}, {3, 10, 4, 16}, {0, 50}},
+		"整帧加密":  nil,
+		"分段加密":  {{5, 35}, {3, 10, 4, 16}, {0, 50}},
+		"含明文分段": {{5, 35}, {}, {0, 50}},
 	} {
 		_, _, media := cencTestFile(key, spans, [2]uint32{})
 		second := uint32(media + 40 + 33 + len("gap between chunks"))
@@ -324,20 +325,25 @@ func BenchmarkCENCApply(b *testing.B) {
 	const chunkSize = 64 << 10
 	const sampleSize = 4096
 	samples := make([]cencSample, 0, chunkSize/sampleSize)
+	var spans []uint32
 	for offset := int64(0); offset < chunkSize; offset += sampleSize {
 		var iv [16]byte
 		binary.BigEndian.PutUint64(iv[:8], uint64(offset+1))
+		start := uint32(len(spans))
+		spans = append(spans, 12, 1012, 8, 1016, 16, 1008, 6, 1018)
 		samples = append(samples, cencSample{
-			offset: offset,
-			size:   sampleSize,
-			iv:     iv,
-			spans:  []uint32{12, 1012, 8, 1016, 16, 1008, 6, 1018},
+			offset:    offset,
+			size:      sampleSize,
+			iv:        iv,
+			spanStart: start,
+			spanLen:   8,
 		})
 	}
 	layout := &cencLayout{
 		block:   block,
 		total:   chunkSize,
 		samples: samples,
+		spans:   spans,
 	}
 	buf := make([]byte, chunkSize)
 	b.SetBytes(chunkSize)

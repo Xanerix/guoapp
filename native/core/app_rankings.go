@@ -47,10 +47,16 @@ func (d *Downloader) loadRankingCache() {
 	}
 }
 
-func (d *Downloader) writeRankingCacheLocked() {
+type rankingCacheSnapshot struct {
+	version uint64
+	pages   map[string]RankingPage
+}
+
+func (d *Downloader) snapshotRankingCacheLocked() rankingCacheSnapshot {
 	if d.cfg.cacheDir == "" {
-		return
+		return rankingCacheSnapshot{}
 	}
+	d.rankings.version++
 	filtered := make(map[string]RankingPage, len(d.rankings.pages))
 	for key, page := range d.rankings.pages {
 		if d.rankings.incognito[key] {
@@ -61,10 +67,27 @@ func (d *Downloader) writeRankingCacheLocked() {
 		}
 		filtered[key] = page
 	}
-	body, err := json.Marshal(filtered)
+	return rankingCacheSnapshot{version: d.rankings.version, pages: filtered}
+}
+
+func (d *Downloader) writeRankingCacheSnapshot(snapshot rankingCacheSnapshot) {
+	if d.cfg.cacheDir == "" || snapshot.pages == nil {
+		return
+	}
+	d.rankings.writeMu.Lock()
+	defer d.rankings.writeMu.Unlock()
+	if snapshot.version <= d.rankings.writtenVersion {
+		return
+	}
+	d.rankings.writtenVersion = snapshot.version
+	body, err := json.Marshal(snapshot.pages)
 	if err == nil && len(body) <= 8<<20 {
 		_ = writeNativeCacheFile(filepath.Join(d.cfg.cacheDir, "rankings.json"), body)
 	}
+}
+
+func (d *Downloader) writeRankingCacheLocked() {
+	d.writeRankingCacheSnapshot(d.snapshotRankingCacheLocked())
 }
 
 func (engine *nativeEngine) nativeRanking(ctx context.Context, input nativeInput) (any, error) {
@@ -86,17 +109,19 @@ func (engine *nativeEngine) nativeRanking(ctx context.Context, input nativeInput
 	}
 	items := make([]item, 0, len(page.Items))
 	dramas := make([]LibraryDrama, 0, len(page.Items))
+	normalized := make([]LibraryDrama, len(page.Items))
+	for i, row := range page.Items {
+		normalized[i] = NativeNormalize(row.Drama)
+	}
 	engine.mu.Lock()
-	library := make(map[string]LibraryDrama, len(engine.catalogs[board.Source]))
-	for _, drama := range engine.catalogs[board.Source] {
-		library[drama.ID] = drama
+	for i := range normalized {
+		if old, exists := engine.lookupDramaLocked(board.Source, normalized[i].ID); exists {
+			normalized[i] = MergeNativeDrama(old, normalized[i])
+		}
 	}
 	engine.mu.Unlock()
-	for _, row := range page.Items {
-		drama := NativeNormalize(row.Drama)
-		if old, found := library[drama.ID]; found {
-			drama = MergeNativeDrama(old, drama)
-		}
+	for i, row := range page.Items {
+		drama := normalized[i]
 		items = append(items, item{Rank: row.Rank, Drama: drama, Metric: row.Metric})
 		dramas = append(dramas, drama)
 	}

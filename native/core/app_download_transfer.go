@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -56,18 +58,32 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 		bundle.assets = []nativeDownloadAsset{{address: media.URL, name: entry}}
 	}
 	directory := manager.jobDirectory(job)
-	identity := entry + "\x00" + media.URL + "\x00" + hex.EncodeToString(media.CENCKey) + "\x00" + strconv.Itoa(bundle.quality)
+	hasher := sha256.New()
+	var sep [1]byte
+	_, _ = io.WriteString(hasher, entry)
+	_, _ = hasher.Write(sep[:])
+	_, _ = io.WriteString(hasher, media.URL)
+	_, _ = hasher.Write(sep[:])
+	_, _ = io.WriteString(hasher, hex.EncodeToString(media.CENCKey))
+	_, _ = hasher.Write(sep[:])
+	_, _ = io.WriteString(hasher, strconv.Itoa(bundle.quality))
 	if hls {
 		for _, asset := range bundle.assets {
-			identity += "\x00" + asset.address + "\x00" + string(asset.data)
+			_, _ = hasher.Write(sep[:])
+			_, _ = io.WriteString(hasher, asset.address)
+			_, _ = hasher.Write(sep[:])
+			_, _ = hasher.Write(asset.data)
 		}
 		encoded, _ := json.Marshal(bundle.playlists)
-		identity += "\x00" + string(encoded)
+		_, _ = hasher.Write(sep[:])
+		_, _ = hasher.Write(encoded)
 	}
-	fingerprint := sha256.Sum256([]byte(identity))
+	var fingerprint [sha256.Size]byte
+	hasher.Sum(fingerprint[:0])
+	fingerprintHex := hex.EncodeToString(fingerprint[:])
 	marker := filepath.Join(directory, ".bundle")
 	previous, _ := os.ReadFile(marker)
-	if len(previous) > 0 && string(previous) != hex.EncodeToString(fingerprint[:]) {
+	if len(previous) > 0 && string(previous) != fingerprintHex {
 		if err := os.RemoveAll(directory); err != nil {
 			return nativeDownloadResult{}, errors.New("无法替换旧的下载文件")
 		}
@@ -75,40 +91,111 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nativeDownloadResult{}, errors.New("无法创建下载文件，请检查存储空间")
 	}
-	if err := nativeDownloadWrite(marker, []byte(hex.EncodeToString(fingerprint[:]))); err != nil {
+	if err := nativeDownloadWrite(marker, []byte(fingerprintHex)); err != nil {
 		return nativeDownloadResult{}, err
 	}
 	var completedBytes int64
-	for index, asset := range bundle.assets {
-		if err := ctx.Err(); err != nil {
-			return nativeDownloadResult{}, err
+	if hls && len(bundle.assets) > 1 {
+		totalAssets := len(bundle.assets)
+		workers := min(4, totalAssets)
+		workCtx, cancelWork := context.WithCancel(ctx)
+		defer cancelWork()
+		tasks := make(chan int, totalAssets)
+		for index := range bundle.assets {
+			tasks <- index
 		}
-		target := filepath.Join(directory, asset.name)
-		var size int64
-		if asset.data != nil {
-			err = nativeDownloadWrite(target, asset.data)
-			size = int64(len(asset.data))
-		} else {
-			size, err = manager.downloadFile(ctx, asset.address, media.Referer, target, asset.key, func(received, total int64) {
-				progress := 0.0
-				if total > 0 {
-					progress = min(1, float64(received)/float64(total))
-				}
-				if hls {
-					progress = (float64(index) + progress) / float64(len(bundle.assets))
-				}
-				overallTotal := int64(0)
-				if !hls {
-					overallTotal = total
-				}
-				manager.progress(job.ID, completedBytes+received, overallTotal, progress)
-			})
+		close(tasks)
+		var (
+			doneCount    atomic.Int64
+			doneBytes    atomic.Int64
+			lastReportNs atomic.Int64
+			firstErrMu   sync.Mutex
+			firstErr     error
+			wg           sync.WaitGroup
+		)
+		setErr := func(e error) {
+			firstErrMu.Lock()
+			if firstErr == nil {
+				firstErr = e
+				cancelWork()
+			}
+			firstErrMu.Unlock()
 		}
-		if err != nil {
-			return nativeDownloadResult{}, err
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for index := range tasks {
+					if workCtx.Err() != nil {
+						return
+					}
+					asset := bundle.assets[index]
+					target := filepath.Join(directory, asset.name)
+					var size int64
+					var assetErr error
+					if asset.data != nil {
+						assetErr = writeNativeCacheFile(target, asset.data)
+						size = int64(len(asset.data))
+					} else {
+						size, assetErr = manager.downloadSegment(workCtx, asset.address, media.Referer, target, asset.key)
+					}
+					if assetErr != nil {
+						setErr(assetErr)
+						return
+					}
+					curBytes := doneBytes.Add(size)
+					curCount := doneCount.Add(1)
+					now := time.Now().UnixNano()
+					prev := lastReportNs.Load()
+					if curCount == int64(totalAssets) || (now-prev >= int64(150*time.Millisecond) && lastReportNs.CompareAndSwap(prev, now)) {
+						manager.progress(job.ID, curBytes, 0, float64(curCount)/float64(totalAssets))
+					}
+				}
+			}()
 		}
-		completedBytes += size
-		manager.progress(job.ID, completedBytes, 0, float64(index+1)/float64(len(bundle.assets)))
+		wg.Wait()
+		if firstErr != nil {
+			return nativeDownloadResult{}, firstErr
+		}
+		completedBytes = doneBytes.Load()
+	} else {
+		var lastReport time.Time
+		for index, asset := range bundle.assets {
+			if err := ctx.Err(); err != nil {
+				return nativeDownloadResult{}, err
+			}
+			target := filepath.Join(directory, asset.name)
+			var size int64
+			if asset.data != nil {
+				err = nativeDownloadWrite(target, asset.data)
+				size = int64(len(asset.data))
+			} else {
+				size, err = manager.downloadFile(ctx, asset.address, media.Referer, target, asset.key, func(received, total int64) {
+					now := time.Now()
+					if received < total && !lastReport.IsZero() && now.Sub(lastReport) < 150*time.Millisecond {
+						return
+					}
+					lastReport = now
+					progress := 0.0
+					if total > 0 {
+						progress = min(1, float64(received)/float64(total))
+					}
+					if hls {
+						progress = (float64(index) + progress) / float64(len(bundle.assets))
+					}
+					overallTotal := int64(0)
+					if !hls {
+						overallTotal = total
+					}
+					manager.progress(job.ID, completedBytes+received, overallTotal, progress)
+				})
+			}
+			if err != nil {
+				return nativeDownloadResult{}, err
+			}
+			completedBytes += size
+			manager.progress(job.ID, completedBytes, 0, float64(index+1)/float64(len(bundle.assets)))
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nativeDownloadResult{}, err
@@ -120,6 +207,111 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 	}
 	manager.progress(job.ID, completedBytes, completedBytes, 1)
 	return nativeDownloadResult{file: entry, key: hex.EncodeToString(media.CENCKey), quality: bundle.quality}, nil
+}
+
+func (manager *nativeDownloads) downloadSegment(ctx context.Context, address, referer, target string, key bool) (int64, error) {
+	if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() && info.Size() > 0 && (!key || info.Size() == 16) {
+		return info.Size(), nil
+	}
+	if !IsProviderHTTPMediaURL(address) {
+		return 0, errors.New("媒体下载地址无效")
+	}
+	requestCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	inactivity := time.AfterFunc(30*time.Second, cancel)
+	defer inactivity.Stop()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, address, nil)
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("User-Agent", UserAgent)
+	request.Header.Set("Referer", referer)
+	request.Header.Set("Accept-Encoding", "identity")
+	client := *manager.engine.downloader.client
+	client.Timeout = 0
+	response, err := manager.engine.downloader.doMediaRequestWithClient(request, &client)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if requestCtx.Err() != nil {
+			return 0, errors.New("下载连接 30 秒没有响应，请检查网络后继续")
+		}
+		var transport *url.Error
+		if errors.As(err, &transport) {
+			return 0, fmt.Errorf("下载连接失败：%w", transport.Err)
+		}
+		return 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+		return 0, nativeDownloadError(response.StatusCode)
+	}
+	if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+		return 0, errors.New("服务器返回了压缩媒体响应，无法安全续传")
+	}
+	contentType := strings.ToLower(response.Header.Get("Content-Type"))
+	if !key && (strings.Contains(contentType, "text/html") || strings.Contains(contentType, "application/json")) {
+		return 0, fmt.Errorf("下载地址返回的类型是 %s，不是视频，请刷新下载地址后重试", Truncate(contentType, 64))
+	}
+	total := response.ContentLength
+	if key && total > 64 {
+		return 0, errors.New("视频密钥格式无效")
+	}
+	partPath := target + ".part"
+	file, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return 0, errors.New("无法写入下载文件，请检查存储空间")
+	}
+	buf := getStreamCopyBuffer()
+	defer putStreamCopyBuffer(buf)
+	buffer := buf[:]
+	var received int64
+	for {
+		n, readErr := response.Body.Read(buffer)
+		if n > 0 {
+			if key && received+int64(n) > 64 {
+				err = errors.New("视频密钥过大")
+				break
+			}
+			written, writeErr := file.Write(buffer[:n])
+			received += int64(written)
+			if writeErr != nil || written != n {
+				err = errors.New("写入下载文件失败，请检查剩余空间")
+				break
+			}
+			inactivity.Reset(30 * time.Second)
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				err = errors.New("媒体文件未接收完整，点击继续下载")
+			}
+			break
+		}
+	}
+	if err == nil {
+		err = requestCtx.Err()
+	}
+	if err == nil && (received == 0 || (total >= 0 && received != total)) {
+		err = errors.New("媒体文件未接收完整，点击继续下载")
+	}
+	if err == nil && key && received != 16 {
+		err = errors.New("视频密钥长度无效")
+	}
+	closeErr := file.Close()
+	if err != nil {
+		_ = os.Remove(partPath)
+		return received, err
+	}
+	if closeErr != nil {
+		_ = os.Remove(partPath)
+		return received, closeErr
+	}
+	if err = os.Rename(partPath, target); err != nil {
+		_ = os.Remove(partPath)
+		return received, err
+	}
+	return received, nil
 }
 
 func nativeDownloadValidator(header http.Header) string {
@@ -257,7 +449,9 @@ func (manager *nativeDownloads) downloadFileAttempt(ctx context.Context, address
 		return 0, false, errors.New("无法写入下载文件，请检查存储空间")
 	}
 	received := offset
-	buffer := make([]byte, 64<<10)
+	buf := getStreamCopyBuffer()
+	defer putStreamCopyBuffer(buf)
+	buffer := buf[:]
 	for {
 		n, readErr := response.Body.Read(buffer)
 		if n > 0 {

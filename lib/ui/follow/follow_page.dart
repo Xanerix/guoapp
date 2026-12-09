@@ -14,6 +14,7 @@ import '../shell/app_shell.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/label_fit.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pull_refresh.dart';
@@ -762,7 +763,7 @@ class _FollowPageState extends State<FollowPage> {
       caption = tr('已看完');
     } else {
       final long = tr('看到第 {0} 集 / 共 {1} 集', [watch.episode, total]);
-      caption = total > 0 && _fits(context, long, width)
+      caption = total > 0 && labelFits(context, long, width)
           ? long
           : tr('看到第 {0} 集', [watch.episode]);
     }
@@ -791,21 +792,4 @@ class _FollowPageState extends State<FollowPage> {
     );
   }
 
-  bool _fits(BuildContext context, String text, double width) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: DefaultTextStyle.of(context).style.copyWith(
-          fontSize: AppScope.of(context).television ? 13 : 12,
-          height: 1.3,
-        ),
-      ),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final fits = painter.width <= width - 4;
-    painter.dispose();
-    return fits;
-  }
 }

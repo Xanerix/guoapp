@@ -53,10 +53,16 @@ type nativeMemoryCoverCall struct {
 	err  error
 }
 
+var (
+	coverAESBlock, _ = aes.NewCipher([]byte("f5d965df75336270"))
+	coverAESIV       = []byte("97b60394abc2fbe1")
+	coverXORKey      = []byte("2019ysapp7527")
+)
+
 type nativeCoverCache struct {
 	directory     string
 	downloader    *Downloader
-	mu            sync.Mutex
+	mu            sync.RWMutex
 	scanMu        sync.Mutex
 	scanned       bool
 	dirReady      bool
@@ -72,6 +78,13 @@ type nativeCoverCache struct {
 	limit         int64
 }
 
+func (cache *nativeCoverCache) coverPath(key string, heic bool) string {
+	if heic {
+		return filepath.Join(cache.directory, key+".heic")
+	}
+	return filepath.Join(cache.directory, key+".img")
+}
+
 func newNativeCoverCache(directory string, downloader *Downloader) *nativeCoverCache {
 	return &nativeCoverCache{
 		directory: filepath.Join(directory, "covers-v1"), downloader: downloader,
@@ -85,12 +98,12 @@ func newNativeCoverCache(directory string, downloader *Downloader) *nativeCoverC
 func (cache *nativeCoverCache) scan() {
 	cache.scanMu.Lock()
 	defer cache.scanMu.Unlock()
-	cache.mu.Lock()
+	cache.mu.RLock()
 	if cache.scanned {
-		cache.mu.Unlock()
+		cache.mu.RUnlock()
 		return
 	}
-	cache.mu.Unlock()
+	cache.mu.RUnlock()
 	files, err := os.ReadDir(cache.directory)
 	if err != nil {
 		cache.mu.Lock()
@@ -98,16 +111,36 @@ func (cache *nativeCoverCache) scan() {
 		cache.mu.Unlock()
 		return
 	}
-	scanned := make(map[string]nativeCoverEntry, len(files))
+	hasV2 := false
 	for _, file := range files {
-		if strings.HasPrefix(file.Name(), ".decode-") && !file.IsDir() {
+		if file.Name() == ".v2" && !file.IsDir() {
+			hasV2 = true
+			break
+		}
+	}
+	scanned := make(map[string]nativeCoverEntry, len(files))
+	var legacyImgKeys []string
+	for _, file := range files {
+		name := file.Name()
+		if name == ".v2" {
+			continue
+		}
+		if strings.HasPrefix(name, ".decode-") && !file.IsDir() {
 			if info, err := file.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
-				_ = os.Remove(filepath.Join(cache.directory, file.Name()))
+				_ = os.Remove(filepath.Join(cache.directory, name))
 			}
 			continue
 		}
-		key, valid := strings.CutSuffix(file.Name(), ".img")
-		if !valid || len(key) != 64 || file.IsDir() {
+		if file.IsDir() {
+			continue
+		}
+		heic := false
+		key, valid := strings.CutSuffix(name, ".img")
+		if !valid {
+			key, valid = strings.CutSuffix(name, ".heic")
+			heic = valid
+		}
+		if !valid || len(key) != 64 {
 			continue
 		}
 		if _, err := hex.DecodeString(key); err != nil {
@@ -117,7 +150,17 @@ func (cache *nativeCoverCache) scan() {
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > nativeCoverMaxBytes {
 			continue
 		}
-		scanned[key] = nativeCoverEntry{size: info.Size(), updatedAt: info.ModTime(), usedAt: info.ModTime()}
+		entry := nativeCoverEntry{
+			size:      info.Size(),
+			updatedAt: info.ModTime(),
+			usedAt:    info.ModTime(),
+			heic:      heic,
+			heicKnown: heic || hasV2,
+		}
+		scanned[key] = entry
+		if !entry.heicKnown {
+			legacyImgKeys = append(legacyImgKeys, key)
+		}
 	}
 	cache.mu.Lock()
 	if !cache.scanned {
@@ -133,6 +176,41 @@ func (cache *nativeCoverCache) scan() {
 	evicted := cache.collectPruneLocked("")
 	cache.mu.Unlock()
 	cache.removeFiles(evicted)
+	if !hasV2 {
+		cache.migrateLegacyHEIC(legacyImgKeys)
+	}
+}
+
+func (cache *nativeCoverCache) promoteLegacyHEIC(key, imgPath string) bool {
+	heicPath := cache.coverPath(key, true)
+	if os.Rename(imgPath, heicPath) == nil {
+		return true
+	}
+	_, err := os.Stat(heicPath)
+	return err == nil
+}
+
+func (cache *nativeCoverCache) migrateLegacyHEIC(keys []string) {
+	for _, key := range keys {
+		imgPath := cache.coverPath(key, false)
+		heic, err := probeHEICFile(imgPath)
+		if err != nil {
+			continue
+		}
+		if heic && !cache.promoteLegacyHEIC(key, imgPath) {
+			continue
+		}
+		cache.mu.Lock()
+		if entry, exists := cache.entries[key]; exists && !entry.heicKnown {
+			entry.heic = heic
+			entry.heicKnown = true
+			cache.entries[key] = entry
+		}
+		cache.mu.Unlock()
+	}
+	if file, err := os.OpenFile(filepath.Join(cache.directory, ".v2"), os.O_CREATE|os.O_WRONLY, 0600); err == nil {
+		_ = file.Close()
+	}
 }
 
 func probeHEICFile(filePath string) (bool, error) {
@@ -150,25 +228,38 @@ func probeHEICFile(filePath string) (bool, error) {
 }
 
 func (cache *nativeCoverCache) isHEIC(key, filePath string) (bool, error) {
-	cache.mu.Lock()
+	cache.mu.RLock()
 	if entry, found := cache.entries[key]; found && entry.heicKnown {
 		heic := entry.heic
-		cache.mu.Unlock()
+		cache.mu.RUnlock()
 		return heic, nil
 	}
-	cache.mu.Unlock()
+	cache.mu.RUnlock()
 	heic, err := probeHEICFile(filePath)
 	if err != nil {
 		return false, err
 	}
 	cache.mu.Lock()
-	if entry, found := cache.entries[key]; found {
+	if entry, found := cache.entries[key]; found && (!heic || entry.heic) {
 		entry.heic = heic
 		entry.heicKnown = true
 		cache.entries[key] = entry
 	}
 	cache.mu.Unlock()
 	return heic, nil
+}
+
+func coverKeyDigest(source, cover, referer string) string {
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, source)
+	var sep [1]byte
+	_, _ = hasher.Write(sep[:])
+	_, _ = io.WriteString(hasher, cover)
+	_, _ = hasher.Write(sep[:])
+	_, _ = io.WriteString(hasher, referer)
+	var sum [sha256.Size]byte
+	hasher.Sum(sum[:0])
+	return hex.EncodeToString(sum[:])
 }
 
 func (cache *nativeCoverCache) coverKey(drama LibraryDrama) (string, string, string, bool) {
@@ -185,8 +276,7 @@ func (cache *nativeCoverCache) coverKey(drama LibraryDrama) (string, string, str
 		source = SourceFromDramaID(drama.ID)
 	}
 	referer := nativeCoverReferer(cache.downloader, source, cover)
-	digest := sha256.Sum256([]byte(source + "\x00" + cover + "\x00" + referer))
-	return hex.EncodeToString(digest[:]), cover, referer, true
+	return coverKeyDigest(source, cover, referer), cover, referer, true
 }
 
 func (cache *nativeCoverCache) cachedPaths(dramas []LibraryDrama) map[string]string {
@@ -194,7 +284,76 @@ func (cache *nativeCoverCache) cachedPaths(dramas []LibraryDrama) map[string]str
 		return nil
 	}
 	now := time.Now()
-	var result map[string]string
+	type coverCandidate struct {
+		resultKey string
+		cacheKey  string
+	}
+	cache.mu.RLock()
+	scanned := cache.scanned
+	if scanned && len(cache.entries) == 0 {
+		cache.mu.RUnlock()
+		return nil
+	}
+	var repairOverrides map[string]string
+	if len(cache.repairs) > 0 {
+		for _, drama := range dramas {
+			if drama.ID == "" {
+				continue
+			}
+			if repair := cache.repairs[drama.ID]; repair != nil && repair.address != "" {
+				if repairOverrides == nil {
+					repairOverrides = make(map[string]string, 4)
+				}
+				repairOverrides[drama.ID] = repair.address
+			}
+		}
+	}
+	cache.mu.RUnlock()
+
+	type sourceMeta struct {
+		incognito bool
+		refererFn CoverRefererProvider
+		baseRef   string
+	}
+	var lastSource string
+	var lastMeta sourceMeta
+	var sourceCache map[string]sourceMeta
+	lookupSource := func(source string) sourceMeta {
+		if source == lastSource && lastSource != "" {
+			return lastMeta
+		}
+		if sourceCache != nil {
+			if meta, ok := sourceCache[source]; ok {
+				lastSource, lastMeta = source, meta
+				return meta
+			}
+		}
+		meta := sourceMeta{incognito: cache.downloader.isIncognito(source)}
+		if !meta.incognito {
+			if p, ok := cache.downloader.provider(source); ok {
+				if rp, ok := providerAs[CoverRefererProvider](p); ok {
+					meta.refererFn = rp
+				}
+			}
+			if meta.refererFn == nil {
+				meta.baseRef = cache.downloader.providerBaseURL(source) + "/"
+			}
+		}
+		if lastSource != "" {
+			if sourceCache == nil {
+				sourceCache = make(map[string]sourceMeta, 4)
+				sourceCache[lastSource] = lastMeta
+			}
+			sourceCache[source] = meta
+		}
+		lastSource, lastMeta = source, meta
+		return meta
+	}
+
+	candidates := make([]coverCandidate, 0, len(dramas))
+	hasher := sha256.New()
+	var sep [1]byte
+	var sum [sha256.Size]byte
 	for _, drama := range dramas {
 		if drama.ID == "" || drama.Cover == "" {
 			continue
@@ -203,28 +362,111 @@ func (cache *nativeCoverCache) cachedPaths(dramas []LibraryDrama) map[string]str
 		if source == "" {
 			source = SourceFromDramaID(drama.ID)
 		}
-		if cache.downloader.isIncognito(source) {
+		meta := lookupSource(source)
+		if meta.incognito {
 			continue
 		}
 		originalCover := drama.Cover
-		cache.mu.Lock()
-		if repair := cache.repairs[drama.ID]; repair != nil && repair.address != "" {
-			drama.Cover = repair.address
+		if repairOverrides != nil {
+			if repaired, ok := repairOverrides[drama.ID]; ok {
+				drama.Cover = repaired
+			}
 		}
-		cache.mu.Unlock()
-		key, _, _, ok := cache.coverKey(drama)
-		if !ok {
+		cover := cache.downloader.repairCover(drama)
+		address, err := url.Parse(cover)
+		if err != nil || !ValidNativeCoverURL(address) {
 			continue
 		}
-		filePath := filepath.Join(cache.directory, key+".img")
-		cache.mu.Lock()
-		entry, found := cache.entries[key]
-		scanned := cache.scanned
-		cache.mu.Unlock()
+		referer := meta.baseRef
+		if meta.refererFn != nil {
+			referer = meta.refererFn.CoverReferer(cover)
+		}
+		hasher.Reset()
+		_, _ = io.WriteString(hasher, source)
+		_, _ = hasher.Write(sep[:])
+		_, _ = io.WriteString(hasher, cover)
+		_, _ = hasher.Write(sep[:])
+		_, _ = io.WriteString(hasher, referer)
+		hasher.Sum(sum[:0])
+		candidates = append(candidates, coverCandidate{
+			resultKey: drama.ID + "\x00" + originalCover,
+			cacheKey:  hex.EncodeToString(sum[:]),
+		})
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	var result map[string]string
+	var needProbe []coverCandidate
+	var needStat []coverCandidate
+	dirPrefix := cache.directory + string(os.PathSeparator)
+
+	cache.mu.RLock()
+	scanned = cache.scanned
+	for _, cand := range candidates {
+		entry, found := cache.entries[cand.cacheKey]
 		if !found {
-			if scanned {
+			if !scanned {
+				needStat = append(needStat, cand)
+			}
+			continue
+		}
+		age := now.Sub(entry.updatedAt)
+		if age < 0 || age >= nativeCoverTTL {
+			continue
+		}
+		if !entry.heicKnown {
+			needProbe = append(needProbe, cand)
+			continue
+		}
+		if entry.heic {
+			continue
+		}
+		if result == nil {
+			result = make(map[string]string, min(len(candidates), 64))
+		}
+		result[cand.resultKey] = dirPrefix + cand.cacheKey + ".img"
+	}
+	cache.mu.RUnlock()
+
+	if len(needProbe) > 0 || len(needStat) > 0 {
+		type probedUpdate struct {
+			key   string
+			entry nativeCoverEntry
+			drop  bool
+		}
+		updates := make([]probedUpdate, 0, len(needProbe)+len(needStat))
+		for _, cand := range needProbe {
+			filePath := dirPrefix + cand.cacheKey + ".img"
+			heic, err := probeHEICFile(filePath)
+			if err != nil {
+				if _, heicErr := os.Stat(cache.coverPath(cand.cacheKey, true)); heicErr == nil {
+					updates = append(updates, probedUpdate{
+						key:   cand.cacheKey,
+						entry: nativeCoverEntry{heic: true, heicKnown: true, usedAt: now},
+					})
+				} else {
+					updates = append(updates, probedUpdate{key: cand.cacheKey, drop: true})
+				}
 				continue
 			}
+			if heic && !cache.promoteLegacyHEIC(cand.cacheKey, filePath) {
+				continue
+			}
+			updates = append(updates, probedUpdate{
+				key:   cand.cacheKey,
+				entry: nativeCoverEntry{heic: heic, heicKnown: true, usedAt: now},
+			})
+			if !heic {
+				if result == nil {
+					result = make(map[string]string, 16)
+				}
+				result[cand.resultKey] = filePath
+			}
+		}
+		for _, cand := range needStat {
+			filePath := dirPrefix + cand.cacheKey + ".img"
 			info, err := os.Stat(filePath)
 			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > nativeCoverMaxBytes {
 				continue
@@ -237,69 +479,50 @@ func (cache *nativeCoverCache) cachedPaths(dramas []LibraryDrama) map[string]str
 			if err != nil {
 				continue
 			}
-			entry = nativeCoverEntry{
-				size:      info.Size(),
-				updatedAt: info.ModTime(),
-				usedAt:    now,
-				heic:      heic,
-				heicKnown: true,
+			if heic && !cache.promoteLegacyHEIC(cand.cacheKey, filePath) {
+				continue
 			}
+			updates = append(updates, probedUpdate{
+				key: cand.cacheKey,
+				entry: nativeCoverEntry{
+					size:      info.Size(),
+					updatedAt: info.ModTime(),
+					usedAt:    now,
+					heic:      heic,
+					heicKnown: true,
+				},
+			})
+			if !heic {
+				if result == nil {
+					result = make(map[string]string, 16)
+				}
+				result[cand.resultKey] = filePath
+			}
+		}
+		if len(updates) > 0 {
 			cache.mu.Lock()
-			if existing, exists := cache.entries[key]; !exists {
-				cache.entries[key] = entry
-				cache.size += entry.size
-			} else if !existing.heicKnown {
-				existing.heic = heic
-				existing.heicKnown = true
-				cache.entries[key] = existing
-			}
-			cache.mu.Unlock()
-			if heic {
-				continue
-			}
-		} else {
-			age := now.Sub(entry.updatedAt)
-			if age < 0 || age >= nativeCoverTTL {
-				continue
-			}
-			if !entry.heicKnown {
-				heic, err := probeHEICFile(filePath)
-				if err != nil {
-					cache.mu.Lock()
-					if current, still := cache.entries[key]; still {
-						delete(cache.entries, key)
+			for _, u := range updates {
+				if u.drop {
+					if current, still := cache.entries[u.key]; still && !current.heicKnown {
+						delete(cache.entries, u.key)
 						cache.size -= current.size
 					}
-					cache.mu.Unlock()
 					continue
 				}
-				entry.heic = heic
-				entry.heicKnown = true
-				cache.mu.Lock()
-				if current, still := cache.entries[key]; still {
-					current.heic = heic
-					current.heicKnown = true
-					current.usedAt = now
-					cache.entries[key] = current
+				if existing, exists := cache.entries[u.key]; exists {
+					if !existing.heicKnown {
+						existing.heic = u.entry.heic
+						existing.heicKnown = true
+						existing.usedAt = u.entry.usedAt
+						cache.entries[u.key] = existing
+					}
+				} else if u.entry.size > 0 {
+					cache.entries[u.key] = u.entry
+					cache.size += u.entry.size
 				}
-				cache.mu.Unlock()
-			} else if _, err := os.Stat(filePath); err != nil {
-				cache.mu.Lock()
-				if current, still := cache.entries[key]; still {
-					delete(cache.entries, key)
-					cache.size -= current.size
-				}
-				cache.mu.Unlock()
-				continue
 			}
-			if entry.heic {
-				continue
-			}
+			cache.mu.Unlock()
 		}
-		if result == nil {
-			result = make(map[string]string, min(len(dramas), 64))
-		}
-		result[drama.ID+"\x00"+originalCover] = filePath
 	}
 	return result
 }
@@ -328,15 +551,14 @@ func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama LibraryDra
 		source = SourceFromDramaID(drama.ID)
 	}
 	referer := nativeCoverReferer(cache.downloader, source, drama.Cover)
-	digest := sha256.Sum256([]byte(source + "\x00" + drama.Cover + "\x00" + referer))
-	key := hex.EncodeToString(digest[:])
-	filePath := filepath.Join(cache.directory, key+".img")
-	cache.mu.Lock()
+	key := coverKeyDigest(source, drama.Cover, referer)
+	cache.mu.RLock()
 	entry, found := cache.entries[key]
 	scanned := cache.scanned
-	cache.mu.Unlock()
+	cache.mu.RUnlock()
 	fallback := ""
 	if found {
+		filePath := cache.coverPath(key, entry.heic)
 		if info, err := os.Stat(filePath); err == nil && info.Mode().IsRegular() && info.Size() == entry.size {
 			now := time.Now()
 			age := now.Sub(entry.updatedAt)
@@ -361,12 +583,23 @@ func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama LibraryDra
 			cache.mu.Unlock()
 		}
 	} else if !scanned {
-		if info, err := os.Stat(filePath); err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= nativeCoverMaxBytes {
+		for _, candidateHEIC := range [2]bool{false, true} {
+			filePath := cache.coverPath(key, candidateHEIC)
+			info, err := os.Stat(filePath)
+			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > nativeCoverMaxBytes {
+				continue
+			}
 			now := time.Now()
 			age := now.Sub(info.ModTime())
 			cache.mu.Lock()
 			if _, exists := cache.entries[key]; !exists {
-				cache.entries[key] = nativeCoverEntry{size: info.Size(), updatedAt: info.ModTime(), usedAt: now}
+				cache.entries[key] = nativeCoverEntry{
+					size:      info.Size(),
+					updatedAt: info.ModTime(),
+					usedAt:    now,
+					heic:      candidateHEIC,
+					heicKnown: candidateHEIC,
+				}
 				cache.size += info.Size()
 			}
 			cache.mu.Unlock()
@@ -376,6 +609,7 @@ func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama LibraryDra
 			if !force {
 				fallback = filePath
 			}
+			break
 		}
 	}
 	cache.mu.Lock()
@@ -450,10 +684,11 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
-	filePath := filepath.Join(cache.directory, key+".img")
+	var filePath string
 	heic := false
 	if err == nil {
 		heic = isHEICImage(data)
+		filePath = cache.coverPath(key, heic)
 		err = cache.writeCoverFile(filePath, data)
 	}
 	if err != nil && fallback != "" {
@@ -462,9 +697,15 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 		}
 	}
 	var evicted []string
+	var oldAltPath string
 	cache.mu.Lock()
 	if err == nil && call.path == "" {
-		cache.size -= cache.entries[key].size
+		if prev, exists := cache.entries[key]; exists {
+			cache.size -= prev.size
+			if prev.heic != heic {
+				oldAltPath = cache.coverPath(key, prev.heic)
+			}
+		}
 		now := time.Now()
 		cache.entries[key] = nativeCoverEntry{
 			size:      int64(len(data)),
@@ -481,6 +722,9 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 	delete(cache.pending, key)
 	close(call.done)
 	cache.mu.Unlock()
+	if oldAltPath != "" {
+		_ = os.Remove(oldAltPath)
+	}
 	cache.removeFiles(evicted)
 	if err != nil {
 		cache.downloader.recordDiagnostic(diagnosticEvent{Event: "cover_failed", Source: drama.Source, DramaID: drama.ID, Message: err.Error()})
@@ -544,12 +788,26 @@ func nativeDecodeCover(data []byte) []byte {
 	if bytes.HasPrefix(encrypted, []byte("Salted__")) && len(encrypted) > 16 {
 		encrypted = encrypted[16:]
 	}
-	if len(encrypted) > 0 {
-		block, err := aes.NewCipher([]byte("f5d965df75336270"))
-		if err == nil {
-			plain := make([]byte, (len(encrypted)+aes.BlockSize-1)/aes.BlockSize*aes.BlockSize)
-			copy(plain, encrypted)
-			cipher.NewCBCDecrypter(block, []byte("97b60394abc2fbe1")).CryptBlocks(plain, plain)
+	if len(encrypted) > 0 && coverAESBlock != nil {
+		aligned := (len(encrypted) + aes.BlockSize - 1) / aes.BlockSize * aes.BlockSize
+		var probeBuf [256]byte
+		probeAligned := min(aligned, len(probeBuf))
+		probeSrc := min(len(encrypted), probeAligned)
+		copy(probeBuf[:probeSrc], encrypted[:probeSrc])
+		cipher.NewCBCDecrypter(coverAESBlock, coverAESIV).CryptBlocks(probeBuf[:probeAligned], probeBuf[:probeAligned])
+		probeSlice := probeBuf[:probeSrc]
+		if len(encrypted) <= len(probeBuf) {
+			if unpadded, err := Pkcs7Unpad(probeSlice, aes.BlockSize); err == nil {
+				probeSlice = unpadded
+			}
+			if nativeIsCoverImage(probeSlice) {
+				return append([]byte(nil), probeSlice...)
+			}
+		} else if nativeIsCoverImage(probeSlice) {
+			plain := make([]byte, aligned)
+			copy(plain[:probeAligned], probeBuf[:probeAligned])
+			copy(plain[probeAligned:], encrypted[probeAligned:])
+			cipher.NewCBCDecrypter(coverAESBlock, encrypted[probeAligned-aes.BlockSize:probeAligned]).CryptBlocks(plain[probeAligned:], plain[probeAligned:])
 			plain = plain[:len(encrypted)]
 			if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
 				plain = unpadded
@@ -559,12 +817,15 @@ func nativeDecodeCover(data []byte) []byte {
 			}
 		}
 	}
-	plain := append([]byte(nil), data...)
-	key := []byte("2019ysapp7527")
-	for index := 0; index < min(100, len(plain)); index++ {
-		plain[index] ^= key[index%len(key)]
+	var xorProbe [100]byte
+	xorLen := min(len(xorProbe), len(data))
+	for index := 0; index < xorLen; index++ {
+		xorProbe[index] = data[index] ^ coverXORKey[index%len(coverXORKey)]
 	}
-	if nativeIsCoverImage(plain) {
+	if nativeIsCoverImage(xorProbe[:xorLen]) {
+		plain := make([]byte, len(data))
+		copy(plain[:xorLen], xorProbe[:xorLen])
+		copy(plain[xorLen:], data[xorLen:])
 		return plain
 	}
 	if image, ok := nativeDecodeSingleByteXORCover(data); ok {
@@ -658,6 +919,8 @@ func (cache *nativeCoverCache) collectPruneLocked(keep string) []string {
 	if cache.size <= cache.limit && len(cache.entries) <= nativeCoverCacheEntries {
 		return nil
 	}
+	targetBytes := cache.limit * 9 / 10
+	targetEntries := nativeCoverCacheEntries * 9 / 10
 	keys := make([]string, 0, len(cache.entries))
 	for key := range cache.entries {
 		if key != keep {
@@ -667,12 +930,13 @@ func (cache *nativeCoverCache) collectPruneLocked(keep string) []string {
 	sort.Slice(keys, func(i, j int) bool { return cache.entries[keys[i]].usedAt.Before(cache.entries[keys[j]].usedAt) })
 	var evicted []string
 	for _, key := range keys {
-		if cache.size <= cache.limit && len(cache.entries) <= nativeCoverCacheEntries {
+		if cache.size <= targetBytes && len(cache.entries) <= targetEntries {
 			break
 		}
-		cache.size -= cache.entries[key].size
+		entry := cache.entries[key]
+		cache.size -= entry.size
 		delete(cache.entries, key)
-		evicted = append(evicted, filepath.Join(cache.directory, key+".img"))
+		evicted = append(evicted, cache.coverPath(key, entry.heic))
 	}
 	return evicted
 }
@@ -760,6 +1024,8 @@ func (cache *nativeCoverCache) pruneMemory(keep string) {
 	if cache.memorySize <= nativeCoverMemoryBytes && len(cache.memory) <= nativeCoverMemoryEntries {
 		return
 	}
+	targetBytes := int64(nativeCoverMemoryBytes) * 9 / 10
+	targetEntries := nativeCoverMemoryEntries * 9 / 10
 	keys := make([]string, 0, len(cache.memory))
 	for key := range cache.memory {
 		if key != keep {
@@ -768,7 +1034,7 @@ func (cache *nativeCoverCache) pruneMemory(keep string) {
 	}
 	sort.Slice(keys, func(i, j int) bool { return cache.memory[keys[i]].usedAt.Before(cache.memory[keys[j]].usedAt) })
 	for _, key := range keys {
-		if cache.memorySize <= nativeCoverMemoryBytes && len(cache.memory) <= nativeCoverMemoryEntries {
+		if cache.memorySize <= targetBytes && len(cache.memory) <= targetEntries {
 			break
 		}
 		cache.memorySize -= int64(len(cache.memory[key].data))

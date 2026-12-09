@@ -118,9 +118,17 @@ func TestNativeIncognitoPreventsDiskWritesAndClearsMemory(t *testing.T) {
 		t.Fatalf("expected memory cover in all incognito: %v", normalCoverAll)
 	}
 
+	_ = engine.dramaSearchText(LibraryDrama{ID: adultDrama.ID, Title: adultDrama.Title, Tags: []string{"都市"}})
+	if !strings.Contains(engine.dramaSearchText(LibraryDrama{ID: adultDrama.ID, Title: adultDrama.Title, Tags: []string{"古装"}}), "古装") {
+		t.Fatalf("expected updated tag with same count to refresh search cache")
+	}
+
 	engine.syncIncognito("off", true)
 	if len(engine.catalogs["adult1"]) != 0 {
 		t.Fatalf("expected adult memory catalog to be cleared")
+	}
+	if len(engine.searchCache) != 0 {
+		t.Fatalf("expected search cache to be cleared")
 	}
 	if len(engine.covers.memory) != 0 {
 		t.Fatalf("expected memory covers to be cleared")

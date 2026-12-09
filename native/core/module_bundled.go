@@ -80,7 +80,7 @@ func (d *Downloader) installBundledModulesLocked() {
 		if removed[id] {
 			continue
 		}
-		if installed, err := readModule(filepath.Join(d.moduleRoot(), id)); err == nil &&
+		if installed, err := readModuleManifest(filepath.Join(d.moduleRoot(), id)); err == nil &&
 			!newerModuleVersion(module.manifest.Version, installed.manifest.Version) {
 			continue
 		}

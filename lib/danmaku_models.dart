@@ -1,5 +1,7 @@
 import 'app_language.dart';
 
+final _danmakuControlChars = RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]');
+
 const danmakuWindowMs = 30000;
 const danmakuLifetimeMs = 8000;
 const danmakuMaxDurationMs = 86400000;
@@ -60,9 +62,7 @@ class DanmakuPage {
           seen.contains(id)) {
         continue;
       }
-      final cleaned = text
-          .replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]'), ' ')
-          .trim();
+      final cleaned = text.replaceAll(_danmakuControlChars, ' ').trim();
       if (cleaned.isEmpty) continue;
       seen.add(id);
       items.add(

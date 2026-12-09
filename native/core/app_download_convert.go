@@ -188,39 +188,58 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 		return errors.New("无效的处理结果")
 	}
 	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	if !manager.converting[id] {
+		manager.mu.Unlock()
 		return errors.New("该集没有正在进行的处理")
 	}
-	delete(manager.converting, id)
 	record := manager.jobs[id]
 	if record == nil {
+		delete(manager.converting, id)
+		manager.mu.Unlock()
 		return nil
 	}
 	directory := manager.jobDirectory(record.nativeDownloadJob)
 	temporary := filepath.Join(directory, nativeConversionFile)
 	if record.State == "removing" {
-		if err := manager.removeFiles(*record); err != nil {
-			record.State, record.Error = "failed", "文件无法删除，请稍后重试"
-		} else {
-			delete(manager.jobs, id)
+		snapshot := *record
+		manager.mu.Unlock()
+		rmErr := manager.removeFiles(snapshot)
+		manager.mu.Lock()
+		defer manager.mu.Unlock()
+		delete(manager.converting, id)
+		if manager.moving {
+			return nil
 		}
-		return manager.saveLocked()
+		if current := manager.jobs[id]; current != nil {
+			if rmErr != nil {
+				current.State, current.Error = "failed", "文件无法删除，请稍后重试"
+			} else {
+				delete(manager.jobs, id)
+			}
+			return manager.saveLocked()
+		}
+		return nil
 	}
+	delete(manager.converting, id)
 	if record.State != "converting" || result == "cancel" {
+		manager.mu.Unlock()
 		_ = os.Remove(temporary)
 		return nil
 	}
 	if result == "failed" {
-		_ = os.Remove(temporary)
 		record.State, record.Error = "failed", "转换失败，点击重试"
-		return manager.saveLocked()
+		saveErr := manager.saveLocked()
+		manager.mu.Unlock()
+		_ = os.Remove(temporary)
+		return saveErr
 	}
 	output, err := manager.outputPathLocked(*record)
 	if err != nil {
-		_ = os.Remove(temporary)
 		record.State, record.Error = "failed", "无法读取视频保存目录："+err.Error()
-		return manager.saveLocked()
+		saveErr := manager.saveLocked()
+		manager.mu.Unlock()
+		_ = os.Remove(temporary)
+		return saveErr
 	}
 	target := manager.outputFile(output)
 	info, err := os.Stat(temporary)
@@ -231,6 +250,7 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 		record.Output = output
 		if saveErr := manager.saveLocked(); saveErr != nil {
 			record.Output = ""
+			manager.mu.Unlock()
 			_ = os.Remove(temporary)
 			return saveErr
 		}
@@ -242,9 +262,11 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 		err = os.Rename(temporary, target)
 	}
 	if err != nil {
-		_ = os.Remove(temporary)
 		record.State, record.Error = "failed", "无法保存视频文件，点击重试"
-		return manager.saveLocked()
+		saveErr := manager.saveLocked()
+		manager.mu.Unlock()
+		_ = os.Remove(temporary)
+		return saveErr
 	}
 	previous := *record
 	record.State, record.Error = "completed", ""
@@ -255,8 +277,10 @@ func (manager *nativeDownloads) finishConversion(id, result string, durationMS i
 	}
 	if err := manager.saveLocked(); err != nil {
 		*record = previous
+		manager.mu.Unlock()
 		return err
 	}
+	manager.mu.Unlock()
 	_ = os.RemoveAll(directory)
 	return nil
 }

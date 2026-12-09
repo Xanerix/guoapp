@@ -37,7 +37,7 @@ def build(goos, architecture, compiler, output, extra=None):
     if extra:
         build_env.update(extra)
     print('Building ' + str(output.relative_to(root)), flush=True)
-    subprocess.run([go, 'build', '-trimpath', '-buildmode=c-shared',
+    subprocess.run([go, 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared',
                     *app.go_arguments, '-o', str(output), './bridge'],
                    cwd=root / 'native', env=build_env, check=True)
 
@@ -59,9 +59,14 @@ if options.platform == 'android':
         if not compiler.exists():
             raise SystemExit('缺少 Android NDK 编译器：' + str(compiler))
         output = root / 'android' / 'app' / 'src' / 'main' / 'jniLibs' / abi / 'libduanju_core.so'
-        extra = {'CGO_LDFLAGS': '-Wl,-z,max-page-size=16384'}
+        extra = {
+            'CGO_CFLAGS': '-O2 -ffunction-sections -fdata-sections',
+            'CGO_LDFLAGS': '-Wl,-z,max-page-size=16384 -Wl,--pack-dyn-relocs=android -Wl,--gc-sections -Wl,--as-needed',
+        }
         if architecture == 'arm':
             extra['GOARM'] = '7'
+        elif architecture == 'amd64':
+            extra['GOAMD64'] = 'v2'
         build('android', architecture, compiler, output, extra)
 elif options.platform == 'windows':
     compiler = shutil.which('x86_64-w64-mingw32-gcc') or (shutil.which('gcc') if platform.system() == 'Windows' else None)

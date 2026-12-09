@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestNativeDecodeCoverSingleByteXOR(t *testing.T) {
@@ -80,5 +83,62 @@ func TestNativeDecodeCoverFixedKeysTakePrecedenceOverSingleByteXOR(t *testing.T)
 	cipher.NewCBCEncrypter(block, []byte("97b60394abc2fbe1")).CryptBlocks(encrypted, jpeg)
 	if got := nativeDecodeCover(encrypted); !bytes.Equal(got, jpeg) {
 		t.Fatalf("expected AES-CBC cover to decode cleanly")
+	}
+}
+
+func TestCachedPathsPromotesLegacyHEICAndKeepsMigratedEntry(t *testing.T) {
+	cacheDir := t.TempDir()
+	downloader := &Downloader{}
+	cache := newNativeCoverCache(cacheDir, downloader)
+	if err := os.MkdirAll(cache.directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	drama := LibraryDrama{
+		ID:     "hongguo:1",
+		Source: "hongguo",
+		Cover:  "https://example.com/a.heic",
+	}
+	key, _, _, ok := cache.coverKey(drama)
+	if !ok {
+		t.Fatal("coverKey failed")
+	}
+	heicBytes := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c'}, make([]byte, 20)...)
+	imgPath := filepath.Join(cache.directory, key+".img")
+	if err := os.WriteFile(imgPath, heicBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	cache.scanned = true
+	cache.entries[key] = nativeCoverEntry{
+		size:      int64(len(heicBytes)),
+		updatedAt: now,
+		usedAt:    now,
+		heic:      false,
+		heicKnown: false,
+	}
+	cache.size = int64(len(heicBytes))
+
+	if paths := cache.cachedPaths([]LibraryDrama{drama}); len(paths) != 0 {
+		t.Fatalf("HEIC cover should not be returned as direct img path: %v", paths)
+	}
+	if _, err := os.Stat(filepath.Join(cache.directory, key+".heic")); err != nil {
+		t.Fatalf("expected legacy HEIC .img to be renamed to .heic: %v", err)
+	}
+	if entry, exists := cache.entries[key]; !exists || !entry.heic || !entry.heicKnown {
+		t.Fatalf("unexpected entry after promotion: exists=%v entry=%+v", exists, entry)
+	}
+
+	cache.entries[key] = nativeCoverEntry{
+		size:      int64(len(heicBytes)),
+		updatedAt: now,
+		usedAt:    now,
+		heic:      false,
+		heicKnown: false,
+	}
+	if paths := cache.cachedPaths([]LibraryDrama{drama}); len(paths) != 0 {
+		t.Fatalf("migrated HEIC cover should not be returned as img path: %v", paths)
+	}
+	if entry, exists := cache.entries[key]; !exists || !entry.heic || !entry.heicKnown {
+		t.Fatalf("concurrently migrated HEIC entry should not be dropped: exists=%v entry=%+v", exists, entry)
 	}
 }

@@ -89,10 +89,21 @@ func (engine *nativeEngine) nativeFollowSeasons(ctx context.Context, drama Libra
 }
 
 func (engine *nativeEngine) nativeMetadata(ctx context.Context, drama LibraryDrama) (any, error) {
-	if !engine.nativeNeedsExtraMetadata(drama) {
+	source, id, valid := SplitProviderDramaID(drama.ID)
+	if !valid {
+		return nil, errors.New("剧集信息无效")
+	}
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return nil, errors.New("请选择有效站源")
+	}
+	enricher, ok := providerAs[MetadataEnricher](p)
+	if !ok || !enricher.NeedsExtraMetadata(drama) {
 		return map[string]any{"drama": drama, "warning": ""}, nil
 	}
-	fresh, err := engine.nativeExtraMetadata(ctx, drama)
+	workCtx, cancel := context.WithTimeout(context.WithValue(ctx, BackgroundCatalogKey{}, true), 15*time.Second)
+	defer cancel()
+	fresh, err := enricher.ExtraMetadata(workCtx, drama, id)
 	if err != nil {
 		return nil, err
 	}
