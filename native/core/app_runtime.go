@@ -467,6 +467,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 			plan = engine.attachLocalPlayback(ctx, plan, input.Drama.ID, input.Index)
 		}
 		return plan, err
+	case "localFilePlayback":
+		return engine.nativeLocalFilePlayback(ctx, input)
 	case "catalog":
 		return engine.nativeCatalog(ctx, input)
 	case "cached":

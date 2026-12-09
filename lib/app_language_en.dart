@@ -263,6 +263,26 @@ const englishTexts = <String, String>{
   '正在准备播放': 'Preparing playback',
   '本地 {0}P': 'Local {0}P',
   '本地': 'Local',
+  '本地视频': 'Local video',
+  '选择本地视频': 'Choose a local video',
+  '无法打开系统文件选择器，请检查系统权限后重试':
+      'Unable to open the system file picker. Check the system permissions and try again',
+  '把本地视频当作哪一集播放': 'Which episode should this local video play as?',
+  '已关联': 'Linked',
+  '第 {0} 集的本地视频': 'Local video for episode {0}',
+  '文件已移动或删除': 'The file was moved or deleted',
+  '重新选择本地视频': 'Choose another local video',
+  '解除本地视频关联': 'Unlink the local video',
+  '已把本地视频关联到第 {0} 集，弹幕仍来自本剧。':
+      'Local video linked to episode {0}; danmaku still comes from this drama.',
+  '已解除第 {0} 集的本地视频。': 'Unlinked the local video of episode {0}.',
+  '第 {0} 集的本地视频文件不在了，这一集改为在线播放。':
+      'The local video of episode {0} is gone, so this episode plays online.',
+  '本地视频文件不存在或无法读取': 'The local video file is missing or unreadable',
+  '请选择本地视频文件': 'Choose a local video file',
+  '当前环境不支持播放本地视频': 'Local video playback isn\'t supported in this environment',
+  '{0}，本地视频没能播放。可重试，或在详情页重新关联视频文件。':
+      '{0}. The local video couldn\'t be played. Retry, or link the video file again on the detail page.',
   '自动（{0}P）': 'Auto ({0}P)',
   '{0}暂时没有可播放的分集': '{0} has no playable episodes yet',
   '画面长时间没有进度': 'The video has been stuck for a long time',

@@ -11,6 +11,7 @@ import 'follow_state.dart';
 import 'local_files.dart';
 import 'local_profiles.dart';
 import 'local_snapshot.dart';
+import 'local_video_bindings.dart';
 import 'models.dart';
 import 'playback_preferences.dart';
 import 'theme_color.dart';
@@ -584,6 +585,90 @@ class LocalStore extends ChangeNotifier {
     } catch (_) {
       return const PlaybackPreferences();
     }
+  }
+
+  List<LocalVideoBinding> get localVideoBindings {
+    if (locked) return const [];
+    return [
+      for (final row in _rows(_userSettings['localVideos']))
+        if (LocalVideoBinding.fromJson(row) case final binding
+            when binding.usable)
+          binding,
+    ];
+  }
+
+  LocalVideoBinding? localVideo(String dramaId, int number) {
+    if (locked || dramaId.isEmpty || number <= 0) return null;
+    for (final row in _rows(_userSettings['localVideos'])) {
+      final binding = LocalVideoBinding.fromJson(row);
+      if (binding.dramaId == dramaId && binding.number == number) {
+        return binding.usable ? binding : null;
+      }
+    }
+    return null;
+  }
+
+  List<LocalVideoBinding> localVideosOf(String dramaId) => [
+    for (final binding in localVideoBindings)
+      if (binding.dramaId == dramaId) binding,
+  ];
+
+  Future<void> bindLocalVideo(String dramaId, int number, String path) {
+    final trimmed = path.trim();
+    if (dramaId.isEmpty || number <= 0 || trimmed.isEmpty) {
+      throw ArgumentError('本地视频关联无效');
+    }
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      final kept = [
+        for (final binding in localVideoBindings)
+          if (binding.dramaId != dramaId || binding.number != number) binding,
+      ];
+      final next = [
+        ...kept,
+        LocalVideoBinding(
+          dramaId: dramaId,
+          number: number,
+          path: trimmed,
+          boundAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ];
+      while (next.length > localVideoBoundLimit) {
+        final oldest = next.reduce((a, b) => a.boundAt <= b.boundAt ? a : b);
+        next.remove(oldest);
+      }
+      final settings = {
+        ..._userSettings,
+        'localVideos': [for (final binding in next) binding.toJson()],
+      };
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      _notify();
+    });
+  }
+
+  Future<void> unbindLocalVideo(String dramaId, int number) {
+    if (dramaId.isEmpty || number <= 0) return Future.value();
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) return;
+      final kept = [
+        for (final binding in localVideoBindings)
+          if (binding.dramaId != dramaId || binding.number != number) binding,
+      ];
+      if (kept.length == localVideoBindings.length) return;
+      final settings = {
+        ..._userSettings,
+        if (kept.isEmpty)
+          'localVideos': const <Object?>[]
+        else
+          'localVideos': [for (final binding in kept) binding.toJson()],
+      };
+      await _write(_userFile(_current, 'settings'), settings);
+      _userSettings = settings;
+      _notify();
+    });
   }
 
   List<String> get recentSearches {
@@ -1243,7 +1328,8 @@ class LocalStore extends ChangeNotifier {
       };
       final states = <String, FollowState>{
         for (final drama in snapshot.favorites)
-          drama.id: snapshot.followStates[drama.id] ?? FollowState.initial(drama),
+          drama.id:
+              snapshot.followStates[drama.id] ?? FollowState.initial(drama),
       };
       final history = snapshot.history.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1258,10 +1344,7 @@ class LocalStore extends ChangeNotifier {
         activeFavoriteIds: favorites.keys.toSet(),
         activeSearchKeys: activeSearchKeys,
       );
-      final nextUserSettings = {
-        ..._userSettings,
-        'recentSearches': searches,
-      };
+      final nextUserSettings = {..._userSettings, 'recentSearches': searches};
       await _write(_userFile(_current, 'followStates'), {
         for (final entry in states.entries) entry.key: entry.value.toJson(),
       });
@@ -1579,7 +1662,8 @@ class LocalStore extends ChangeNotifier {
       final searches = library['recentSearches'] as List? ?? [];
       if (searches.length > webDavMaxRecentSearches ||
           searches.any(
-            (value) => value is! String || value.runes.length > webDavMaxSearchRunes,
+            (value) =>
+                value is! String || value.runes.length > webDavMaxSearchRunes,
           )) {
         throw FormatException(tr('备份搜索记录无效'));
       }

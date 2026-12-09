@@ -254,6 +254,11 @@ abstract class AppRepository {
   }) => enqueueDownloads(detail, episodes, quality: quality);
   Future<PlaybackPlan?> localPlayback(Drama drama, Episode episode) async =>
       null;
+  Future<PlaybackPlan> resolveLocalFile(
+    Drama drama,
+    Episode episode,
+    String file,
+  ) async => throw AppFailure(tr('当前环境不支持播放本地视频'));
   Future<PlaybackPlan> resolveOnline(
     Drama drama,
     Episode episode, {
@@ -876,6 +881,7 @@ class NativeRepository extends AppRepository {
             'preload',
             'enqueueDownloads',
             'localPlayback',
+            'localFilePlayback',
           }.contains(action) ||
           action == 'cast' && input['command'] == 'play') {
         _authorize(
@@ -1423,6 +1429,22 @@ class NativeRepository extends AppRepository {
     if ((result['url'] as String? ?? '').isEmpty) return null;
     return PlaybackPlan.fromJson(result);
   }
+
+  @override
+  Future<PlaybackPlan> resolveLocalFile(
+    Drama drama,
+    Episode episode,
+    String file,
+  ) async => PlaybackPlan.fromJson(
+    await _call({
+      'action': 'localFilePlayback',
+      'drama': drama.toJson(),
+      'chapter': episode.raw,
+      'index': episode.number,
+      'file': file,
+      'sequence': ++_playbackSequence,
+    }),
+  );
 
   @override
   Future<PlaybackPlan> resolveOnline(

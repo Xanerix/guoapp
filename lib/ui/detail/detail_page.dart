@@ -9,6 +9,7 @@ import '../../app_language.dart';
 import '../../drama_details.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
+import '../../local_video_bindings.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../downloads/download_picker_page.dart';
@@ -25,6 +26,7 @@ import '../widgets/motion/motion_widgets.dart';
 import '../widgets/pull_refresh.dart';
 import '../widgets/status_view.dart';
 import '../widgets/translated_text.dart';
+import 'local_video_actions.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -352,7 +354,16 @@ class _DetailPageState extends State<DetailPage> {
   Future<bool> _play(int index, {bool resume = false}) async {
     final details = _details!;
     final episode = details.episodes[index];
+    final local = _bindingOf(episode);
+    if (local != null && !local.exists && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('第 {0} 集的本地视频文件不在了，这一集改为在线播放。', [episode.number])),
+        ),
+      );
+    }
     if (episode.vip &&
+        local == null &&
         SourceSite.byId(details.drama.source).vipPrompt &&
         await showDialog<bool>(
               context: context,
@@ -403,6 +414,86 @@ class _DetailPageState extends State<DetailPage> {
     }
     if (AppScope.of(context).television) _focusWatched(details);
     return true;
+  }
+
+  List<LocalVideoBinding> get _localVideos =>
+      widget.store.localVideosOf(_details!.drama.id);
+
+  Set<int> get _boundNumbers => {
+    for (final binding in _localVideos)
+      if (binding.exists) binding.number,
+  };
+
+  LocalVideoBinding? _bindingOf(Episode episode) {
+    for (final binding in _localVideos) {
+      if (binding.number == episode.number) return binding;
+    }
+    return null;
+  }
+
+  Future<void> _linkLocalVideo() async {
+    final details = _details!;
+    if (!_ready) return;
+    final index = await pickLocalEpisode(
+      context,
+      episodes: details.episodes,
+      selected: details.resumeIndex,
+      bound: _boundNumbers,
+    );
+    if (index == null || !mounted) return;
+    await _chooseLocalVideo(index);
+  }
+
+  Future<void> _chooseLocalVideo(int index, {bool play = true}) async {
+    final details = _details!;
+    if (index < 0 || index >= details.episodes.length) return;
+    final episode = details.episodes[index];
+    try {
+      final file = await pickLocalVideoFile(context);
+      if (file == null || !mounted) return;
+      await widget.store.bindLocalVideo(details.drama.id, episode.number, file);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('已把本地视频关联到第 {0} 集，弹幕仍来自本剧。', [episode.number])),
+        ),
+      );
+      if (play) await _play(index);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _localVideoMenu(int index) async {
+    final details = _details!;
+    if (index < 0 || index >= details.episodes.length) return;
+    final episode = details.episodes[index];
+    final binding = _bindingOf(episode);
+    if (binding == null) {
+      await _chooseLocalVideo(index);
+      return;
+    }
+    await showLocalVideoSheet(
+      context,
+      episode: episode,
+      binding: binding,
+      onReplace: () => unawaited(_chooseLocalVideo(index)),
+      onRemove: () => unawaited(_unlinkLocalVideo(index)),
+    );
+  }
+
+  Future<void> _unlinkLocalVideo(int index) async {
+    final details = _details!;
+    if (index < 0 || index >= details.episodes.length) return;
+    final episode = details.episodes[index];
+    await widget.store.unbindLocalVideo(details.drama.id, episode.number);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr('已解除第 {0} 集的本地视频。', [episode.number]))),
+    );
   }
 
   void _focusWatched(DramaDetails details) {
@@ -667,6 +758,7 @@ class _DetailPageState extends State<DetailPage> {
                       icon: const Icon(Icons.download_rounded),
                     ),
                   ),
+                if (_ready) _localVideoIcon(m),
                 Expanded(child: _playButton(details, m)),
               ],
             ),
@@ -720,6 +812,7 @@ class _DetailPageState extends State<DetailPage> {
             children: [
               Expanded(child: _playButton(details, m)),
               if (_canDownload) _downloadButton(m),
+              if (_ready) _localVideoButton(m),
             ],
           ),
         ),
@@ -1236,6 +1329,33 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
+  Widget _localVideoIcon(_Metrics m) => FocusRing(
+    radius: m.button / 2,
+    child: IconButton.filledTonal(
+      tooltip: tr('本地视频'),
+      onPressed: _ready ? () => unawaited(_linkLocalVideo()) : null,
+      style: IconButton.styleFrom(minimumSize: Size.square(m.button)),
+      icon: const Icon(Icons.video_file_rounded),
+    ),
+  );
+
+  Widget _localVideoButton(_Metrics m) => FocusRing(
+    radius: m.button / 2,
+    child: OutlinedButton.icon(
+      onPressed: _ready ? () => unawaited(_linkLocalVideo()) : null,
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size(0, m.button),
+        iconSize: m.buttonIcon - 2,
+        textStyle: TextStyle(
+          fontSize: m.buttonText - 1,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      icon: const Icon(Icons.video_file_rounded),
+      label: Text(tr('本地视频')),
+    ),
+  );
+
   Widget _episodeStatus(DramaDetails details, {bool autofocus = false}) =>
       FadeSwitcher(
         child: details.loading
@@ -1589,6 +1709,7 @@ class _DetailPageState extends State<DetailPage> {
     final start = group * episodeGroupSize;
     final episodes = details.episodesIn(group);
     final named = episodesNamed(details.episodes);
+    final bound = _boundNumbers;
     Widget cell(int offset) {
       final index = start + offset;
       final episode = episodes[offset];
@@ -1601,7 +1722,9 @@ class _DetailPageState extends State<DetailPage> {
         metrics: m,
         current: index == current,
         watched: current != null && index < current,
+        bound: bound.contains(episode.number),
         onPressed: () => _play(index),
+        onLongPress: () => unawaited(_localVideoMenu(index)),
       );
     }
 
@@ -1691,14 +1814,18 @@ class _EpisodeCell extends StatelessWidget {
     required this.metrics,
     required this.current,
     required this.watched,
+    required this.bound,
     required this.onPressed,
+    required this.onLongPress,
   });
   final Episode episode;
   final bool named;
   final _Metrics metrics;
   final bool current;
   final bool watched;
+  final bool bound;
   final VoidCallback onPressed;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -1726,6 +1853,7 @@ class _EpisodeCell extends StatelessWidget {
         label: [
           named ? episode.label : tr('第 {0} 集', [episode.number]),
           if (episode.vip) 'VIP',
+          if (bound) tr('本地视频'),
         ].join(tr('，')),
         excludeSemantics: true,
         child: Material(
@@ -1734,6 +1862,7 @@ class _EpisodeCell extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
+            onLongPress: onLongPress,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1768,6 +1897,18 @@ class _EpisodeCell extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                         color: dark ? vipGold : const Color(0xFFB08200),
                       ),
+                    ),
+                  ),
+                if (bound)
+                  Positioned(
+                    left: 4,
+                    bottom: 3,
+                    child: Icon(
+                      Icons.video_file_rounded,
+                      size: (metrics.cellText - 2).clamp(9.0, 15.0),
+                      color: current
+                          ? colors.onPrimaryContainer
+                          : colors.primary,
                     ),
                   ),
               ],

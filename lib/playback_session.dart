@@ -361,7 +361,32 @@ class PlaybackSession extends ChangeNotifier {
       target.platform is SeamlessQueuePlayer
       ? plan.decryptedOrRawUrl
       : plan.url;
+
+  String _boundFile(int index) {
+    if (index < 0 || index >= detail.episodes.length) return '';
+    final binding = store.localVideo(
+      detail.drama.id,
+      detail.episodes[index].number,
+    );
+    if (binding == null) return '';
+    if (!binding.exists) {
+      DiaryService.add('[Play] 本地视频文件缺失 第${binding.number}集，改为在线播放');
+      return '';
+    }
+    return binding.path;
+  }
+
+  bool localBound(int index) {
+    if (index < 0 || index >= detail.episodes.length) return false;
+    final binding = store.localVideo(
+      detail.drama.id,
+      detail.episodes[index].number,
+    );
+    return binding != null;
+  }
+
   double _openedAt = 0;
+  bool _boundLocal = false;
   double _speed = 1;
   int _quality = 0;
   bool _danmakuEnabled = true;
@@ -595,7 +620,8 @@ class PlaybackSession extends ChangeNotifier {
         !_usable ||
         !_engaged ||
         store.locked ||
-        !hasNext) {
+        !hasNext ||
+        localBound(_index + 1)) {
       _preloader.clear();
       return;
     }
@@ -871,7 +897,9 @@ class PlaybackSession extends ChangeNotifier {
       _ => tr('播放器报错'),
     };
     _error = current.local
-        ? tr('{0}，本地视频没能播放。可重试或重新下载，也可以改为在线播放。', [symptom])
+        ? (_boundLocal
+              ? tr('{0}，本地视频没能播放。可重试，或在详情页重新关联视频文件。', [symptom])
+              : tr('{0}，本地视频没能播放。可重试或重新下载，也可以改为在线播放。', [symptom]))
         : tr('{0}，自动恢复未成功。可重试、换一集或选择其他清晰度。', [symptom]);
     _notify();
   }
@@ -995,7 +1023,8 @@ class PlaybackSession extends ChangeNotifier {
     }
     _dropStandby();
     _dropQueuedNext();
-    final warmed = recovery == null
+    final localFile = recovery == null ? _boundFile(index) : '';
+    final warmed = recovery == null && localFile.isEmpty
         ? _preloader.take(
             detail.drama,
             detail.episodes[index],
@@ -1016,13 +1045,15 @@ class PlaybackSession extends ChangeNotifier {
       _recovery.reset();
       _playIntent = playWhenReady;
     }
-    _resumePosition = position;
-    _openedAt = position;
+    final startAt = localFile.isEmpty ? position : 0.0;
+    _resumePosition = startAt;
+    _openedAt = startAt;
     _index = index;
     _audioDetected = false;
     _loading = true;
     _error = null;
     _localFailure = false;
+    _boundLocal = false;
     _loginRequired = false;
     _loadingMessage = switch (recovery) {
       PlaybackRecoveryAction.alternative => tr('正在切换备用线路'),
@@ -1058,6 +1089,7 @@ class PlaybackSession extends ChangeNotifier {
               detail.episodes[index],
               quality: _quality,
               online: _online,
+              localFile: localFile,
             );
       if (prepared == null) return;
       final plan = prepared;
@@ -1072,12 +1104,13 @@ class PlaybackSession extends ChangeNotifier {
         await _selectAudio(player, true);
         _plan = plan;
         installed = true;
+        _boundLocal = localFile.isNotEmpty;
         _acceptErrors = true;
         await player.open(
           Media(
             _mediaUrl(player, plan),
             httpHeaders: plan.headers,
-            start: position > 0
+            start: position > 0 && localFile.isEmpty
                 ? Duration(milliseconds: (position * 1000).round())
                 : null,
             extras: {'tag': 'ep:$index:${++_queueSequence}'},
@@ -1108,7 +1141,9 @@ class PlaybackSession extends ChangeNotifier {
           if (_current(ticket)) {
             DiaryService.add('[Play] 无法播放：${_diagnostic(error)}');
             _loading = false;
-            _localFailure = error is AppFailure && error.code == 'local_media';
+            _localFailure =
+                localFile.isNotEmpty ||
+                (error is AppFailure && error.code == 'local_media');
             _loginRequired =
                 error is AppFailure && error.code == 'source_login';
             _error = error is AppFailure
@@ -1917,6 +1952,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> saveProgress({bool quiet = false}) async {
     if (!_engaged || _openedIndex < 0 || store.profileEpoch != _epoch) return;
+    if (_boundLocal) return;
     final position = player.state.position.inMilliseconds / 1000;
     final duration = player.state.duration.inMilliseconds / 1000;
     if (position < .1) return;

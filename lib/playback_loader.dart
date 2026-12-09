@@ -15,7 +15,11 @@ class PlaybackLoader {
     int quality = 0,
     bool localOnly = false,
     bool online = false,
+    String localFile = '',
   }) => _load(() async {
+    if (localFile.isNotEmpty) {
+      return repository.resolveLocalFile(drama, episode, localFile);
+    }
     if (online) {
       return repository.resolveOnline(drama, episode, quality: quality);
     }

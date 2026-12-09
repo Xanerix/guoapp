@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"os"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -249,6 +251,72 @@ func (engine *nativeEngine) attachLocalPlayback(ctx context.Context, plan native
 	plan.DanmakuID = danmakuID
 	plan.DanmakuLocal = hasOffline
 	return plan
+}
+
+func (engine *nativeEngine) nativeLocalFilePlayback(ctx context.Context, input nativeInput) (nativePlan, error) {
+	if err := ctx.Err(); err != nil {
+		return nativePlan{}, err
+	}
+	target := strings.TrimSpace(input.File)
+	if target == "" {
+		return nativePlan{}, errors.New("请选择本地视频文件")
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return nativePlan{}, errors.New("本地视频文件不存在或无法读取")
+	}
+	plan := nativePlan{
+		URL: target, Local: true, Headers: map[string]string{}, RouteCount: 1,
+	}
+	engine.attachLocalFileDanmaku(&plan, input)
+	return plan, nil
+}
+
+func (engine *nativeEngine) attachLocalFileDanmaku(plan *nativePlan, input nativeInput) {
+	var danmakuSource, danmakuSeries, danmakuVideo string
+	task := Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index}
+	if engine.downloader != nil {
+		if p, found := engine.downloader.provider(SourceFromDramaID(input.Drama.ID)); found {
+			if danmaku, supported := providerAs[DanmakuProvider](p); supported {
+				if series, video, valid := danmaku.DanmakuIDs(task); valid {
+					danmakuSource, danmakuSeries, danmakuVideo = p.Descriptor().ID, series, video
+				}
+			}
+		}
+	}
+	localFile := ""
+	if engine.downloads != nil {
+		if _, file, ok := engine.downloads.recordSnapshot(input.Drama.ID, input.Index); ok {
+			if _, cached := readOfflineDanmaku(file); cached {
+				localFile = file
+			}
+		}
+	}
+	danmakuID := danmakuVideo
+	if danmakuID == "" && localFile != "" {
+		if cached, ok := readOfflineDanmaku(localFile); ok {
+			danmakuID = cached.EpisodeID
+		}
+	}
+	if danmakuID == "" {
+		return
+	}
+	tokenBytes := make([]byte, 24)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return
+	}
+	plan.Session = hex.EncodeToString(tokenBytes)
+	plan.DanmakuID = danmakuID
+	plan.DanmakuLocal = localFile != ""
+	engine.registerPlayback(plan.Session, nativePlaybackChoice{
+		source:        SourceFromDramaID(input.Drama.ID),
+		danmakuID:     danmakuID,
+		danmakuFile:   localFile,
+		danmakuSource: danmakuSource,
+		danmakuSeries: danmakuSeries,
+		danmakuVideo:  danmakuVideo,
+		created:       time.Now(),
+	}, nil)
 }
 
 func (engine *nativeEngine) nativeNextPlayback(ctx context.Context, session string) (nativePlan, error) {
