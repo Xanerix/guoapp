@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -7,6 +8,7 @@ import 'app_device.dart';
 import 'picture_in_picture.dart';
 
 const _key = 'mainWindow';
+const _saveDebounce = Duration(milliseconds: 200);
 
 Future<void> rememberWindowFrame({bool rememberMaximized = false}) async {
   final preferences = await SharedPreferences.getInstance();
@@ -29,19 +31,38 @@ Future<void> rememberWindowFrame({bool rememberMaximized = false}) async {
       });
     } catch (_) {}
   }
-  windowManager.addListener(_WindowFrameKeeper(preferences, rememberMaximized));
+  windowManager.addListener(WindowFrameKeeper(preferences, rememberMaximized));
   if (rememberMaximized) await windowManager.setPreventClose(true);
 }
 
-class _WindowFrameKeeper with WindowListener {
-  _WindowFrameKeeper(this.preferences, this.rememberMaximized);
+@visibleForTesting
+class WindowFrameKeeper with WindowListener {
+  WindowFrameKeeper(
+    this.preferences,
+    this.rememberMaximized, {
+    this.debounce = _saveDebounce,
+  });
+
   final SharedPreferences preferences;
   final bool rememberMaximized;
+  final Duration debounce;
   Future<void> _pending = Future.value();
+  Timer? _saveTimer;
+  String? _lastSaved;
   bool _closing = false;
 
+  void _scheduleSave() {
+    if (_closing) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(debounce, () {
+      _saveTimer = null;
+      unawaited(_queueSave());
+    });
+  }
+
   Future<void> _queueSave() {
-    if (!rememberMaximized) return _save();
+    _saveTimer?.cancel();
+    _saveTimer = null;
     return _pending = _pending.then((_) => _save());
   }
 
@@ -57,25 +78,31 @@ class _WindowFrameKeeper with WindowListener {
         'width': final width,
         'height': final height,
       }) {
-        await preferences.setString(
-          _key,
-          [
-            left,
-            top,
-            width,
-            height,
-            if (rememberMaximized) frame['maximized'] ?? 0,
-          ].map((value) => value.round()).join(','),
-        );
+        final encoded = [
+          left,
+          top,
+          width,
+          height,
+          if (rememberMaximized) frame['maximized'] ?? 0,
+        ].map((value) => value.round()).join(',');
+        if (encoded == _lastSaved) return;
+        await preferences.setString(_key, encoded);
+        _lastSaved = encoded;
       }
     } catch (_) {}
   }
 
-  @override
-  void onWindowMoved() => unawaited(_queueSave());
+  @visibleForTesting
+  void dispose() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+  }
 
   @override
-  void onWindowResized() => unawaited(_queueSave());
+  void onWindowMoved() => _scheduleSave();
+
+  @override
+  void onWindowResized() => _scheduleSave();
 
   @override
   void onWindowUnmaximize() => unawaited(_queueSave());
@@ -92,7 +119,13 @@ class _WindowFrameKeeper with WindowListener {
 
   @override
   void onWindowClose() async {
-    if (!rememberMaximized || _closing) return;
+    if (!rememberMaximized) {
+      if (_saveTimer?.isActive ?? false) {
+        unawaited(_queueSave());
+      }
+      return;
+    }
+    if (_closing) return;
     _closing = true;
     try {
       await _queueSave();

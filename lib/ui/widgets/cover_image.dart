@@ -81,13 +81,22 @@ class DramaCover extends StatelessWidget {
     final blurred =
         CoverBlurScope.of(context)?.blurs(drama, explore: exploreBlur) ?? false;
     if (blurred) {
-      image = ImageFiltered(
-        imageFilter: ImageFilter.blur(
-          sigmaX: 16,
-          sigmaY: 16,
-          tileMode: TileMode.clamp,
+      image = FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: 96,
+          height: 144,
+          child: RepaintBoundary(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: 8,
+                sigmaY: 8,
+                tileMode: TileMode.clamp,
+              ),
+              child: image,
+            ),
+          ),
         ),
-        child: image,
       );
     }
     return ClipRRect(

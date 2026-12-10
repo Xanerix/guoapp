@@ -315,6 +315,16 @@ bool FlutterWindow::ResizeChildView(int left, int top, int width, int height) {
   if (!child) {
     return false;
   }
+  RECT current{};
+  if (GetClientRect(child, &current) &&
+      current.right - current.left == width &&
+      current.bottom - current.top == height) {
+    POINT origin{0, 0};
+    MapWindowPoints(child, GetHandle(), &origin, 1);
+    if (origin.x == left && origin.y == top) {
+      return false;
+    }
+  }
   const auto started = std::chrono::steady_clock::now();
   MoveWindow(child, left, top, width, height, TRUE);
   return std::chrono::steady_clock::now() - started >= kResizeTimeoutHint;
@@ -807,12 +817,16 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (message == WM_ENTERSIZEMOVE) {
     in_size_move_ = true;
+    size_move_sizing_notified_ = false;
+    size_move_moving_notified_ = false;
     KillTimer(hwnd, kResizeRecoveryTimerId);
     edge_snap_.SetDragActive(true);
   } else if (message == WM_MOVING) {
     edge_snap_.OnMoving(reinterpret_cast<RECT*>(lparam));
   } else if (message == WM_EXITSIZEMOVE) {
     in_size_move_ = false;
+    size_move_sizing_notified_ = false;
+    size_move_moving_notified_ = false;
     edge_snap_.SetScale(WindowScale(hwnd));
     edge_snap_.OnDragFinished();
     if (resize_recovery_pending_) {
@@ -820,8 +834,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
+  bool forward_to_plugins = true;
+  if (in_size_move_ && message == WM_SIZING) {
+    if (size_move_sizing_notified_) {
+      forward_to_plugins = false;
+    } else {
+      size_move_sizing_notified_ = true;
+    }
+  } else if (in_size_move_ && message == WM_MOVING) {
+    if (size_move_moving_notified_) {
+      forward_to_plugins = false;
+    } else {
+      size_move_moving_notified_ = true;
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
-  if (flutter_controller_) {
+  if (flutter_controller_ && forward_to_plugins) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);

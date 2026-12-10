@@ -517,7 +517,7 @@ class _DetailPageState extends State<DetailPage> {
       if (_curtain) return _transition(widget.drama);
       final form = AppScope.formFactorOf(context);
       if (form == FormFactor.television) return _televisionPage(details);
-      if (form == FormFactor.phone || MediaQuery.sizeOf(context).width < 840) {
+      if (form == FormFactor.phone || !AppScope.roomyOf(context)) {
         return _phonePage(details);
       }
       return _widePage(details, desktop: form == FormFactor.window);
@@ -823,69 +823,74 @@ class _DetailPageState extends State<DetailPage> {
         FadeSwitcher(alignment: Alignment.topCenter, child: episodeList),
       ],
     );
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: _appBar(details, 64),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final split =
-              constraints.maxWidth - left - right - inset * 2 >=
-              side + gap + 480;
-          if (!split) {
-            return SingleChildScrollView(
-              child: _withBackdrop(
-                drama,
-                top + 336,
-                Padding(
+    final body = Builder(
+      builder: (context) {
+        if (!_DetailSplitScope.of(context)) {
+          return SingleChildScrollView(
+            child: _withBackdrop(
+              drama,
+              top + 336,
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  inset + left,
+                  top + 4,
+                  inset + right,
+                  40 + bottom,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: gap,
+                  children: [info, episodes],
+                ),
+              ),
+            ),
+          );
+        }
+        return _withBackdrop(
+          drama,
+          top + 336,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: side + inset + left,
+                child: SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(
                     inset + left,
+                    top + 4,
+                    0,
+                    40 + bottom,
+                  ),
+                  child: info,
+                ),
+              ),
+              SizedBox(width: gap),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    0,
                     top + 4,
                     inset + right,
                     40 + bottom,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: gap,
-                    children: [info, episodes],
-                  ),
+                  child: episodes,
                 ),
               ),
-            );
-          }
-          return _withBackdrop(
-            drama,
-            top + 336,
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: side + inset + left,
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      inset + left,
-                      top + 4,
-                      0,
-                      40 + bottom,
-                    ),
-                    child: info,
-                  ),
-                ),
-                SizedBox(width: gap),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      0,
-                      top + 4,
-                      inset + right,
-                      40 + bottom,
-                    ),
-                    child: episodes,
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+            ],
+          ),
+        );
+      },
+    );
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: _appBar(details, 64),
+      body: LayoutBuilder(
+        builder: (context, constraints) => _DetailSplitScope(
+          split:
+              constraints.maxWidth - left - right - inset * 2 >=
+              side + gap + 480,
+          child: body,
+        ),
       ),
     );
   }
@@ -1470,13 +1475,9 @@ class _DetailPageState extends State<DetailPage> {
     final group = details.group;
     WidgetsBinding.instance.addPostFrameCallback((_) => _followGroup(group));
     final extent = _cellExtent(details, m);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = _columnsFor(
-          details,
-          m,
-          constraints.maxWidth - gutter * 2,
-        );
+    final body = Builder(
+      builder: (context) {
+        final columns = _EpisodeColumnsScope.of(context);
         double heightOf(int group) {
           final rows = (details.episodesIn(group).length / columns).ceil();
           return rows * extent + math.max(0, rows - 1) * m.cellGap;
@@ -1518,6 +1519,12 @@ class _DetailPageState extends State<DetailPage> {
           ),
         );
       },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => _EpisodeColumnsScope(
+        columns: _columnsFor(details, m, constraints.maxWidth - gutter * 2),
+        child: body,
+      ),
     );
   }
 
@@ -1618,8 +1625,8 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _grid(DramaDetails details, _Metrics m) {
     final extent = _cellExtent(details, m);
-    return LayoutBuilder(
-      builder: (context, constraints) {
+    final body = Builder(
+      builder: (context) {
         final fade = Motion.of(context, Motion.medium);
         return TweenAnimationBuilder<double>(
           tween: Tween(begin: fade == Duration.zero ? 1 : 0, end: 1),
@@ -1631,11 +1638,17 @@ class _DetailPageState extends State<DetailPage> {
             details,
             m,
             details.group,
-            _columnsFor(details, m, constraints.maxWidth),
+            _EpisodeColumnsScope.of(context),
             extent,
           ),
         );
       },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => _EpisodeColumnsScope(
+        columns: _columnsFor(details, m, constraints.maxWidth),
+        child: body,
+      ),
     );
   }
 
@@ -2098,4 +2111,30 @@ class _OtherFollowsDialogState extends State<_OtherFollowsDialog> {
       ],
     );
   }
+}
+
+class _DetailSplitScope extends InheritedWidget {
+  const _DetailSplitScope({required this.split, required super.child});
+  final bool split;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DetailSplitScope>()!.split;
+
+  @override
+  bool updateShouldNotify(_DetailSplitScope oldWidget) =>
+      split != oldWidget.split;
+}
+
+class _EpisodeColumnsScope extends InheritedWidget {
+  const _EpisodeColumnsScope({required this.columns, required super.child});
+  final int columns;
+
+  static int of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_EpisodeColumnsScope>()!
+          .columns;
+
+  @override
+  bool updateShouldNotify(_EpisodeColumnsScope oldWidget) =>
+      columns != oldWidget.columns;
 }

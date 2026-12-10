@@ -127,17 +127,35 @@ class ExploreHero extends StatelessWidget {
       };
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final base = _metrics(context);
-      final k = math.max(
-        1.0,
-        dramaTileWidth(context, constraints.maxWidth) /
-            dramaTileWidth(context, base.design),
-      );
-      return _hero(context, _scale(base, k), k);
-    },
-  );
+  Widget build(BuildContext context) {
+    final base = _metrics(context);
+    final backdrop = CoverBackdrop(
+      drama: drama,
+      sigma: 40,
+      overlay: LinearGradient(
+        stops: base.detail ? const [0, 0.55, 1] : const [0, 1],
+        colors: base.detail
+            ? [
+                _shade.withValues(alpha: 0.9),
+                _shade.withValues(alpha: 0.7),
+                _shade.withValues(alpha: 0.2),
+              ]
+            : [_shade.withValues(alpha: 0.88), _shade.withValues(alpha: 0.55)],
+      ),
+    );
+    final body = _ExploreHeroBody(hero: this, base: base, backdrop: backdrop);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final raw = math.max(
+          1.0,
+          dramaTileWidth(context, constraints.maxWidth) /
+              dramaTileWidth(context, base.design),
+        );
+        final k = (raw * 100).round() / 100;
+        return _HeroScale(k: k, child: body);
+      },
+    );
+  }
 
   Widget _title(
     String title,
@@ -156,7 +174,12 @@ class ExploreHero extends StatelessWidget {
     ),
   );
 
-  Widget _hero(BuildContext context, _HeroMetrics metrics, double k) {
+  Widget _hero(
+    BuildContext context,
+    _HeroMetrics metrics,
+    double k,
+    Widget backdrop,
+  ) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
     final muted = Colors.white.withValues(alpha: 0.78);
@@ -272,23 +295,7 @@ class ExploreHero extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ColoredBox(color: _shade.withValues(alpha: 0.9)),
-              CoverBackdrop(
-                drama: drama,
-                sigma: 40,
-                overlay: LinearGradient(
-                  stops: metrics.detail ? const [0, 0.55, 1] : const [0, 1],
-                  colors: metrics.detail
-                      ? [
-                          _shade.withValues(alpha: 0.9),
-                          _shade.withValues(alpha: 0.7),
-                          _shade.withValues(alpha: 0.2),
-                        ]
-                      : [
-                          _shade.withValues(alpha: 0.88),
-                          _shade.withValues(alpha: 0.55),
-                        ],
-                ),
-              ),
+              backdrop,
               Padding(
                 padding: metrics.padding,
                 child: Row(
@@ -335,5 +342,33 @@ class ExploreHero extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _HeroScale extends InheritedWidget {
+  const _HeroScale({required this.k, required super.child});
+  final double k;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HeroScale>()!.k;
+
+  @override
+  bool updateShouldNotify(_HeroScale oldWidget) => k != oldWidget.k;
+}
+
+class _ExploreHeroBody extends StatelessWidget {
+  const _ExploreHeroBody({
+    required this.hero,
+    required this.base,
+    required this.backdrop,
+  });
+  final ExploreHero hero;
+  final _HeroMetrics base;
+  final Widget backdrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = _HeroScale.of(context);
+    return hero._hero(context, _scale(base, k), k, backdrop);
   }
 }

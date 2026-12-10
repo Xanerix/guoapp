@@ -105,7 +105,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       AppScope.of(context).repository.supportsDownloads &&
       widget.store.canDownload;
 
-  bool get _roomy => MediaQuery.sizeOf(context).width - 32 >= 840;
+  bool get _roomy => AppScope.playerRoomyOf(context);
 
   Future<void> _setFullScreen(bool value) => setWindowFullScreen(value);
 

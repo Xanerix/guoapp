@@ -59,7 +59,7 @@ class SourceBar extends StatelessWidget {
           switcher,
           const SizedBox(width: 4),
           _RecentSearchField(
-            width: MediaQuery.sizeOf(context).width >= 900 ? 320 : 240,
+            width: AppScope.wideSearchOf(context) ? 320 : 240,
             hint: hint,
             controller: searchController,
             recent: recentSearches,

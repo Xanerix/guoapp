@@ -66,6 +66,8 @@ class FlutterWindow : public Win32Window {
   int child_resize_defer_depth_ = 0;
   bool deferred_child_resize_ = false;
   bool in_size_move_ = false;
+  bool size_move_sizing_notified_ = false;
+  bool size_move_moving_notified_ = false;
   bool has_resize_timeout_ = false;
   std::chrono::steady_clock::time_point last_resize_timeout_{};
   bool resize_recovery_pending_ = false;

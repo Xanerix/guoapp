@@ -7,6 +7,7 @@ import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'cover_image.dart';
 import 'focus_ring.dart';
+import 'label_fit.dart';
 import 'motion/motion_widgets.dart';
 import 'translated_text.dart';
 
@@ -177,10 +178,20 @@ class DramaTile extends StatelessWidget {
     color: Theme.of(context).colorScheme.onSurfaceVariant,
   );
 
-  static double extentFor(BuildContext context, double width) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final title = scaler.scale(titleStyle(context).fontSize!) * 1.3 * 2;
-    final subtitle = scaler.scale(subtitleStyle(context).fontSize!) * 1.3;
+  static double extentFor(BuildContext context, double width) =>
+      extentForMetrics(
+        width,
+        textScaler: MediaQuery.textScalerOf(context),
+        television: AppScope.of(context).television,
+      );
+
+  static double extentForMetrics(
+    double width, {
+    required TextScaler textScaler,
+    required bool television,
+  }) {
+    final title = textScaler.scale(television ? 15 : 14) * 1.3 * 2;
+    final subtitle = textScaler.scale(television ? 13 : 12) * 1.3;
     return (width * 1.5 + 9 + title + 4 + subtitle).ceilToDouble();
   }
 
@@ -251,11 +262,12 @@ class ProgressPoster extends StatelessWidget {
     required this.drama,
     required this.progress,
     required this.caption,
+    this.longCaption,
     required this.onTap,
     this.tag,
     this.onMore,
     this.focusNode,
-    this.width = 100,
+    this.width,
     this.selected,
     this.badge,
     this.cornerBadge,
@@ -263,20 +275,30 @@ class ProgressPoster extends StatelessWidget {
   final Drama drama;
   final double? progress;
   final String caption;
+  final String? longCaption;
   final String? tag;
   final String? badge;
   final (String, String)? cornerBadge;
   final VoidCallback onTap;
   final VoidCallback? onMore;
   final FocusNode? focusNode;
-  final double width;
+  final double? width;
   final bool? selected;
 
-  static double extentFor(BuildContext context, double width) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final television = AppScope.of(context).television;
-    final title = scaler.scale(television ? 15 : 14) * 1.3;
-    final caption = scaler.scale(television ? 13 : 12) * 1.3;
+  static double extentFor(BuildContext context, double width) =>
+      extentForMetrics(
+        width,
+        textScaler: MediaQuery.textScalerOf(context),
+        television: AppScope.of(context).television,
+      );
+
+  static double extentForMetrics(
+    double width, {
+    required TextScaler textScaler,
+    required bool television,
+  }) {
+    final title = textScaler.scale(television ? 15 : 14) * 1.3;
+    final caption = textScaler.scale(television ? 13 : 12) * 1.3;
     return (width * 1.5 + 8 + title + 2 + caption).ceilToDouble();
   }
 
@@ -284,227 +306,243 @@ class ProgressPoster extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
-    return SizedBox(
-      width: width,
-      child: _PosterButton(
-        cover: Stack(
-          fit: StackFit.expand,
-          children: [
-            DramaCover(drama: drama, radius: _coverRadius, details: false),
-            if (tag case final tag?)
-              Positioned(
-                left: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
+    final captionStyle = TextStyle(
+      fontSize: television ? 13 : 12,
+      height: 1.3,
+      color: colors.onSurfaceVariant,
+    );
+    final button = _PosterButton(
+      cover: Stack(
+        fit: StackFit.expand,
+        children: [
+          DramaCover(drama: drama, radius: _coverRadius, details: false),
+          if (tag case final tag?)
+            Positioned(
+              left: 8,
+              top: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  tag,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+          if (badge case final badge? when selected == null)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.primary,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    color: colors.onPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
                   ),
-                  child: Text(
-                    tag,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
+                ),
+              ),
+            ),
+          if (television)
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(_coverRadius),
+                  ),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [.55, 1],
+                    colors: [Colors.transparent, Color(0xB3000000)],
+                  ),
+                ),
+              ),
+            ),
+          if (cornerBadge case (final line1, final line2))
+            Positioned(
+              left: television ? 8 : 6,
+              right: television ? 8 : 6,
+              bottom: progress != null ? (television ? 16 : 8) : 6,
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: IgnorePointer(
+                  child: Container(
+                    key: const ValueKey('poster-corner-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          line1,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: television ? 11.5 : 10.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        Text(
+                          line2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: television ? 10.5 : 9.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.25,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            if (badge case final badge? when selected == null)
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      color: colors.onPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                    ),
-                  ),
+            ),
+          if (progress case final progress?)
+            Positioned(
+              left: television ? 8 : _coverRadius,
+              right: television ? 8 : _coverRadius,
+              bottom: television ? 8 : 0,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(television ? 2 : 1.5),
+                child: LinearProgressIndicator(
+                  value: progress.clamp(0.0, 1.0),
+                  minHeight: television ? 4 : 3,
+                  color: colors.primaryFixedDim,
+                  backgroundColor: Colors.white.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.zero,
+                  stopIndicatorColor: Colors.transparent,
                 ),
               ),
-            if (television)
-              const IgnorePointer(
+            ),
+          if (selected case final selected?) ...[
+            IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: selected ? 1 : 0,
+                duration: Motion.of(context, Motion.short),
+                curve: Motion.standard,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.all(
-                      Radius.circular(_coverRadius),
-                    ),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [.55, 1],
-                      colors: [Colors.transparent, Color(0xB3000000)],
-                    ),
+                    borderRadius: BorderRadius.circular(_coverRadius),
+                    border: Border.all(color: colors.primary, width: 3),
                   ),
                 ),
               ),
-            if (cornerBadge case (final line1, final line2))
-              Positioned(
-                right: television ? 8 : 6,
-                bottom: progress != null ? (television ? 16 : 8) : 6,
-                child: IgnorePointer(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: (width - 16).clamp(0.0, double.infinity),
-                    ),
-                    child: Container(
-                      key: const ValueKey('poster-corner-badge'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.68),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            line1,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: television ? 11.5 : 10.5,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
-                            ),
-                          ),
-                          Text(
-                            line2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontSize: television ? 10.5 : 9.5,
-                              fontWeight: FontWeight.w500,
-                              height: 1.25,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+            ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.short),
+                curve: Motion.standard,
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected
+                      ? colors.primary
+                      : Colors.black.withValues(alpha: 0.35),
+                  border: selected
+                      ? null
+                      : Border.all(color: Colors.white, width: 2),
+                ),
+                child: ToggleIconSwitcher(
+                  child: selected
+                      ? Icon(
+                          Icons.check_rounded,
+                          key: const ValueKey(true),
+                          size: 18,
+                          color: colors.onPrimary,
+                        )
+                      : const SizedBox.shrink(key: ValueKey(false)),
                 ),
               ),
-            if (progress case final progress?)
-              Positioned(
-                left: television ? 8 : _coverRadius,
-                right: television ? 8 : _coverRadius,
-                bottom: television ? 8 : 0,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(television ? 2 : 1.5),
-                  child: LinearProgressIndicator(
-                    value: progress.clamp(0.0, 1.0),
-                    minHeight: television ? 4 : 3,
-                    color: colors.primaryFixedDim,
-                    backgroundColor: Colors.white.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.zero,
-                    stopIndicatorColor: Colors.transparent,
-                  ),
-                ),
-              ),
-            if (selected case final selected?) ...[
-              IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: selected ? 1 : 0,
-                  duration: Motion.of(context, Motion.short),
-                  curve: Motion.standard,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(_coverRadius),
-                      border: Border.all(color: colors.primary, width: 3),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: 8,
-                top: 8,
-                child: AnimatedContainer(
-                  duration: Motion.of(context, Motion.short),
-                  curve: Motion.standard,
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? colors.primary
-                        : Colors.black.withValues(alpha: 0.35),
-                    border: selected
-                        ? null
-                        : Border.all(color: Colors.white, width: 2),
-                  ),
-                  child: ToggleIconSwitcher(
-                    child: selected
-                        ? Icon(
-                            Icons.check_rounded,
-                            key: const ValueKey(true),
-                            size: 18,
-                            color: colors.onPrimary,
-                          )
-                        : const SizedBox.shrink(key: ValueKey(false)),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ],
-        ),
-        label: [
-          drama.title,
-          ?tag,
-          ?badge,
-          if (cornerBadge case (final line1, final line2)) ...[line1, line2],
-          caption,
-        ].join(tr('，')),
-        checked: selected,
-        onTap: onTap,
-        onMore: onMore,
-        focusNode: focusNode,
-        caption: [
-          const SizedBox(height: 8),
-          _line(
-            context,
-            drama.title,
-            TextStyle(
-              fontSize: television ? 15 : 14,
-              fontWeight: FontWeight.w600,
-              height: 1.3,
-            ),
-            1,
-          ),
-          const SizedBox(height: 2),
-          _line(
-            context,
-            caption,
-            TextStyle(
-              fontSize: television ? 13 : 12,
-              height: 1.3,
-              color: colors.onSurfaceVariant,
-            ),
-            1,
-          ),
         ],
       ),
+      label: [
+        drama.title,
+        ?tag,
+        ?badge,
+        if (cornerBadge case (final line1, final line2)) ...[line1, line2],
+        longCaption ?? caption,
+      ].join(tr('，')),
+      checked: selected,
+      onTap: onTap,
+      onMore: onMore,
+      focusNode: focusNode,
+      caption: [
+        const SizedBox(height: 8),
+        _line(
+          context,
+          drama.title,
+          TextStyle(
+            fontSize: television ? 15 : 14,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
+          1,
+        ),
+        const SizedBox(height: 2),
+        if (longCaption case final long?)
+          _AdaptiveLine(short: caption, long: long, style: captionStyle)
+        else
+          _line(context, caption, captionStyle, 1),
+      ],
+    );
+    return switch (width) {
+      final width? => SizedBox(width: width, child: button),
+      null => button,
+    };
+  }
+}
+
+class _AdaptiveLine extends StatelessWidget {
+  const _AdaptiveLine({
+    required this.short,
+    required this.long,
+    required this.style,
+  });
+  final String short;
+  final String long;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final shortChild = _line(context, short, style, 1);
+    final longChild = _line(context, long, style, 1);
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          labelFits(context, long, constraints.maxWidth)
+          ? longChild
+          : shortChild,
     );
   }
 }

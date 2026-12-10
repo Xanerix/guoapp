@@ -100,7 +100,7 @@ class MinePage extends StatelessWidget {
   Widget _poster(
     BuildContext context,
     WatchEntry entry,
-    double width, {
+    double? width, {
     FocusNode? focusNode,
   }) {
     final drama = entry.drama;
@@ -168,59 +168,23 @@ class MinePage extends StatelessWidget {
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final side = desktop ? 360.0 : 340.0;
     final gap = desktop ? 32.0 : 28.0;
-    const sectionPadding = EdgeInsets.fromLTRB(4, 12, 0, 0);
+    final minimum = desktop ? 140.0 : 120.0;
+    final columnGap = desktop ? 18.0 : 16.0;
+    final body = _MineWideBody(
+      page: this,
+      desktop: desktop,
+      side: side,
+      gap: gap,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth - 48;
         final split = width >= side + gap + 400;
-        final summary = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _userCard(context),
-            const SizedBox(height: 16),
-            _entries(context),
-          ],
-        );
-        final recent = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SectionHeader(
-              title: tr('最近观看'),
-              action: tr('全部'),
-              onAction: () => _openHistory(context),
-              padding: split ? const EdgeInsets.only(left: 4) : sectionPadding,
-            ),
-            const SizedBox(height: 10),
-            _historyGrid(
-              context,
-              split ? width - side - gap : width,
-              desktop: desktop,
-            ),
-          ],
-        );
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            PageHeader(title: tr('我的')),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-              child: split
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: gap,
-                      children: [
-                        SizedBox(width: side, child: summary),
-                        Expanded(child: recent),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 12,
-                      children: [summary, recent],
-                    ),
-            ),
-          ],
-        );
+        final gridWidth = split ? width - side - gap : width;
+        final columns = ((gridWidth + columnGap) / (minimum + columnGap))
+            .floor()
+            .clamp(1, 99);
+        return _MineLayoutScope(split: split, columns: columns, child: body);
       },
     );
   }
@@ -351,17 +315,11 @@ class MinePage extends StatelessWidget {
 
   Widget _historyGrid(
     BuildContext context,
-    double width, {
+    int columns, {
     required bool desktop,
   }) {
-    final minimum = desktop ? 140.0 : 120.0;
     final columnGap = desktop ? 18.0 : 16.0;
     final rowGap = desktop ? 22.0 : 20.0;
-    final columns = ((width + columnGap) / (minimum + columnGap)).floor().clamp(
-      1,
-      99,
-    );
-    final tile = (width - columnGap * (columns - 1)) / columns;
     final history = store.history.take(columns * 2).toList();
     if (history.isEmpty) return const _EmptyHistory(height: 240);
     return Column(
@@ -375,11 +333,92 @@ class MinePage extends StatelessWidget {
               for (var index = start; index < start + columns; index++)
                 Expanded(
                   child: index < history.length
-                      ? _poster(context, history[index], tile)
+                      ? _poster(context, history[index], null)
                       : const SizedBox.shrink(),
                 ),
             ],
           ),
+      ],
+    );
+  }
+}
+
+class _MineLayoutScope extends InheritedWidget {
+  const _MineLayoutScope({
+    required this.split,
+    required this.columns,
+    required super.child,
+  });
+  final bool split;
+  final int columns;
+
+  static _MineLayoutScope of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MineLayoutScope>()!;
+
+  @override
+  bool updateShouldNotify(_MineLayoutScope oldWidget) =>
+      split != oldWidget.split || columns != oldWidget.columns;
+}
+
+class _MineWideBody extends StatelessWidget {
+  const _MineWideBody({
+    required this.page,
+    required this.desktop,
+    required this.side,
+    required this.gap,
+  });
+  final MinePage page;
+  final bool desktop;
+  final double side;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = _MineLayoutScope.of(context);
+    final split = layout.split;
+    const sectionPadding = EdgeInsets.fromLTRB(4, 12, 0, 0);
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        page._userCard(context),
+        const SizedBox(height: 16),
+        page._entries(context),
+      ],
+    );
+    final recent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: tr('最近观看'),
+          action: tr('全部'),
+          onAction: () => page._openHistory(context),
+          padding: split ? const EdgeInsets.only(left: 4) : sectionPadding,
+        ),
+        const SizedBox(height: 10),
+        page._historyGrid(context, layout.columns, desktop: desktop),
+      ],
+    );
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        PageHeader(title: tr('我的')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+          child: split
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: gap,
+                  children: [
+                    SizedBox(width: side, child: summary),
+                    Expanded(child: recent),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [summary, recent],
+                ),
+        ),
       ],
     );
   }

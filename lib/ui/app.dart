@@ -51,6 +51,9 @@ class DuanjuApp extends StatefulWidget {
 
 class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
+  final _traversalPolicy = ReadingOrderTraversalPolicy(
+    requestFocusCallback: revealFocus,
+  );
   GlobalKey<AppShellState>? _shell;
   int? _shellEpoch;
   Color? _systemColor;
@@ -464,25 +467,25 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                       ? CoverBlur.all
                       : CoverBlur.off,
                 ),
-                child: Builder(
-                  builder: (context) {
-                    final phone =
-                        AppScope.formFactorOf(context) == FormFactor.phone;
-                    if (phone != _phone) {
-                      _phone = phone;
-                      unawaited(AppDevice.setPhoneMode(phone));
-                    }
-                    return FocusOutlineMotion(
-                      child: FocusOutlineLayer(
-                        child: FocusTraversalGroup(
-                          policy: ReadingOrderTraversalPolicy(
-                            requestFocusCallback: revealFocus,
+                child: WindowBreakpoints(
+                  child: Builder(
+                    builder: (context) {
+                      final phone =
+                          AppScope.formFactorOf(context) == FormFactor.phone;
+                      if (phone != _phone) {
+                        _phone = phone;
+                        unawaited(AppDevice.setPhoneMode(phone));
+                      }
+                      return FocusOutlineMotion(
+                        child: FocusOutlineLayer(
+                          child: FocusTraversalGroup(
+                            policy: _traversalPolicy,
+                            child: child!,
                           ),
-                          child: child!,
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
