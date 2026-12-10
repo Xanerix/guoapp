@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +8,6 @@ import '../../local_store.dart';
 import '../player/player_input.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
-import 'boss_key_tile.dart';
 import 'settings_rows.dart';
 
 class PlayerBindingsSettings extends StatelessWidget {
@@ -52,8 +49,6 @@ class PlayerBindingsSettings extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          if (Platform.isWindows || Platform.isMacOS)
-            const SettingsCard(children: [BossKeyTile()]),
           SettingsCard(
             children: [
               for (final action in PlayerInputAction.values)
@@ -82,7 +77,7 @@ class PlayerBindingsSettings extends StatelessWidget {
                         ),
                       ),
                 icon: const Icon(Icons.restore_rounded),
-                label: Text(tr('恢复播放器默认操作')),
+                label: Text(tr('恢复默认键位')),
               ),
             ),
           ),

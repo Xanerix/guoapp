@@ -111,7 +111,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
   }
 
   Future<void> _openProxy() async {
-    await openProxySettings(context, widget.store);
+    await openNetworkSettings(context, widget.store);
     if (mounted) await _register();
   }
 

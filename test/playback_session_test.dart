@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/playback_preferences.dart';
 import 'package:duanju_app/playback_preloader.dart';
 import 'package:duanju_app/playback_session.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1311,6 +1312,81 @@ void main() {
 
       expect(repository.preloaded, [2]);
       expect(danmakuNotifications, 0);
+    },
+  );
+
+  test(
+    'autoAdvance disabled stops on completion and skips queueing next episode',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      await store.setPlaybackPreferences(
+        const PlaybackPreferences(autoAdvance: false),
+      );
+
+      final (session, player) = await _open(repository, store);
+      player.progress(_seconds(100), duration: _seconds(100));
+      player.finish();
+      await pumpEventQueue();
+
+      expect(session.index, 0);
+      expect(player.state.playing, isFalse);
+      expect(repository.resolved, hasLength(1));
+
+      final queueRepository = _PlaybackRepository();
+      final platform = FakeSeamlessPlatform();
+      final queuePlayer = FakePlayer()..platform = platform;
+      final queueSession = PlaybackSession(
+        repository: queueRepository,
+        store: store,
+        detail: dramaDetail(_show, count: 3),
+        player: queuePlayer,
+        index: 0,
+      );
+      addTearDown(() async {
+        queueSession.dispose();
+        await pumpEventQueue();
+      });
+      await pumpEventQueue();
+
+      await _settle(queuePlayer);
+
+      expect(queueRepository.preloaded, isEmpty);
+      expect(platform.queued, isEmpty);
+    },
+  );
+
+  test('preload disabled skips preloading next episode', () async {
+    final repository = _PlaybackRepository();
+    final store = await openStore();
+    await store.setPlaybackPreferences(
+      const PlaybackPreferences(preload: false),
+    );
+    final (session, player) = await _open(repository, store);
+
+    await _settle(player);
+
+    expect(repository.preloaded, isEmpty);
+    expect(session.ready, isTrue);
+  });
+
+  test(
+    'updating speed or videoFit in PlaybackSession preserves autoAdvance and preload',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      await store.setPlaybackPreferences(
+        const PlaybackPreferences(autoAdvance: false, preload: false),
+      );
+      final (session, _) = await _open(repository, store);
+
+      await session.setSpeed(1.5);
+      await session.setVideoFit(VideoFit.crop);
+
+      expect(store.playbackPreferences.speed, 1.5);
+      expect(store.playbackPreferences.videoFit, VideoFit.crop);
+      expect(store.playbackPreferences.autoAdvance, isFalse);
+      expect(store.playbackPreferences.preload, isFalse);
     },
   );
 }

@@ -98,8 +98,8 @@ class AppearanceSettings extends StatelessWidget {
             ),
             const Divider(indent: 16, endIndent: 16),
             SwitchTile(
-              title: tr('纯黑深色模式'),
-              subtitle: tr('深色时背景改为纯黑，适合 OLED 屏幕'),
+              title: tr('纯黑深色'),
+              subtitle: tr('深色模式背景改为纯黑，适合 OLED'),
               value: store.pureBlack,
               onChanged: (value) =>
                   saveSetting(context, () => store.setPureBlack(value)),
@@ -112,8 +112,8 @@ class AppearanceSettings extends StatelessWidget {
                 title: Text(tr('跟随系统取色')),
                 subtitle: Text(
                   systemColorAvailable
-                      ? tr('Android 12 及以上跟随壁纸，Windows 跟随系统强调色')
-                      : tr('本机不支持系统取色，使用预设色板'),
+                      ? tr('Android 12+ 跟随壁纸，Windows 跟随强调色')
+                      : tr('本机不支持，使用预设色板'),
                 ),
                 value: following,
                 onChanged: systemColorAvailable
@@ -139,7 +139,7 @@ class AppearanceSettings extends StatelessWidget {
                       children: [
                         Text(tr('预设色板'), style: text.titleMedium),
                         Text(
-                          following ? tr('关闭「跟随系统取色」后可选') : tr('选一个种子色生成整套配色'),
+                          following ? tr('需先关闭跟随系统取色') : tr('选择主题主色'),
                           style: text.bodyMedium?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -181,77 +181,27 @@ class AppearanceSettings extends StatelessWidget {
             ),
           ],
         ),
-        GroupCard(
+        SettingsCard(
           children: [
             SwitchTile(
-              title: tr('发现页显示横幅卡片'),
-              subtitle: tr('关闭后不显示发现页顶部的继续观看与今日推荐横幅'),
+              title: tr('发现页横幅'),
+              subtitle: tr('显示继续观看与今日推荐'),
               value: store.exploreBanner,
               onChanged: (value) =>
                   saveSetting(context, () => store.setExploreBanner(value)),
             ),
-            const Divider(indent: 16, endIndent: 16),
-            if (!AppScope.of(context).television) ...[
+            if (!AppScope.of(context).television)
               SwitchTile(
-                title: tr('在主页底栏显示历史'),
-                subtitle: tr('关闭后仍可在「我的」里打开观看记录'),
+                title: tr('底栏显示历史'),
+                subtitle: tr('关闭后仍可在「我的」查看'),
                 value: store.historyTab,
                 onChanged: (value) =>
                     saveSetting(context, () => store.setHistoryTab(value)),
               ),
-              const Divider(indent: 16, endIndent: 16),
-              SwitchTile(
-                title: tr('在主页显示模糊封面按钮'),
-                subtitle: tr('发现页站源按钮左边显示眼睛按钮，点一下模糊封面，再点恢复'),
-                value: store.blurCoversButton,
-                onChanged: (value) => saveSetting(
-                  context,
-                  () => store.setBlurCoversButton(value),
-                ),
-              ),
-              const Divider(indent: 16, endIndent: 16),
-              SwitchTile(
-                title: tr('模糊所有界面的封面'),
-                subtitle: store.blurCoversButton
-                    ? tr('关闭后只模糊发现页的封面')
-                    : tr('需先打开在主页显示模糊封面按钮'),
-                value: store.blurCoversButton && store.blurAllCovers,
-                onChanged: store.blurCoversButton
-                    ? (value) => saveSetting(
-                        context,
-                        () => store.setBlurAllCovers(value),
-                      )
-                    : null,
-              ),
-              const Divider(indent: 16, endIndent: 16),
-              SettingsTile(
-                title: tr('开屏自动模糊封面'),
-                subtitle: store.blurCoversButton
-                    ? coverBlurLaunchModes[store.blurCoversLaunch]!
-                    : tr('需先打开在主页显示模糊封面按钮'),
-                enabled: store.blurCoversButton,
-                onTap: store.blurCoversButton
-                    ? () async {
-                        final selection = await showOptionDialog(
-                          context,
-                          title: tr('开屏自动模糊封面'),
-                          options: coverBlurLaunchModes,
-                          selected: store.blurCoversLaunch,
-                        );
-                        if (selection != null && context.mounted) {
-                          await saveSetting(
-                            context,
-                            () => store.setBlurCoversLaunch(selection),
-                          );
-                        }
-                      }
-                    : null,
-              ),
-            ],
             if (AppScope.of(context).television)
               SwitchTile(
-                title: tr('搜索用字母键盘'),
-                subtitle: tr('开启后按确认键弹出字母键盘，可按拼音首字母搜；关闭时使用系统输入法'),
+                title: tr('搜索字母键盘'),
+                subtitle: tr('按拼音首字母搜，关闭时用系统输入法'),
                 value: store.televisionKeyboard,
                 onChanged: (value) => saveSetting(
                   context,

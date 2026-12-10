@@ -526,7 +526,7 @@ const englishTexts = <String, String>{
   '{0} · 切换用户': '{0} · Switch user',
   '普通用户': 'Standard user',
   '安装与管理站源模块': 'Install and manage source modules',
-  '外观、播放、站源与网络': 'Appearance, playback, sources and network',
+  '外观、播放、隐私与数据': 'Appearance, playback, privacy and data',
   '{0} · 轻点切换用户': '{0} · Tap to switch user',
   '{0} 部': '{0} dramas',
   '无法启动局域网接收服务：{0}': 'Can\'t start the LAN receiver: {0}',
@@ -673,27 +673,20 @@ const englishTexts = <String, String>{
   '粉色': 'Pink',
   '绿色': 'Green',
   '字号': 'Font size',
-  '相对默认字号的比例': 'Scale relative to the default size',
   '透明度': 'Opacity',
-  '调低后弹幕更透，不挡画面': 'Lower it to make danmaku more transparent',
   '描边': 'Outline',
-  '描边越粗字越突出': 'Thicker outlines make text stand out more',
   '阴影': 'Shadow',
-  '阴影越浓字越清晰': 'Stronger shadows make text clearer',
   '滚动速度': 'Scroll speed',
-  '弹幕划过屏幕的快慢': 'How fast danmaku cross the screen',
   '外观': 'Appearance',
   '加粗': 'Bold',
-  '加粗的字在亮背景上更清楚': 'Bold text is clearer on bright backgrounds',
   '滚动': 'Scrolling',
   '合并重复': 'Merge duplicates',
-  '关闭时每条弹幕单独滚动。': 'When off, every danmaku scrolls on its own.',
-  '时间相近、文字完全相同的弹幕并成一条，后面标上出现的次数。':
-      'Identical danmaku close in time are merged into one, followed by a count.',
+  '每条弹幕单独滚动': 'Every danmaku scrolls on its own',
+  '相近时间的相同弹幕合为一条并计数':
+      'Identical danmaku close in time merge into one with a count',
   '显示区域': 'Display area',
   '屏蔽词': 'Blocked words',
-  '没有屏蔽词，含屏蔽词的弹幕会直接不显示。':
-      'No blocked words. Danmaku containing blocked words are hidden.',
+  '含屏蔽词的弹幕将不显示': 'Danmaku with blocked words are hidden',
   '已屏蔽 {0} 个词：{1}': '{0} words blocked: {1}',
   '管理屏蔽词': 'Manage blocked words',
   '单个屏蔽词最多 {0} 个字': 'Each blocked word can have up to {0} characters',
@@ -794,32 +787,30 @@ const englishTexts = <String, String>{
   '窗口': 'Window',
   '语言': 'Language',
   '主题模式': 'Theme',
-  '纯黑深色模式': 'Pure black dark mode',
-  '深色时背景改为纯黑，适合 OLED 屏幕':
-      'Use a pure black background in dark mode, good for OLED screens',
+  '纯黑深色': 'Pure black dark mode',
+  '深色模式背景改为纯黑，适合 OLED':
+      'Use pure black in dark mode, ideal for OLED',
   '跟随系统取色': 'Use system colors',
-  'Android 12 及以上跟随壁纸，Windows 跟随系统强调色':
-      'Follows the wallpaper on Android 12+, and the accent color on Windows',
-  '本机不支持系统取色，使用预设色板':
-      'System colors aren\'t supported here; using a preset palette',
+  'Android 12+ 跟随壁纸，Windows 跟随强调色':
+      'Wallpaper on Android 12+, accent color on Windows',
+  '本机不支持，使用预设色板':
+      'Not supported on this device; using preset palette',
   '预设色板': 'Preset palette',
-  '关闭「跟随系统取色」后可选': 'Available after turning off "Use system colors"',
-  '选一个种子色生成整套配色': 'Pick a seed color to generate the color scheme',
-  '发现页显示横幅卡片': 'Show banner on Discover',
-  '关闭后不显示发现页顶部的继续观看与今日推荐横幅':
-      'When off, the Continue watching and Today\'s pick banner is hidden on Discover',
-  '在主页底栏显示历史': 'Show History in the bottom bar',
-  '关闭后仍可在「我的」里打开观看记录': 'When off, watch history is still available in "Mine"',
-  '在主页显示模糊封面按钮': 'Show blur covers button on home',
-  '发现页站源按钮左边显示眼睛按钮，点一下模糊封面，再点恢复':
-      'Shows an eye button left of the source button on Discover; tap to blur covers, tap again to restore',
-  '模糊所有界面的封面': 'Blur covers everywhere',
-  '关闭后只模糊发现页的封面': 'When off, only covers on Discover are blurred',
-  '需先打开在主页显示模糊封面按钮': 'Turn on "Show blur covers button on home" first',
-  '开屏自动模糊封面': 'Blur covers on launch',
-  '搜索用字母键盘': 'Letter keyboard for search',
-  '开启后按确认键弹出字母键盘，可按拼音首字母搜；关闭时使用系统输入法':
-      'When on, pressing OK opens a letter keyboard for pinyin-initial search; when off, the system keyboard is used',
+  '需先关闭跟随系统取色': 'Turn off "Use system colors" first',
+  '选择主题主色': 'Pick a primary theme color',
+  '发现页横幅': 'Discover banner',
+  '显示继续观看与今日推荐': 'Show Continue watching and Today\'s pick',
+  '底栏显示历史': 'Show History in bottom bar',
+  '关闭后仍可在「我的」查看': 'When off, still available in "Mine"',
+  '封面模糊按钮': 'Cover blur button',
+  '在发现页顶栏显示眼睛开关': 'Show an eye toggle in the Discover top bar',
+  '全局模糊封面': 'Blur covers everywhere',
+  '关闭时仅模糊发现页': 'When off, only blurs covers on Discover',
+  '需先开启封面模糊按钮': 'Turn on "Cover blur button" first',
+  '开屏自动模糊': 'Blur covers on launch',
+  '搜索字母键盘': 'Letter keyboard search',
+  '按拼音首字母搜，关闭时用系统输入法':
+      'Search by pinyin initials; uses system input when off',
   '界面模式': 'Interface mode',
   '当前设备没有系统文件管理器，无法选择或保存文件':
       'This device has no system file manager, so files can\'t be chosen or saved',
@@ -844,15 +835,14 @@ const englishTexts = <String, String>{
   '验证管理员': 'Verify admin',
   '原配置或备份中的管理员密码': 'Admin password from the original settings or the backup',
   '原始配置已保存': 'Original settings saved',
+  '老板键快捷键': 'Boss key shortcut',
   '老板键': 'Boss key',
-  '已在摸鱼设置中关闭，可在摸鱼里重新开启':
-      'Turned off in Stealth settings; you can turn it back on there',
-  '在任何程序里按下快捷键，隐藏或恢复窗口，隐藏时暂停播放':
-      'Press the shortcut in any program to hide or restore the window; playback pauses while hidden',
+  '全局生效，随时隐藏窗口并暂停':
+      'Global shortcut to hide or restore the window and pause',
   '未设置': 'Not set',
-  '请先在「控制」中设置快捷键': 'Set a shortcut in "Controls" first',
-  '全局快捷键：{0}，按下后隐藏或恢复窗口并暂停播放':
-      'Global shortcut: {0}. Press it to hide or restore the window and pause playback',
+  '先在下方设置快捷键': 'Set a shortcut below first',
+  '按下 {0} 隐藏或恢复窗口并暂停':
+      'Press {0} to hide or restore the window and pause',
   '按下新的快捷键：字母、数字或 F1~F12，可搭配修饰键。':
       'Press a new shortcut: a letter, number or F1–F12, optionally with modifiers.',
   '当前：{0}': 'Current: {0}',
@@ -869,16 +859,14 @@ const englishTexts = <String, String>{
   '退出应用': 'Quit app',
   '清理缓存': 'Clear cache',
   '已用 {0}': '{0} used',
-  '海报、目录和榜单会重新加载': 'Posters, catalogs and rankings will reload',
   '删除全部数据': 'Delete all data',
-  '删除用户、记录、设置、模块、缓存和已下载的视频，完成后退出应用':
-      'Deletes users, records, settings, modules, cache and downloaded videos, then quits the app',
+  '清空所有数据后退出应用': 'Clears all data, then quits',
   '需要管理员': 'Admin required',
   '日记已复制': 'Logs copied',
   '复制全部': 'Copy all',
   '暂无日记记录': 'No log entries yet',
   '未绑定': 'Unbound',
-  '恢复播放器默认操作': 'Restore default player controls',
+  '恢复默认键位': 'Restore default bindings',
   '全屏仅支持按键或鼠标侧键，请重新录入':
       'Fullscreen only supports keys or mouse side buttons. Record again',
   '该功能另一键位已使用此输入': 'This input is already used by this action\'s other slot',
@@ -895,26 +883,25 @@ const englishTexts = <String, String>{
   '已检测（键位 {0}）：{1}': 'Detected (slot {0}): {1}',
   '恢复默认': 'Restore defaults',
   '系统取色': 'System colors',
-  '倍速、清晰度、解码与手势': 'Speed, quality, decoding and gestures',
-  '字号、颜色、显示区域与屏蔽词': 'Size, color, display area and blocked words',
-  '老板键、播放器键位与鼠标控制': 'Boss key, player keys and mouse controls',
+  '倍速、清晰度、比例与解码': 'Speed, quality, aspect ratio and decoding',
+  '字号、颜色、区域与屏蔽词': 'Size, color, area and blocked words',
   '播放器键位与鼠标控制': 'Player keys and mouse controls',
-  '老板键开关、小窗贴边隐藏': 'Boss key toggle, mini player edge hiding',
-  '老板键开关': 'Boss key toggle',
-  '默认画质、同时下载数量、自动导出': 'Default quality, concurrent downloads, auto export',
-  '默认画质、VIP 集、同时下载数量': 'Default quality, VIP episodes, concurrent downloads',
-  '下载目录、清理缓存、删除全部数据': 'Download folder, clear cache, delete all data',
-  '连接方式、代理地址': 'Connection mode, proxy address',
+  '无痕浏览、封面模糊、老板键与贴边隐藏':
+      'Incognito, cover blur, boss key and edge hiding',
+  '无痕浏览、封面模糊与老板键': 'Incognito, cover blur and boss key',
+  '无痕浏览、封面模糊': 'Incognito and cover blur',
+  '画质、目录、并发与自动导出': 'Quality, folder, concurrency and auto export',
+  '画质、目录、VIP 集与并发': 'Quality, folder, VIP episodes and concurrency',
+  '代理、并发与站源规则': 'Proxy, concurrency and per-source rules',
   '版本未知': 'Version unknown',
   '版本 {0}': 'Version {0}',
   '播放调试日记、备份与恢复': 'Playback debug logs, backup and restore',
   '控制': 'Controls',
-  '摸鱼': 'Stealth',
-  '存储': 'Storage',
-  '代理': 'Proxy',
+  '隐私': 'Privacy',
+  '网络': 'Network',
+  '数据': 'Data',
   '用户': 'Users',
   '关于': 'About',
-  '诊断': 'Diagnostics',
   '直连': 'Direct',
   '手动代理': 'Manual proxy',
   '跟随全局': 'Follow global',
@@ -932,148 +919,126 @@ const englishTexts = <String, String>{
   '感谢赞助 · mnyyds': 'Thanks to sponsor · mnyyds',
   '无法读取网络与下载设置': 'Can\'t read network and download settings',
   '显示弹幕': 'Show danmaku',
-  '与播放页的弹幕开关同步': 'Synced with the danmaku switch on the player',
   '默认倍速': 'Default speed',
-  '与播放器内设置同步': 'Synced with the player setting',
   '长按倍速': 'Hold-to-speed',
-  '按住画面或方向键时临时使用的倍速': 'Temporary speed while holding the screen or arrow keys',
+  '按住画面或方向键时的临时倍速': 'Temporary speed while holding screen or keys',
   '默认清晰度': 'Default quality',
-  '指定清晰度不可用时，使用源站可用画质':
-      'If the chosen quality isn\'t available, the source\'s available quality is used',
+  '默认画面比例': 'Default aspect ratio',
+  '不可用时自动使用源站画质': 'Uses source quality if unavailable',
   '自动（优先高清）': 'Auto (prefer HD)',
   '播放内核': 'Player engine',
-  'ExoPlayer 占用更低、支持单实例无感连播；播放失败会自动改用 mpv，也可手动切换，下次打开视频时生效':
-      'ExoPlayer uses fewer resources and supports seamless single-instance playback; it falls back to mpv automatically on failure, or you can switch manually. Takes effect next time a video opens',
+  '失败自动回退 mpv，下次播放生效':
+      'Falls back to mpv on failure; takes effect next playback',
   '解码方式': 'Decoding',
-  '默认和硬解直通支持画中画，遇到播放问题可切换兼容模式。下次打开视频时生效':
-      'Default and hardware passthrough support picture-in-picture. Switch to a compatible mode if playback has problems. Takes effect next time a video opens',
-  '硬解失败会自动回退系统软解，画面异常时可手动切换软解。下次打开视频时生效':
-      'Hardware decoding falls back to software automatically on failure; switch to software manually if the picture looks wrong. Takes effect next time a video opens',
-  '有声音没画面或卡顿时可换兼容方式，下次打开视频时生效':
-      'If there\'s sound but no picture, or playback stutters, try a compatible mode. Takes effect next time a video opens',
+  '默认和硬解直通支持画中画，下次播放生效':
+      'Default and hardware passthrough support PiP; takes effect next playback',
+  '硬解失败自动回退软解，下次播放生效':
+      'Falls back to software on failure; takes effect next playback',
+  '黑屏或卡顿时可换兼容模式，下次播放生效':
+      'Switch to compatible mode for black screens or stutter; takes effect next playback',
+  '自动播放下一集': 'Auto-play next episode',
+  '本集播完后自动连播下一集': 'Automatically plays the next episode when finished',
+  '预加载下一集': 'Preload next episode',
+  '播放中提前解析并缓冲下一集': 'Resolves and buffers the next episode during playback',
   '预开下一集': 'Preopen next episode',
-  '提前打开下一集的播放器，切集无需等待':
-      'Opens the next episode\'s player in advance so switching is instant',
-  '过滤 HLS 插播广告': 'Filter HLS mid-roll ads',
-  '播放和下载时跳过 m3u8 中的插播广告切片；如个别视频缺段可关闭，下次打开或新建下载时生效':
-      'Skips inserted ad segments in m3u8 playlists during playback and downloads. Turn off if a video is missing scenes; takes effect next time a video opens or downloads',
-  '横屏视频也使用竖屏样式': 'Portrait style for landscape videos',
-  '竖屏观看横屏视频时画面居中，上下滑动切集，点选集右边的按钮进入全屏':
-      'Landscape videos are centered in portrait mode; swipe up or down to switch episodes, and tap the button next to Episodes for fullscreen',
-  '窗口竖长时横屏视频画面居中，滚轮切集，点选集右边的按钮进入全屏':
-      'Landscape videos are centered in tall windows; scroll to switch episodes, and click the button next to Episodes for fullscreen',
-  '点开剧集直接播放': 'Play directly from the list',
-  '跳过详情页直接进入播放，返回时回到列表':
-      'Skips the details page and starts playing; going back returns to the list',
-  '双击快退/快进': 'Double-tap to rewind/forward',
-  '左侧双击快退，右侧双击快进，关闭时均为暂停':
-      'Double-tap left to rewind and right to forward; when off, double-tap pauses',
+  '提前就绪下一集，切集更快': 'Preloads the next episode for faster switching',
+  '需先开启预加载下一集': 'Turn on "Preload next episode" first',
+  '过滤 HLS 广告': 'Filter HLS ads',
+  '跳过插播广告切片，缺段时可关闭':
+      'Skips inserted ad segments; turn off if scenes are missing',
+  '横屏视频竖屏看': 'Portrait style for landscape',
+  '竖屏居中播放，上下滑切集': 'Centered in portrait; swipe up/down to switch episodes',
+  '竖长窗口居中播放，滚轮切集':
+      'Centered in tall windows; scroll to switch episodes',
+  '点开剧集直接播放': 'Play directly on tap',
+  '跳过详情页直接播放': 'Skips details page and plays directly',
+  '双击快退/快进': 'Double-tap to seek',
+  '左快退右快进，关闭时双击暂停':
+      'Rewind left, forward right; double-tap pauses when off',
   '滑动调节亮度/音量': 'Swipe for brightness/volume',
-  '左侧上下滑动调整亮度，右侧上下滑动调整音量':
-      'Swipe up or down on the left for brightness and on the right for volume',
+  '左侧亮度，右侧音量': 'Swipe left for brightness, right for volume',
   '上下滑动切换剧集': 'Swipe up/down to switch episodes',
   '需先关闭滑动调节亮度/音量': 'Turn off "Swipe for brightness/volume" first',
-  '横屏全屏时上滑播放下一集，下滑播放上一集':
-      'In landscape fullscreen, swipe up for the next episode and down for the previous one',
-  '竖屏自动隐藏播控': 'Auto-hide controls in portrait',
-  '竖屏播放几秒后隐藏标题、进度条和选集，单击暂停时重新显示':
-      'Hides the title, progress bar and episodes a few seconds into portrait playback; they reappear when you tap to pause',
+  '横屏全屏时上下滑切集': 'Swipe up/down to switch episodes in fullscreen',
+  '竖屏自动隐藏播控': 'Auto-hide portrait controls',
+  '播放几秒后自动隐藏，点击恢复': 'Hides controls after a few seconds; tap to show',
   '状态栏跟随播控隐藏': 'Hide status bar with controls',
-  '播控隐藏时一起收起系统状态栏和导航栏':
-      'Hides the system status and navigation bars along with the controls',
-  '需先打开竖屏自动隐藏播控': 'Turn on "Auto-hide controls in portrait" first',
-  '横屏底部进度线': 'Bottom progress line in landscape',
-  '横屏全屏播控隐藏后，在画面底边保留一条细进度线':
-      'Keeps a thin progress line at the bottom when landscape fullscreen controls are hidden',
+  '播控隐藏时收起状态栏与导航栏': 'Hides status and navigation bars with controls',
+  '需先开启竖屏自动隐藏播控': 'Turn on "Auto-hide portrait controls" first',
+  '横屏底部进度线': 'Bottom progress line',
+  '全屏隐藏播控后保留细进度条':
+      'Keeps a thin progress line when fullscreen controls hide',
   '全屏显示时间': 'Show time in fullscreen',
-  '全屏播放时在画面顶部显示当前时间':
-      'Shows the current time at the top during fullscreen playback',
   '全屏显示网速': 'Show network speed in fullscreen',
-  '全屏播放时在画面顶部显示当前下载速度':
-      'Shows the current download speed at the top during fullscreen playback',
-  '离开应用或锁屏后继续播放，可在通知栏、锁屏和耳机上控制':
-      'Keeps playing after leaving the app or locking the screen; control it from notifications, the lock screen and headphones',
-  '最小化后继续播放，可用键盘媒体键和系统媒体控件控制':
-      'Keeps playing when minimized; control it with media keys and system media controls',
-  '离开应用时自动小窗': 'Auto picture-in-picture on leave',
-  '播放中回到桌面时自动进入画中画':
-      'Enters picture-in-picture when you go home during playback',
+  '退回桌面或锁屏后继续播放':
+      'Keeps playing when leaving app or locking screen',
+  '退出后继续播放': 'Continue after exiting',
+  '返回主页时在底栏继续播音': 'Keeps audio playing in the bottom bar on home',
+  '自动画中画': 'Auto picture-in-picture',
+  '退回桌面时自动进入小窗': 'Enters PiP automatically when leaving the app',
   '窗口置顶': 'Always on top',
-  '窗口始终显示在其他窗口上方，重启应用后仍然生效':
-      'Keeps the window above others, even after restarting the app',
+  '始终显示在其他窗口上方': 'Keeps window above other windows',
   '小窗置顶': 'Mini player always on top',
   '鼠标穿透': 'Click-through',
   '退出小窗': 'Exit mini player',
   '可在右下角任务栏托盘图标中开关鼠标穿透或退出小窗':
       'Toggle click-through or exit the mini player from the taskbar tray icon',
-  '进入小窗播放时自动置顶窗口，关闭后小窗不再强制置顶':
-      'Keeps the mini player above other windows; when off, the mini player is not forced on top',
+  '进入小窗时自动置顶': 'Keeps the mini player above other windows',
   '小窗贴边隐藏': 'Hide mini player at edges',
-  '小窗拖到屏幕边缘时自动收起，鼠标移到边缘展开':
-      'The mini player tucks away when dragged to a screen edge and expands when the mouse reaches the edge',
+  '小窗拖至屏幕边缘自动收起': 'Tucks mini player away at screen edges',
   '贴边自动暂停': 'Pause when tucked away',
-  '小窗贴边收起时暂停播放，展开后继续':
-      'Pauses while the mini player is tucked at the edge and resumes when expanded',
+  '收起时暂停，展开后继续': 'Pauses when tucked, resumes when expanded',
+  '需先开启小窗贴边隐藏': 'Turn on "Hide mini player at edges" first',
   '默认画质': 'Default quality',
-  '指定画质不可用时，使用源站可用画质':
-      'If the chosen quality isn\'t available, the source\'s available quality is used',
-  '默认包含 VIP 集': 'Include VIP episodes by default',
-  'VIP 集可能仅提供试看内容，下载前仍可调整选择':
-      'VIP episodes may only provide a preview; you can still adjust the selection before downloading',
-  '下载时同时缓存弹幕': 'Cache danmaku with downloads',
-  '支持弹幕的站源在视频下载完成后自动缓存弹幕，离线播放时优先使用':
-      'For sources with danmaku, caches them after the video downloads and uses them first offline',
+  '默认包含 VIP 集': 'Include VIP episodes',
+  'VIP 集可能仅支持试看': 'VIP episodes may only offer previews',
+  '同时缓存弹幕': 'Cache danmaku',
+  '离线播放时优先使用缓存弹幕': 'Prefers cached danmaku during offline playback',
   '同时下载数量': 'Concurrent downloads',
   '按站源分类保存': 'Save by source',
-  '新任务放入各站源的子目录，已有下载继续使用原位置':
-      'New tasks go into per-source subfolders; existing downloads stay where they are',
-  '下载完成后自动导出': 'Auto export after download',
-  '导出到 Movies/剧名/，相册和文件管理器可见，卸载后保留':
-      'Exports to Movies/<title>/, visible in the gallery and file manager and kept after uninstalling',
-  '自动导出后删除 App 内副本': 'Delete in-app copy after auto export',
-  '删除后 App 内不能再离线播放': 'Once deleted, it can\'t be played offline in the app',
-  '手动导出后删除 App 内副本': 'Delete in-app copy after manual export',
-  '在已下载剧页「编辑」里点「导出」后删除':
-      'Deletes after tapping "Export" under "Edit" on a downloaded drama',
-  'iOS 下载和媒体处理需要保持应用在前台；切到后台会暂停，回到前台后可继续。':
-      'On iOS, downloads and media processing need the app in the foreground; they pause in the background and resume when you return.',
+  '新任务按站源分子目录保存': 'Saves new tasks in per-source subfolders',
+  '下载后自动导出': 'Auto export downloads',
+  '导出到 Movies/剧名/，卸载后保留': 'Exports to Movies/<title>/; kept after uninstall',
+  '自动导出后删副本': 'Delete copy after auto export',
+  '删除后无法在应用内离线播放': 'Cannot play offline in-app after deletion',
+  '手动导出后删副本': 'Delete copy after manual export',
+  '手动导出后清理应用内文件': 'Removes in-app copy after manual export',
+  'iOS 下载需保持前台运行，切到后台会暂停。':
+      'On iOS, downloads require the app in the foreground and pause in background.',
   '未获得存储权限，无法自动导出': 'Storage permission not granted; can\'t auto export',
   '连接方式': 'Connection mode',
-  '使用系统静态代理；未配置时使用环境变量或直连':
-      'Uses the system\'s static proxy; falls back to environment variables or a direct connection',
+  '跟随系统代理，未配置时直连': 'Uses system proxy; falls back to direct',
   '代理地址': 'Proxy address',
-  '支持 HTTP、HTTPS、SOCKS5；仅保存在本机，不进入配置备份':
-      'Supports HTTP, HTTPS and SOCKS5; stored only on this device and not included in backups',
+  '支持 HTTP / HTTPS / SOCKS5，仅存本机':
+      'Supports HTTP / HTTPS / SOCKS5; stored locally only',
   '已设置': 'Set',
-  '站源单独设置后，该站源的请求、播放与下载优先使用这里的方式':
-      'When set per source, that source\'s requests, playback and downloads use this mode first',
+  '可为单个站源指定独立连接方式': 'Set a custom connection mode per source',
   '{0} · 代理地址': '{0} · Proxy address',
-  '启动时检查更新': 'Check for updates on launch',
-  '应用或已安装站源有新版本时启动提示，可忽略指定版本':
-      'Notifies on launch when the app or installed sources have updates; specific versions can be ignored',
+  '目录并发数': 'Catalog concurrency',
+  '同时请求站源目录与更新的连接数': 'Concurrent requests for source catalogs and updates',
+  '启动时检查更新': 'Check updates on launch',
   '匿名使用统计': 'Anonymous usage stats',
-  '启动时发送随机编号、版本号、平台和所属版本，用于统计使用人数':
-      'Sends a random ID, version, platform and build on launch to count users',
+  '仅上报匿名编号、版本与平台': 'Only sends an anonymous ID, version and platform',
   '无法打开浏览器，链接已复制': 'Can\'t open the browser; link copied',
   '播放调试日记': 'Playback debug logs',
-  '查看并复制应用运行与播放器的详细事件日志': 'View and copy detailed app and player event logs',
+  '查看并复制运行与播放日志': 'View and copy app and playback logs',
   '检查更新': 'Check for updates',
   '检查中': 'Checking',
   '导出备份': 'Export backup',
-  '包含本地用户、追剧、观看记录、设置、站源开关和已安装模块，不含视频文件':
-      'Includes local users, follows, watch history, settings, source switches and installed modules, but not video files',
+  '导出用户、记录、设置与模块清单':
+      'Exports users, records, settings and module list',
   '恢复备份': 'Restore backup',
-  '替换本机的用户、追剧、观看记录、设置和站源开关，已下载视频保留，完成后可安装备份里的模块':
-      'Replaces users, follows, watch history, settings and source switches on this device; downloaded videos are kept, and you can install the backup\'s modules afterwards',
+  '覆盖本地记录与设置，保留视频':
+      'Overwrites local records and settings; keeps videos',
   '开启兼容渲染模式？': 'Turn on compatible rendering?',
   '关闭兼容渲染模式？': 'Turn off compatible rendering?',
   '需要重启应用才能生效，正在进行的下载会中断。':
       'The app must restart for this to take effect; ongoing downloads will be interrupted.',
   '立即重启': 'Restart now',
   '兼容渲染模式未能保存，请重试': 'Couldn\'t save compatible rendering. Please try again',
-  '兼容渲染模式': 'Compatible rendering',
-  '改用 Skia 渲染（关闭 Impeller），用于换了解码方式仍没有画面的设备':
-      'Uses Skia rendering (Impeller off) for devices that still show no picture after changing decoders',
+  '兼容渲染': 'Compatible rendering',
+  '关闭 Impeller 改用 Skia，需重启生效':
+      'Uses Skia instead of Impeller; requires restart',
   '支持 HTTP、HTTPS、SOCKS5': 'Supports HTTP, HTTPS and SOCKS5',
   '退出登录': 'Sign out',
   '登录': 'Sign in',
@@ -1112,10 +1077,9 @@ const englishTexts = <String, String>{
   '当前下载目录': 'Current download folder',
   '复制路径': 'Copy path',
   '更改并迁移目录': 'Change and move folder',
-  '下载会先暂停，复制成功后清理旧目录':
-      'Downloads pause first; the old folder is cleaned up after copying',
-  '恢复默认下载目录': 'Restore default download folder',
-  '正在使用默认目录': 'Using the default folder',
+  '暂停下载并复制到新目录': 'Pauses downloads and copies to the new folder',
+  '恢复默认目录': 'Restore default folder',
+  '当前已是默认目录': 'Already using default folder',
   '迁移回应用默认目录': 'Move back to the app default folder',
   '刷新用量': 'Refresh usage',
   '历史': 'History',
@@ -1220,18 +1184,16 @@ const englishTexts = <String, String>{
   '最多 {0} 个用户': 'Up to {0} users',
   '启动时需要登录': 'Require sign-in on launch',
   '无痕浏览': 'Incognito browsing',
-  '不保存观看记录、搜索记录与本地缓存，退出或关闭后回到原站源':
-      'Does not save watch history, search history, or local cache; returns to the previous source when closed or restarted',
+  '不记录观看、搜索与缓存，退出后回到原站源':
+      'Does not record watch history, searches or cache; returns to previous source on exit',
   '备份无痕浏览设置无效': 'Invalid incognito browsing setting in backup',
-  '每次打开应用先选择用户，有密码的用户需验证':
-      'Choose a user every time the app opens; users with a password must verify',
+  '打开应用时先选择并验证用户': 'Select and verify a user when opening the app',
   '锁定当前用户': 'Lock current user',
-  '回到登录页，再次使用需要输入密码':
-      'Returns to the sign-in page; a password is required to continue',
-  '各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。':
-      'Each user\'s follows and watch history are kept separately; downloads are shared on this device. Tap a user to switch; users with a password must verify first.',
-  '管理员当前未设置密码，其他用户可直接切回管理员。':
-      'The admin has no password; other users can switch back directly.',
+  '返回登录页，再次进入需输密码': 'Returns to sign-in; password required to re-enter',
+  '各用户追剧与历史独立保存，下载文件本机共享。':
+      'Follows and history are saved per user; downloads are shared on this device.',
+  '管理员未设密码，其他用户可直接切回。':
+      'No admin password set; other users can switch back directly.',
   '有密码': 'Has password',
   '{0} 个': '{0} items',
   '重试海报': 'Retry poster',
@@ -1253,12 +1215,11 @@ const englishTexts = <String, String>{
   '今天': 'Today',
   '昨天': 'Yesterday',
   '更早': 'Earlier',
-  '备份': 'Backup',
   'WebDAV 云同步': 'WebDAV cloud sync',
-  'WebDAV 已配置 · 导出与恢复备份': 'WebDAV configured · Export and restore backups',
-  'WebDAV 云同步、导出与恢复备份': 'WebDAV cloud sync, export and restore backups',
-  'WebDAV 仅同步当前用户的追剧、追剧更新状态、观看记录和搜索历史，密码仅保存在本机，不会进入备份文件。':
-      'WebDAV only syncs the current user\'s follows, update statuses, watch history, and search history. Passwords are stored locally only and are never included in backup files.',
+  'WebDAV 已配置 · 备份与清理': 'WebDAV configured · Backup and cleanup',
+  'WebDAV、备份与缓存清理': 'WebDAV, backup and cache cleanup',
+  'WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。':
+      'WebDAV only syncs the current user\'s follows, history and searches; passwords stay local.',
   '已清除 WebDAV 配置': 'WebDAV configuration cleared',
   '配置已保存，但首次同步失败：{0}': 'Configuration saved, but initial sync failed: {0}',
   'WebDAV 配置已保存': 'WebDAV configuration saved',
@@ -1275,25 +1236,22 @@ const englishTexts = <String, String>{
   '正在双向合并同步…': 'Syncing and merging…',
   '上次失败：{0}': 'Last error: {0}',
   '上次同步：{0}': 'Last synced: {0}',
-  '点击立即与云端双向合并追剧、观看记录与搜索历史':
-      'Tap to sync and merge follows, watch history, and search history with the cloud now',
+  '立即双向合并追剧、历史与搜索':
+      'Merge follows, history and searches with cloud now',
   '刚刚': 'Just now',
   '{0} 分钟前': '{0} min ago',
   '今天 {0}': 'Today {0}',
-  '同步追剧、更新状态、观看记录与搜索历史，多端自动双向合并':
-      'Sync follows, update statuses, watch history, and search history across devices automatically',
+  '跨设备同步追剧、历史与搜索': 'Sync follows, history and searches across devices',
   '已配置': 'Configured',
   '未配置': 'Not configured',
   '局域网扫码配置': 'LAN QR code setup',
-  '同一局域网下用手机或电脑扫码填写服务器与密码，适合电视端':
-      'Scan a QR code from a phone or computer on the same LAN to enter server details and password, ideal for TV',
+  '局域网内用手机或电脑扫码填写': 'Scan with a phone or computer on the same LAN',
   '自动同步': 'Auto sync',
-  '启动、切回前台以及追剧和播放进度变化时自动双向合并':
-      'Automatically sync on launch, resume, and when follows or watch progress change',
+  '启动、切回前台及记录变更时同步':
+      'Syncs on launch, resume and when records change',
   '立即同步': 'Sync now',
   '覆盖同步': 'Overwrite sync',
-  '用本机直接覆盖云端，或用云端直接覆盖本机':
-      'Directly overwrite cloud with local data, or local data with cloud',
+  '用本机覆盖云端，或用云端覆盖本机': 'Overwrite cloud with local, or local with cloud',
   '选择覆盖方向': 'Choose overwrite direction',
   '用本机覆盖云端': 'Overwrite cloud with local',
   '用云端覆盖本机': 'Overwrite local with cloud',
@@ -1372,8 +1330,8 @@ const englishTexts = <String, String>{
   '第 {0} 集的音轨有无状态和其余集不同，无法无损合并。请分开选择格式相同的集，或删除后重新下载这些集。':
       'Episode {0} differs from the others in whether it has an audio track and can\'t be merged losslessly. Select episodes with the same format, or delete and re-download them.',
   '翻译站源内容': 'Translate source content',
-  '在标题和简介下方显示设备端翻译，首次开启需下载约 30 MB 翻译模型':
-      'Shows on-device translations under titles and synopses. The first time downloads a translation model of about 30 MB',
+  '标题与简介下方显示译文，首次需下载约 30 MB 模型':
+      'Shows translations under titles and synopses (~30 MB model on first use)',
   '翻译模型下载失败，请检查网络后重试':
       'Translation model download failed. Check your network and try again',
   '翻译模型已就绪': 'Translation model ready',

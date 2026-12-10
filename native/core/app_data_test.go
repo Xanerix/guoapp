@@ -91,7 +91,7 @@ func TestDeleteAllDataRemovesEverything(t *testing.T) {
 	}
 }
 
-func TestStorageCountsCache(t *testing.T) {
+func TestStorageExcludesCache(t *testing.T) {
 	base := t.TempDir()
 	engine := testDataEngine(t, filepath.Join(base, "data"), filepath.Join(base, "cache"), filepath.Join(base, "data", "downloads"))
 	writeDataFile(t, filepath.Join(engine.downloads.root, "index.json"))
@@ -101,8 +101,8 @@ func TestStorageCountsCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Bytes != 2 || info.Files != 1 {
-		t.Fatalf("bytes = %d, files = %d; want 2, 1", info.Bytes, info.Files)
+	if info.Bytes != 1 || info.Files != 1 {
+		t.Fatalf("bytes = %d, files = %d; want 1, 1", info.Bytes, info.Files)
 	}
 }
 

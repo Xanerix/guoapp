@@ -104,17 +104,9 @@ class UsersView extends StatelessWidget {
           ),
           SettingsCard(
             children: [
-              ValueTile<String>(
-                title: tr('无痕浏览'),
-                subtitle: tr('不保存观看记录、搜索记录与本地缓存，退出或关闭后回到原站源'),
-                options: incognitoBrowseModes,
-                value: store.incognitoBrowse,
-                onChanged: (value) =>
-                    saveSetting(context, () => store.setIncognitoBrowse(value)),
-              ),
               SwitchTile(
                 title: tr('启动时需要登录'),
-                subtitle: admin ? tr('每次打开应用先选择用户，有密码的用户需验证') : adminOnly,
+                subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
                 value: store.forceLogin,
                 onChanged: admin
                     ? (value) =>
@@ -124,7 +116,7 @@ class UsersView extends StatelessWidget {
               if (store.profile.protected)
                 SettingsTile(
                   title: tr('锁定当前用户'),
-                  subtitle: tr('回到登录页，再次使用需要输入密码'),
+                  subtitle: tr('返回登录页，再次进入需输密码'),
                   trailing: const Icon(Icons.lock_outline_rounded),
                   onTap: store.lock,
                 ),
@@ -134,9 +126,9 @@ class UsersView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               [
-                tr('各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。'),
+                tr('各用户追剧与历史独立保存，下载文件本机共享。'),
                 if (admin && profiles.length > 1 && !adminProtected)
-                  tr('管理员当前未设置密码，其他用户可直接切回管理员。'),
+                  tr('管理员未设密码，其他用户可直接切回。'),
               ].join('\n'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,

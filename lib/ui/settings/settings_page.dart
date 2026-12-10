@@ -38,18 +38,18 @@ void openUsers(BuildContext context, LocalStore store) => openPage<void>(
         ),
 );
 
-Future<void> openProxySettings(BuildContext context, LocalStore store) =>
-    openPage<void>(context, (_) => _ProxySettingsPage(store: store));
+Future<void> openNetworkSettings(BuildContext context, LocalStore store) =>
+    openPage<void>(context, (_) => _NetworkSettingsPage(store: store));
 
-class _ProxySettingsPage extends StatefulWidget {
-  const _ProxySettingsPage({required this.store});
+class _NetworkSettingsPage extends StatefulWidget {
+  const _NetworkSettingsPage({required this.store});
   final LocalStore store;
 
   @override
-  State<_ProxySettingsPage> createState() => _ProxySettingsPageState();
+  State<_NetworkSettingsPage> createState() => _NetworkSettingsPageState();
 }
 
-class _ProxySettingsPageState extends State<_ProxySettingsPage> {
+class _NetworkSettingsPageState extends State<_NetworkSettingsPage> {
   ResourceSettingsEditor? _editor;
 
   @override
@@ -69,12 +69,12 @@ class _ProxySettingsPageState extends State<_ProxySettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(SettingsGroup.proxy.label)),
+    appBar: AppBar(title: Text(SettingsGroup.network.label)),
     body: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         SettingsSection(
-          group: SettingsGroup.proxy,
+          group: SettingsGroup.network,
           store: widget.store,
           editor: _editor!,
           open: (title, body) => _openFullPage(context, title, body),
@@ -153,28 +153,29 @@ class _SettingsPageState extends State<SettingsPage> {
             : store.themeColor.label,
         displayModes[platformDisplayMode(store.displayMode)],
       ].join(' · '),
-      SettingsGroup.playback => tr('倍速、清晰度、解码与手势'),
-      SettingsGroup.danmaku => tr('字号、颜色、显示区域与屏蔽词'),
-      SettingsGroup.bindings =>
-        Platform.isWindows || Platform.isMacOS
-            ? tr('老板键、播放器键位与鼠标控制')
-            : tr('播放器键位与鼠标控制'),
-      SettingsGroup.slacking =>
-        Platform.isWindows ? tr('老板键开关、小窗贴边隐藏') : tr('老板键开关'),
+      SettingsGroup.playback => tr('倍速、清晰度、比例与解码'),
+      SettingsGroup.danmaku => tr('字号、颜色、区域与屏蔽词'),
+      SettingsGroup.bindings => tr('播放器键位与鼠标控制'),
+      SettingsGroup.privacy =>
+        Platform.isWindows
+            ? tr('无痕浏览、封面模糊、老板键与贴边隐藏')
+            : Platform.isMacOS
+            ? tr('无痕浏览、封面模糊与老板键')
+            : scope.television
+            ? tr('无痕浏览')
+            : tr('无痕浏览、封面模糊'),
       SettingsGroup.download =>
-        Platform.isAndroid ? tr('默认画质、同时下载数量、自动导出') : tr('默认画质、VIP 集、同时下载数量'),
-      SettingsGroup.storage => tr('下载目录、清理缓存、删除全部数据'),
-      SettingsGroup.backup =>
+        Platform.isAndroid ? tr('画质、目录、并发与自动导出') : tr('画质、目录、VIP 集与并发'),
+      SettingsGroup.network => tr('代理、并发与站源规则'),
+      SettingsGroup.data =>
         scope.webDavSync?.configured == true
-            ? tr('WebDAV 已配置 · 导出与恢复备份')
-            : tr('WebDAV 云同步、导出与恢复备份'),
-      SettingsGroup.proxy => tr('连接方式、代理地址'),
+            ? tr('WebDAV 已配置 · 备份与清理')
+            : tr('WebDAV、备份与缓存清理'),
       SettingsGroup.users => tr('当前：{0}', [store.profile.name]),
       SettingsGroup.about =>
         scope.version.isEmpty
             ? tr('版本未知')
             : tr('版本 {0}', [formatDisplayVersion(scope.version)]),
-      SettingsGroup.diagnostics => tr('播放调试日记'),
     };
   }
 

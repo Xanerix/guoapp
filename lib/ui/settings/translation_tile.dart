@@ -61,7 +61,7 @@ class _TranslationTileState extends State<TranslationTile> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         title: Text(tr('翻译站源内容')),
         subtitle: started == null
-            ? Text(tr('在标题和简介下方显示设备端翻译，首次开启需下载约 30 MB 翻译模型'))
+            ? Text(tr('标题与简介下方显示译文，首次需下载约 30 MB 模型'))
             : _Elapsed(started: started, template: '正在下载翻译模型（约 30 MB），已用时 {0}'),
         value: started != null || widget.store.translateContent,
         onChanged: (value) {

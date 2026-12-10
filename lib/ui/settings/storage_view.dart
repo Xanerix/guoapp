@@ -12,7 +12,6 @@ import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
-import 'data_card.dart';
 import 'settings_rows.dart';
 
 String storageSize(int bytes) {
@@ -169,21 +168,15 @@ class _StorageViewState extends State<StorageView> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
-    children: [
-      if (widget.store.canDownload)
-        FadeSwitcher(
+  Widget build(BuildContext context) => widget.store.canDownload
+      ? FadeSwitcher(
           alignment: Alignment.topCenter,
           child: KeyedSubtree(
             key: ValueKey(_info != null ? 'content' : _error ?? 'loading'),
             child: _body(context),
           ),
-        ),
-      DataCard(store: widget.store, onCleared: _refresh),
-    ],
-  );
+        )
+      : const SizedBox.shrink();
 
   Widget _body(BuildContext context) {
     final info = _info;
@@ -250,17 +243,17 @@ class _StorageViewState extends State<StorageView> {
             const Divider(indent: 16, endIndent: 16),
             SettingsTile(
               title: tr('更改并迁移目录'),
-              subtitle: admin ? tr('下载会先暂停，复制成功后清理旧目录') : tr('需要管理员'),
+              subtitle: admin ? tr('暂停下载并复制到新目录') : tr('需要管理员'),
               enabled: admin,
               onTap: _move,
             ),
             const Divider(indent: 16, endIndent: 16),
             SettingsTile(
-              title: tr('恢复默认下载目录'),
+              title: tr('恢复默认目录'),
               subtitle: !admin
                   ? tr('需要管理员')
                   : isDefault
-                  ? tr('正在使用默认目录')
+                  ? tr('当前已是默认目录')
                   : tr('迁移回应用默认目录'),
               enabled: admin && !isDefault,
               onTap: _restore,

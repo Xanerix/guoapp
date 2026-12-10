@@ -42,9 +42,6 @@ func (engine *nativeEngine) storage() (nativeStorageInfo, error) {
 	if err != nil {
 		return info, errors.New("无法读取下载目录，请检查存储设备")
 	}
-	if !nativePathInside(root, engine.cacheDirectory) {
-		info.Bytes += engine.cacheBytes()
-	}
 	info.Free = nativeFreeSpace(root)
 	return info, nil
 }

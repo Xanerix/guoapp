@@ -319,7 +319,7 @@ class MinePage extends StatelessWidget {
                       child: _TelevisionEntry(
                         icon: Icons.settings_outlined,
                         title: tr('设置'),
-                        subtitle: tr('外观、播放、站源与网络'),
+                        subtitle: tr('外观、播放、隐私与数据'),
                         onTap: () => _openSettings(context),
                       ),
                     ),

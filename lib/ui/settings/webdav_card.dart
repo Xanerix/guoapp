@@ -157,7 +157,7 @@ class WebDavCard extends StatelessWidget {
     if (controller.lastSyncAt case final time?) {
       return tr('上次同步：{0}', [_formatTime(time)]);
     }
-    return tr('点击立即与云端双向合并追剧、观看记录与搜索历史');
+    return tr('立即双向合并追剧、历史与搜索');
   }
 
   String _formatTime(DateTime time) {
@@ -195,25 +195,21 @@ class WebDavCard extends StatelessWidget {
                   ? adminOnly
                   : configured
                   ? controller.config.displayLocation
-                  : tr('同步追剧、更新状态、观看记录与搜索历史，多端自动双向合并'),
+                  : tr('跨设备同步追剧、历史与搜索'),
               value: configured ? tr('已配置') : tr('未配置'),
               enabled: admin && !busy,
               onTap: () => _openEditor(context, controller),
             ),
             SettingsTile(
               title: tr('局域网扫码配置'),
-              subtitle: admin
-                  ? tr('同一局域网下用手机或电脑扫码填写服务器与密码，适合电视端')
-                  : adminOnly,
+              subtitle: admin ? tr('局域网内用手机或电脑扫码填写') : adminOnly,
               enabled: admin && !busy,
               onTap: () => _openLanConfig(context, controller),
             ),
             if (configured) ...[
               SwitchTile(
                 title: tr('自动同步'),
-                subtitle: admin
-                    ? tr('启动、切回前台以及追剧和播放进度变化时自动双向合并')
-                    : adminOnly,
+                subtitle: admin ? tr('启动、切回前台及记录变更时同步') : adminOnly,
                 value: controller.config.autoSync,
                 onChanged: admin
                     ? (value) =>
@@ -234,7 +230,7 @@ class WebDavCard extends StatelessWidget {
               ),
               SettingsTile(
                 title: tr('覆盖同步'),
-                subtitle: tr('用本机直接覆盖云端，或用云端直接覆盖本机'),
+                subtitle: tr('用本机覆盖云端，或用云端覆盖本机'),
                 enabled: !busy,
                 onTap: () async {
                   final choice = await showOptionDialog<String>(
@@ -410,6 +406,12 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
                 decoration: InputDecoration(
                   labelText: tr('密码 / 应用密码'),
                   hintText: tr('选填，仅保存在本机'),
+                ),
+              ),
+              Text(
+                tr('WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
               ),
               if (_status case final message?)

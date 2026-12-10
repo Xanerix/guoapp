@@ -81,13 +81,16 @@ class SwitchTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TileFocus(
-    builder: (focusNode) => SwitchListTile(
-      focusNode: focusNode,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle!),
-      value: value,
-      onChanged: onChanged,
+    builder: (focusNode) => ListTileTheme.merge(
+      minTileHeight: 72,
+      child: SwitchListTile(
+        focusNode: focusNode,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        title: Text(title),
+        subtitle: subtitle == null ? null : Text(subtitle!),
+        value: value,
+        onChanged: onChanged,
+      ),
     ),
   );
 }
@@ -119,57 +122,13 @@ class ValueTile<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = options[value];
     final enabled = onChanged != null;
-    final onTap = enabled ? () => _choose(context) : null;
-    if (!settingsSplit(context)) {
-      return SettingsTile(
-        title: title,
-        subtitle: subtitle,
-        value: label,
-        enabled: enabled,
-        onTap: onTap,
-      );
-    }
-    final colors = Theme.of(context).colorScheme;
     return SettingsTile(
       title: title,
       subtitle: subtitle,
+      value: options[value],
       enabled: enabled,
-      onTap: onTap,
-      trailing: label == null
-          ? null
-          : Container(
-              height: 40,
-              padding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: enabled ? colors.outline : colors.outlineVariant,
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: enabled
-                          ? colors.onSurface
-                          : colors.onSurface.withValues(alpha: 0.38),
-                    ),
-                  ),
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: enabled
-                        ? colors.onSurface
-                        : colors.onSurface.withValues(alpha: 0.38),
-                  ),
-                ],
-              ),
-            ),
+      onTap: enabled ? () => _choose(context) : null,
     );
   }
 }
