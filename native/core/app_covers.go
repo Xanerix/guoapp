@@ -680,7 +680,7 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 	var err error
 	select {
 	case cache.slots <- struct{}{}:
-		data, err = cache.download(ctx, drama.Cover, referer)
+		data, err = cache.download(ctx, drama.Cover, referer, coverDecryptForSource(drama.Source))
 		<-cache.slots
 	case <-ctx.Done():
 		err = ctx.Err()
@@ -732,7 +732,7 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 	}
 }
 
-func (cache *nativeCoverCache) download(ctx context.Context, address, referer string) ([]byte, error) {
+func (cache *nativeCoverCache) download(ctx context.Context, address, referer string, decrypt *CoverDecrypt) ([]byte, error) {
 	request, err := http.NewRequestWithContext(context.WithValue(ctx, nativeCoverNetworkKey{}, true), http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -771,16 +771,31 @@ func (cache *nativeCoverCache) download(ctx context.Context, address, referer st
 	if len(data) > nativeCoverMaxBytes {
 		return nil, errors.New("海报文件过大")
 	}
-	data = nativeDecodeCover(data)
+	data = nativeDecodeCoverWith(data, decrypt)
 	if !nativeIsCoverImage(data) {
 		return nil, errors.New("站源未返回有效海报")
 	}
 	return data, nil
 }
 
+func coverDecryptForSource(source string) *CoverDecrypt {
+	descriptor, ok := registeredDescriptor(canonicalProviderSource(source))
+	if !ok {
+		return nil
+	}
+	return descriptor.CoverDecrypt
+}
+
 func nativeDecodeCover(data []byte) []byte {
+	return nativeDecodeCoverWith(data, nil)
+}
+
+func nativeDecodeCoverWith(data []byte, decrypt *CoverDecrypt) []byte {
 	if nativeIsCoverImage(data) {
 		return data
+	}
+	if image, ok := nativeDecodeDeclaredCover(data, decrypt); ok {
+		return image
 	}
 	if image, ok := nativeDecodeTextCover(data); ok {
 		return image
@@ -836,6 +851,35 @@ func nativeDecodeCover(data []byte) []byte {
 		return image
 	}
 	return data
+}
+
+func nativeDecodeDeclaredCover(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
+	if decrypt == nil || decrypt.Type != "aes-cbc" || len(data) == 0 || len(data)%aes.BlockSize != 0 {
+		return nil, false
+	}
+	key, err := hex.DecodeString(decrypt.Key)
+	if err != nil {
+		return nil, false
+	}
+	iv, err := hex.DecodeString(decrypt.IV)
+	if err != nil || len(iv) != aes.BlockSize {
+		return nil, false
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, false
+	}
+	plain := make([]byte, len(data))
+	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, data)
+	if decrypt.Padding != "none" {
+		if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
+			plain = unpadded
+		}
+	}
+	if !nativeIsCoverImage(plain) {
+		return nil, false
+	}
+	return plain, true
 }
 
 func nativeDecodeAESECBCover(data []byte) ([]byte, bool) {
@@ -1029,7 +1073,7 @@ func (cache *nativeCoverCache) fetchMemory(key string, drama LibraryDrama, refer
 	var err error
 	select {
 	case cache.slots <- struct{}{}:
-		data, err = cache.download(ctx, drama.Cover, referer)
+		data, err = cache.download(ctx, drama.Cover, referer, coverDecryptForSource(drama.Source))
 		<-cache.slots
 	case <-ctx.Done():
 		err = ctx.Err()
