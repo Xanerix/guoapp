@@ -12,6 +12,15 @@ import (
 	"sync"
 )
 
+// CoverDecrypt 声明站源封面的解密方式，封面加载器下载后按此解密。
+// Key 与 IV 为十六进制字符串；Padding 为 "pkcs7"（默认）或 "none"。
+type CoverDecrypt struct {
+	Type    string `json:"type"`
+	Key     string `json:"key"`
+	IV      string `json:"iv"`
+	Padding string `json:"padding,omitempty"`
+}
+
 type SourceDescriptor struct {
 	ID                 string
 	Name               string
@@ -33,6 +42,7 @@ type SourceDescriptor struct {
 	BrowserFingerprint bool
 	ValidCategory      func(category string) bool
 	Rankings           []RankingBoard
+	CoverDecrypt       *CoverDecrypt
 }
 
 type Provider interface {

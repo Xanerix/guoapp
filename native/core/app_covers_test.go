@@ -177,3 +177,57 @@ func TestCachedPathsPromotesLegacyHEICAndKeepsMigratedEntry(t *testing.T) {
 		t.Fatalf("concurrently migrated HEIC entry should not be dropped: exists=%v entry=%+v", exists, entry)
 	}
 }
+
+func TestNativeDecodeCoverDeclaredAESCBC(t *testing.T) {
+	jpeg := append([]byte{0xff, 0xd8, 0xff, 0xe0}, bytes.Repeat([]byte{0x2a, 0x7f, 0x01}, 40)...)
+	key := []byte("0123456789abcdef")
+	iv := []byte("fedcba9876543210")
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := append([]byte(nil), jpeg...)
+	pad := aes.BlockSize - len(padded)%aes.BlockSize
+	for range pad {
+		padded = append(padded, byte(pad))
+	}
+	encrypted := make([]byte, len(padded))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(encrypted, padded)
+
+	decrypt := &CoverDecrypt{
+		Type:    "aes-cbc",
+		Key:     "30313233343536373839616263646566",
+		IV:      "66656463626139383736353433323130",
+		Padding: "pkcs7",
+	}
+	if got := nativeDecodeCoverWith(encrypted, decrypt); !bytes.Equal(got, jpeg) {
+		t.Fatalf("declared aes-cbc cover mismatch: got len %d, want len %d", len(got), len(jpeg))
+	}
+	if got := nativeDecodeCover(encrypted); bytes.Equal(got, jpeg) {
+		t.Fatalf("undeclared cover should not decode with module key")
+	}
+	bad := &CoverDecrypt{Type: "aes-cbc", Key: "00112233445566778899aabbccddeeff", IV: decrypt.IV, Padding: "pkcs7"}
+	if got := nativeDecodeCoverWith(encrypted, bad); bytes.Equal(got, jpeg) {
+		t.Fatalf("wrong key should not decode cover")
+	}
+}
+
+func TestValidateCoverDecrypt(t *testing.T) {
+	valid := &CoverDecrypt{Type: "aes-cbc", Key: "30313233343536373839616263646566", IV: "66656463626139383736353433323130"}
+	if err := validateCoverDecrypt(valid); err != nil {
+		t.Fatalf("valid coverDecrypt rejected: %v", err)
+	}
+	if err := validateCoverDecrypt(nil); err != nil {
+		t.Fatalf("nil coverDecrypt rejected: %v", err)
+	}
+	for _, bad := range []*CoverDecrypt{
+		{Type: "aes-ecb", Key: valid.Key, IV: valid.IV},
+		{Type: "aes-cbc", Key: "xyz", IV: valid.IV},
+		{Type: "aes-cbc", Key: valid.Key, IV: "00"},
+		{Type: "aes-cbc", Key: valid.Key, IV: valid.IV, Padding: "zero"},
+	} {
+		if err := validateCoverDecrypt(bad); err == nil {
+			t.Fatalf("invalid coverDecrypt accepted: %+v", bad)
+		}
+	}
+}

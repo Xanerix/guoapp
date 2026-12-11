@@ -1,6 +1,8 @@
 package core
 
 import (
+	"crypto/aes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,17 +54,17 @@ type ModuleRanking struct {
 }
 
 type ModuleManifest struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	Version           string   `json:"version"`
-	Description       string   `json:"description"`
-	Runtime           string   `json:"runtime"`
-	API               int      `json:"api"`
+	ID                string              `json:"id"`
+	Name              string              `json:"name"`
+	Version           string              `json:"version"`
+	Description       string              `json:"description"`
+	Runtime           string              `json:"runtime"`
+	API               int                 `json:"api"`
 	Hosts             []string            `json:"hosts"`
 	DynamicHosts      *ModuleDynamicHosts `json:"dynamicHosts,omitempty"`
 	Capabilities      []string            `json:"capabilities"`
-	Adult             *bool    `json:"adult"`
-	AllowEmptyCatalog bool     `json:"allowEmptyCatalog"`
+	Adult             *bool               `json:"adult"`
+	AllowEmptyCatalog bool                `json:"allowEmptyCatalog"`
 
 	Group              string   `json:"group"`
 	GroupName          string   `json:"groupName"`
@@ -77,6 +79,7 @@ type ModuleManifest struct {
 	BrowserFingerprint bool     `json:"browserFingerprint"`
 
 	Rankings       []ModuleRanking `json:"rankings"`
+	CoverDecrypt   *CoverDecrypt   `json:"coverDecrypt,omitempty"`
 	MediaAuthPaths []string        `json:"mediaAuthPaths"`
 }
 
@@ -192,6 +195,9 @@ func parseModuleManifest(raw []byte) (ModuleManifest, map[reflect.Type]bool, err
 	if err := validateDynamicHosts(&manifest); err != nil {
 		return manifest, nil, err
 	}
+	if err := validateCoverDecrypt(manifest.CoverDecrypt); err != nil {
+		return manifest, nil, err
+	}
 	capabilities := map[reflect.Type]bool{}
 	for _, name := range manifest.Capabilities {
 		types, known := moduleCapabilityTypes[name]
@@ -218,6 +224,27 @@ func parseModuleManifest(raw []byte) (ModuleManifest, map[reflect.Type]bool, err
 		rankings[ranking.ID] = true
 	}
 	return manifest, capabilities, nil
+}
+
+func validateCoverDecrypt(decrypt *CoverDecrypt) error {
+	if decrypt == nil {
+		return nil
+	}
+	if decrypt.Type != "aes-cbc" {
+		return fmt.Errorf("coverDecrypt 只支持 aes-cbc，不支持 %q", decrypt.Type)
+	}
+	key, err := hex.DecodeString(decrypt.Key)
+	if err != nil || (len(key) != 16 && len(key) != 24 && len(key) != 32) {
+		return errors.New("coverDecrypt.key 须为 16、24 或 32 字节的十六进制字符串")
+	}
+	iv, err := hex.DecodeString(decrypt.IV)
+	if err != nil || len(iv) != aes.BlockSize {
+		return errors.New("coverDecrypt.iv 须为 16 字节的十六进制字符串")
+	}
+	if decrypt.Padding != "" && decrypt.Padding != "pkcs7" && decrypt.Padding != "none" {
+		return fmt.Errorf("coverDecrypt.padding 只支持 pkcs7 或 none，不支持 %q", decrypt.Padding)
+	}
+	return nil
 }
 
 func parseModule(raw, code []byte) (*jsModule, error) {
@@ -266,6 +293,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		KeepDetailEpisodes: module.manifest.KeepDetailEpisodes,
 		ContinuousFeed:     module.manifest.ContinuousFeed,
 		BrowserFingerprint: module.manifest.BrowserFingerprint,
+		CoverDecrypt:       module.manifest.CoverDecrypt,
 	}
 }
 
