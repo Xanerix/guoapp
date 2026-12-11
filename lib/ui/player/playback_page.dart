@@ -12,6 +12,7 @@ import '../../diary_service.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
+import '../../wide_window.dart';
 import '../app_scope.dart';
 import 'audio_player_page.dart';
 import 'landscape_player_page.dart';
@@ -39,6 +40,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   late bool _wideVideo = _measure();
   late bool _audio = _session.audio;
   MediaQueryData? _media;
+  Widget? _pageBeforeMini;
   bool _shown = false;
   bool _locked = false;
   bool _forceDispose = false;
@@ -99,7 +101,17 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (_pip.onDiagnostic == _recordPiPDiagnostic) _pip.onDiagnostic = null;
     if (_pip.onSeek == _seekInPictureInPicture) _pip.onSeek = null;
     _pip.clear();
-    if (_pip.window) unawaited(_restore());
+    if (_pip.window) {
+      unawaited(_restore());
+      if (_windowFullscreen) {
+        unawaited(
+          WideWindow.instance.transition(
+            () => setWindowFullScreen(false, waitForTransition: true),
+          ),
+        );
+      }
+      unawaited(WideWindow.instance.restore());
+    }
     _unbind();
     _pageScope.dispose();
     if (_padFullscreen.value) _applyPadFullscreen(false);
@@ -332,14 +344,27 @@ class _PlaybackPageState extends State<PlaybackPage> {
   Future<void> _enterMini() async {
     _closeRoutesAbove();
     _session.setLocked(false);
-    await _pip.enter(_session.aspectRatio, frame: widget.store.miniWindow);
+    Future<void> enter() async {
+      if (!mounted) return;
+      await _pip.enter(_session.aspectRatio, frame: widget.store.miniWindow);
+    }
+
+    if (desktopPlatform) {
+      await WideWindow.instance.transition(enter);
+    } else {
+      await enter();
+    }
   }
 
   Future<void> _restore() async {
-    final frame = await _pip.exit();
-    if (frame != null) {
-      unawaited(widget.store.setMiniWindow(frame).catchError((Object _) {}));
-    }
+    if (!_pip.window) return;
+    final store = widget.store;
+    await WideWindow.instance.transition(() async {
+      final frame = await _pip.exit();
+      if (frame != null) {
+        unawaited(store.setMiniWindow(frame).catchError((Object _) {}));
+      }
+    });
   }
 
   Future<void> _close() async {
@@ -389,7 +414,13 @@ class _PlaybackPageState extends State<PlaybackPage> {
             offstage: shown,
             child: MediaQuery(
               data: _media!,
-              child: Builder(builder: _page),
+              child: Builder(
+                builder: (context) {
+                  if (!desktopPlatform) return _page(context);
+                  if (!_pip.window) _pageBeforeMini = _page(context);
+                  return _pageBeforeMini ??= _page(context);
+                },
+              ),
             ),
           ),
         ),
