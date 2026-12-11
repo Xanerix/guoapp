@@ -167,4 +167,78 @@ void main() {
       await expectLater(request(), _failure('仅管理员可登录或退出站源账号'));
     }
   });
+
+  test('guest auto-login skips captcha when source does not declare slider', () async {
+    final calls = <Map<String, dynamic>>[];
+    const deviceId = '0123456789abcdef0123456789abcdef';
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final req = jsonDecode(body) as Map<String, dynamic>;
+        calls.add(req);
+        if (req['action'] == 'installId') {
+          return {'ok': true, 'data': {'id': deviceId}};
+        }
+        if (req['action'] == 'sourceAccount') {
+          final command = req['command'];
+          if (command == null) {
+            return {'ok': true, 'data': {'loggedIn': false, 'guest': true}};
+          }
+          if (command == 'register') {
+            final account = req['account'] as Map<String, dynamic>;
+            expect(account['identifier'], deviceId);
+            expect(account['password'], deviceId);
+            expect(account.containsKey('captchaId'), isFalse);
+            return {
+              'ok': true,
+              'data': {'loggedIn': true, 'guest': true, 'name': '游客'},
+            };
+          }
+        }
+        fail('unexpected request: $req');
+      },
+    );
+
+    final account = await repository.ensureGuestSourceAccount('huangdou');
+    expect(account.loggedIn, isTrue);
+    expect(account.name, '游客');
+    expect(
+      calls.map((c) => '${c['action']}:${c['command'] ?? ''}'),
+      ['sourceAccount:', 'installId:', 'sourceAccount:register'],
+    );
+  });
+
+  test('guest auto-login without captcha falls back to login when account exists', () async {
+    final commands = <String>[];
+    const deviceId = 'fedcba9876543210fedcba9876543210';
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final req = jsonDecode(body) as Map<String, dynamic>;
+        if (req['action'] == 'installId') {
+          return {'ok': true, 'data': {'id': deviceId}};
+        }
+        if (req['action'] == 'sourceAccount') {
+          final command = (req['command'] as String?) ?? '';
+          commands.add(command);
+          if (command == '') {
+            return {'ok': true, 'data': {'loggedIn': false, 'guest': true}};
+          }
+          if (command == 'register') {
+            return {'ok': false, 'error': '账号已存在'};
+          }
+          if (command == 'login') {
+            return {
+              'ok': true,
+              'data': {'loggedIn': true, 'guest': true, 'name': '老设备'},
+            };
+          }
+        }
+        fail('unexpected request: $req');
+      },
+    );
+
+    final account = await repository.ensureGuestSourceAccount('huangdou');
+    expect(account.loggedIn, isTrue);
+    expect(account.name, '老设备');
+    expect(commands, ['', 'register', 'login']);
+  });
 }
