@@ -53,13 +53,6 @@ type nativeMemoryCoverCall struct {
 	err  error
 }
 
-var (
-	coverAESBlock, _    = aes.NewCipher([]byte("f5d965df75336270"))
-	coverAESIV          = []byte("97b60394abc2fbe1")
-	coverAESECBBlock, _ = aes.NewCipher([]byte("525202f9149e061d"))
-	coverXORKey         = []byte("2019ysapp7527")
-)
-
 type nativeCoverCache struct {
 	directory     string
 	downloader    *Downloader
@@ -622,7 +615,7 @@ func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama LibraryDra
 		}
 		call = &nativeCoverCall{done: make(chan struct{})}
 		cache.pending[key] = call
-		go cache.fetch(key, drama, referer, fallback, call)
+		go cache.fetch(key, source, drama, referer, fallback, call)
 	}
 	cache.mu.Unlock()
 	select {
@@ -673,14 +666,14 @@ func (cache *nativeCoverCache) writeCoverFile(filePath string, data []byte) erro
 	return nil
 }
 
-func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fallback string, call *nativeCoverCall) {
-	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), drama.Source), 25*time.Second)
+func (cache *nativeCoverCache) fetch(key, source string, drama LibraryDrama, referer, fallback string, call *nativeCoverCall) {
+	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), source), 25*time.Second)
 	defer cancel()
 	var data []byte
 	var err error
 	select {
 	case cache.slots <- struct{}{}:
-		data, err = cache.download(ctx, drama.Cover, referer, coverDecryptForSource(drama.Source))
+		data, err = cache.download(ctx, source, drama.Cover, referer)
 		<-cache.slots
 	case <-ctx.Done():
 		err = ctx.Err()
@@ -728,11 +721,11 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 	}
 	cache.removeFiles(evicted)
 	if err != nil {
-		cache.downloader.recordDiagnostic(diagnosticEvent{Event: "cover_failed", Source: drama.Source, DramaID: drama.ID, Message: err.Error()})
+		cache.downloader.recordDiagnostic(diagnosticEvent{Event: "cover_failed", Source: source, DramaID: drama.ID, Message: err.Error()})
 	}
 }
 
-func (cache *nativeCoverCache) download(ctx context.Context, address, referer string, decrypt *CoverDecrypt) ([]byte, error) {
+func (cache *nativeCoverCache) download(ctx context.Context, source, address, referer string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(context.WithValue(ctx, nativeCoverNetworkKey{}, true), http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -757,95 +750,63 @@ func (cache *nativeCoverCache) download(ctx context.Context, address, referer st
 		}
 		return nil, err
 	}
-	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
 		return nil, fmt.Errorf("海报请求失败：HTTP %d", response.StatusCode)
 	}
 	if response.ContentLength > nativeCoverMaxBytes {
+		response.Body.Close()
 		return nil, errors.New("海报文件过大")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, nativeCoverMaxBytes+1))
+	response.Body.Close()
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > nativeCoverMaxBytes {
 		return nil, errors.New("海报文件过大")
 	}
-	data = nativeDecodeCoverWith(data, decrypt)
+	if nativeIsCoverImage(data) {
+		return data, nil
+	}
+	decrypts, decryptErr := cache.coverDecryptRules(ctx, source, address)
+	data = nativeDecodeCoverWith(data, decrypts)
 	if !nativeIsCoverImage(data) {
+		if decryptErr != nil {
+			return nil, decryptErr
+		}
 		return nil, errors.New("站源未返回有效海报")
 	}
 	return data, nil
 }
 
-func coverDecryptForSource(source string) *CoverDecrypt {
-	descriptor, ok := registeredDescriptor(canonicalProviderSource(source))
-	if !ok {
-		return nil
+func (cache *nativeCoverCache) coverDecryptRules(ctx context.Context, source, address string) ([]CoverDecrypt, error) {
+	if cache.downloader == nil || source == "" {
+		return nil, nil
 	}
-	return descriptor.CoverDecrypt
+	provider, ok := cache.downloader.provider(source)
+	if !ok {
+		return nil, nil
+	}
+	decryptor, ok := providerAs[CoverDecryptProvider](provider)
+	if !ok {
+		return nil, nil
+	}
+	return decryptor.CoverDecrypt(ctx, address)
 }
 
 func nativeDecodeCover(data []byte) []byte {
 	return nativeDecodeCoverWith(data, nil)
 }
 
-func nativeDecodeCoverWith(data []byte, decrypt *CoverDecrypt) []byte {
+func nativeDecodeCoverWith(data []byte, decrypts []CoverDecrypt) []byte {
 	if nativeIsCoverImage(data) {
 		return data
 	}
-	if image, ok := nativeDecodeDeclaredCover(data, decrypt); ok {
-		return image
-	}
-	if image, ok := nativeDecodeTextCover(data); ok {
-		return image
-	}
-	encrypted := data
-	if bytes.HasPrefix(encrypted, []byte("Salted__")) && len(encrypted) > 16 {
-		encrypted = encrypted[16:]
-	}
-	if len(encrypted) > 0 && coverAESBlock != nil {
-		aligned := (len(encrypted) + aes.BlockSize - 1) / aes.BlockSize * aes.BlockSize
-		var probeBuf [256]byte
-		probeAligned := min(aligned, len(probeBuf))
-		probeSrc := min(len(encrypted), probeAligned)
-		copy(probeBuf[:probeSrc], encrypted[:probeSrc])
-		cipher.NewCBCDecrypter(coverAESBlock, coverAESIV).CryptBlocks(probeBuf[:probeAligned], probeBuf[:probeAligned])
-		probeSlice := probeBuf[:probeSrc]
-		if len(encrypted) <= len(probeBuf) {
-			if unpadded, err := Pkcs7Unpad(probeSlice, aes.BlockSize); err == nil {
-				probeSlice = unpadded
-			}
-			if nativeIsCoverImage(probeSlice) {
-				return append([]byte(nil), probeSlice...)
-			}
-		} else if nativeIsCoverImage(probeSlice) {
-			plain := make([]byte, aligned)
-			copy(plain[:probeAligned], probeBuf[:probeAligned])
-			copy(plain[probeAligned:], encrypted[probeAligned:])
-			cipher.NewCBCDecrypter(coverAESBlock, encrypted[probeAligned-aes.BlockSize:probeAligned]).CryptBlocks(plain[probeAligned:], plain[probeAligned:])
-			plain = plain[:len(encrypted)]
-			if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
-				plain = unpadded
-			}
-			if nativeIsCoverImage(plain) {
-				return plain
-			}
+	for index := range decrypts {
+		if image, ok := nativeDecodeDeclaredCover(data, &decrypts[index]); ok {
+			return image
 		}
-	}
-	if image, ok := nativeDecodeAESECBCover(data); ok {
-		return image
-	}
-	var xorProbe [100]byte
-	xorLen := min(len(xorProbe), len(data))
-	for index := 0; index < xorLen; index++ {
-		xorProbe[index] = data[index] ^ coverXORKey[index%len(coverXORKey)]
-	}
-	if nativeIsCoverImage(xorProbe[:xorLen]) {
-		plain := make([]byte, len(data))
-		copy(plain[:xorLen], xorProbe[:xorLen])
-		copy(plain[xorLen:], data[xorLen:])
-		return plain
 	}
 	if image, ok := nativeDecodeSingleByteXORCover(data); ok {
 		return image
@@ -854,23 +815,72 @@ func nativeDecodeCoverWith(data []byte, decrypt *CoverDecrypt) []byte {
 }
 
 func nativeDecodeDeclaredCover(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
-	if decrypt == nil || decrypt.Type != "aes-cbc" || len(data) == 0 || len(data)%aes.BlockSize != 0 {
+	if decrypt == nil || len(data) == 0 {
 		return nil, false
 	}
-	key, err := hex.DecodeString(decrypt.Key)
-	if err != nil {
+	rule := decrypt
+	if (rule.Type == "aes-cbc" || rule.Type == "aes-ecb") && rule.block == nil ||
+		(rule.Type == "xor" || rule.Type == "text-xor") && len(rule.keyBytes) == 0 {
+		local := *rule
+		if err := prepareCoverDecrypt(&local); err != nil {
+			return nil, false
+		}
+		rule = &local
+	}
+	switch rule.Type {
+	case "aes-cbc":
+		return nativeDecodeDeclaredAESCBC(data, rule)
+	case "aes-ecb":
+		return nativeDecodeDeclaredAESECB(data, rule)
+	case "xor":
+		return nativeDecodeDeclaredXOR(data, rule)
+	case "text-xor":
+		return nativeDecodeDeclaredTextXOR(data, rule)
+	default:
 		return nil, false
 	}
-	iv, err := hex.DecodeString(decrypt.IV)
-	if err != nil || len(iv) != aes.BlockSize {
+}
+
+func nativeDecodeDeclaredAESCBC(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
+	if decrypt.block == nil || len(decrypt.ivBytes) != aes.BlockSize {
 		return nil, false
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
+	encrypted := data
+	if bytes.HasPrefix(encrypted, []byte("Salted__")) && len(encrypted) > 16 {
+		encrypted = encrypted[16:]
+	}
+	if len(encrypted) == 0 {
 		return nil, false
 	}
-	plain := make([]byte, len(data))
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, data)
+	if decrypt.Padding == "none" && len(encrypted)%aes.BlockSize != 0 {
+		return nil, false
+	}
+	aligned := (len(encrypted) + aes.BlockSize - 1) / aes.BlockSize * aes.BlockSize
+	var probeBuf [256]byte
+	probeAligned := min(aligned, len(probeBuf))
+	probeSrc := min(len(encrypted), probeAligned)
+	copy(probeBuf[:probeSrc], encrypted[:probeSrc])
+	cipher.NewCBCDecrypter(decrypt.block, decrypt.ivBytes).CryptBlocks(probeBuf[:probeAligned], probeBuf[:probeAligned])
+	probeSlice := probeBuf[:probeSrc]
+	if len(encrypted) <= len(probeBuf) {
+		if decrypt.Padding != "none" {
+			if unpadded, err := Pkcs7Unpad(probeSlice, aes.BlockSize); err == nil {
+				probeSlice = unpadded
+			}
+		}
+		if nativeIsCoverImage(probeSlice) {
+			return append([]byte(nil), probeSlice...), true
+		}
+		return nil, false
+	}
+	if !nativeIsCoverImage(probeSlice) {
+		return nil, false
+	}
+	plain := make([]byte, aligned)
+	copy(plain[:probeAligned], probeBuf[:probeAligned])
+	copy(plain[probeAligned:], encrypted[probeAligned:])
+	cipher.NewCBCDecrypter(decrypt.block, encrypted[probeAligned-aes.BlockSize:probeAligned]).CryptBlocks(plain[probeAligned:], plain[probeAligned:])
+	plain = plain[:len(encrypted)]
 	if decrypt.Padding != "none" {
 		if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
 			plain = unpadded
@@ -882,14 +892,63 @@ func nativeDecodeDeclaredCover(data []byte, decrypt *CoverDecrypt) ([]byte, bool
 	return plain, true
 }
 
-func nativeDecodeAESECBCover(data []byte) ([]byte, bool) {
-	if coverAESECBBlock == nil || len(data) == 0 || len(data)%aes.BlockSize != 0 {
+func nativeDecodeDeclaredAESECB(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
+	if decrypt.block == nil || len(data) == 0 || len(data)%aes.BlockSize != 0 {
 		return nil, false
 	}
 	var probeBuf [256]byte
 	probeLen := min(len(probeBuf), len(data))
 	for offset := 0; offset < probeLen; offset += aes.BlockSize {
-		coverAESECBBlock.Decrypt(probeBuf[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+		decrypt.block.Decrypt(probeBuf[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+	}
+	if len(data) == probeLen {
+		probeSlice := probeBuf[:probeLen]
+		if decrypt.Padding == "pkcs7" {
+			if unpadded, err := Pkcs7Unpad(probeSlice, aes.BlockSize); err == nil {
+				probeSlice = unpadded
+			}
+		}
+		if nativeIsCoverImage(probeSlice) {
+			return append([]byte(nil), probeSlice...), true
+		}
+		return nil, false
+	}
+	if !nativeIsCoverImage(probeBuf[:probeLen]) {
+		return nil, false
+	}
+	plain := make([]byte, len(data))
+	copy(plain[:probeLen], probeBuf[:probeLen])
+	for offset := probeLen; offset < len(data); offset += aes.BlockSize {
+		decrypt.block.Decrypt(plain[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+	}
+	if decrypt.Padding == "pkcs7" {
+		if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
+			plain = unpadded
+		}
+	}
+	if !nativeIsCoverImage(plain) {
+		return nil, false
+	}
+	return plain, true
+}
+
+func nativeDecodeDeclaredXOR(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
+	key := decrypt.keyBytes
+	if len(key) == 0 || len(data) == 0 {
+		return nil, false
+	}
+	xorTotal := len(data)
+	if decrypt.Limit > 0 {
+		xorTotal = min(xorTotal, decrypt.Limit)
+	}
+	var probeBuf [256]byte
+	probeLen := min(len(probeBuf), len(data))
+	probeXOR := min(probeLen, xorTotal)
+	for index := 0; index < probeXOR; index++ {
+		probeBuf[index] = data[index] ^ key[index%len(key)]
+	}
+	if probeXOR < probeLen {
+		copy(probeBuf[probeXOR:probeLen], data[probeXOR:probeLen])
 	}
 	if !nativeIsCoverImage(probeBuf[:probeLen]) {
 		return nil, false
@@ -899,46 +958,33 @@ func nativeDecodeAESECBCover(data []byte) ([]byte, bool) {
 	}
 	plain := make([]byte, len(data))
 	copy(plain[:probeLen], probeBuf[:probeLen])
-	for offset := probeLen; offset < len(data); offset += aes.BlockSize {
-		coverAESECBBlock.Decrypt(plain[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+	for index := probeLen; index < xorTotal; index++ {
+		plain[index] = data[index] ^ key[index%len(key)]
+	}
+	tailStart := max(probeLen, xorTotal)
+	if tailStart < len(data) {
+		copy(plain[tailStart:], data[tailStart:])
 	}
 	return plain, true
 }
 
-func nativeDecodeSingleByteXORCover(data []byte) ([]byte, bool) {
-	if len(data) <= 16 {
+func nativeDecodeDeclaredTextXOR(data []byte, decrypt *CoverDecrypt) ([]byte, bool) {
+	if len(data) < 16 || len(decrypt.keyBytes) != 1 {
 		return nil, false
 	}
-	key := data[0]
-	payload := data[1:]
-	var header [256]byte
-	probeLen := min(len(header), len(payload))
-	for index := 0; index < probeLen; index++ {
-		header[index] = payload[index] ^ key
-	}
-	if !nativeIsCoverImage(header[:probeLen]) {
-		return nil, false
-	}
-	plain := make([]byte, len(payload))
-	copy(plain, header[:probeLen])
-	for index := probeLen; index < len(payload); index++ {
-		plain[index] = payload[index] ^ key
-	}
-	return plain, true
-}
-
-func nativeDecodeTextCover(data []byte) ([]byte, bool) {
-	if len(data) < 16 {
-		return nil, false
-	}
+	mask := decrypt.keyBytes[0]
 	for index, char := range []byte("data:") {
-		if data[index]^18 != char {
+		if data[index]^mask != char {
 			return nil, false
 		}
 	}
+	limit := decrypt.Limit
+	if limit <= 0 {
+		limit = coverDecryptDefaultText
+	}
 	decoded := append([]byte(nil), data...)
-	for index := 0; index < min(4096, len(decoded)); index++ {
-		decoded[index] ^= 18
+	for index := 0; index < min(limit, len(decoded)); index++ {
+		decoded[index] ^= mask
 	}
 	text := string(decoded)
 	comma := strings.IndexByte(text, ',')
@@ -964,6 +1010,28 @@ func nativeDecodeTextCover(data []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return image, true
+}
+
+func nativeDecodeSingleByteXORCover(data []byte) ([]byte, bool) {
+	if len(data) <= 16 {
+		return nil, false
+	}
+	key := data[0]
+	payload := data[1:]
+	var header [256]byte
+	probeLen := min(len(header), len(payload))
+	for index := 0; index < probeLen; index++ {
+		header[index] = payload[index] ^ key
+	}
+	if !nativeIsCoverImage(header[:probeLen]) {
+		return nil, false
+	}
+	plain := make([]byte, len(payload))
+	copy(plain, header[:probeLen])
+	for index := probeLen; index < len(payload); index++ {
+		plain[index] = payload[index] ^ key
+	}
+	return plain, true
 }
 
 func nativeIsCoverImage(data []byte) bool {
@@ -1055,7 +1123,7 @@ func (cache *nativeCoverCache) loadAddressMemory(ctx context.Context, drama Libr
 		}
 		call = &nativeMemoryCoverCall{done: make(chan struct{})}
 		cache.memoryPending[key] = call
-		go cache.fetchMemory(key, drama, referer, call)
+		go cache.fetchMemory(key, source, drama, referer, call)
 	}
 	cache.mu.Unlock()
 	select {
@@ -1066,14 +1134,14 @@ func (cache *nativeCoverCache) loadAddressMemory(ctx context.Context, drama Libr
 	}
 }
 
-func (cache *nativeCoverCache) fetchMemory(key string, drama LibraryDrama, referer string, call *nativeMemoryCoverCall) {
-	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), drama.Source), 25*time.Second)
+func (cache *nativeCoverCache) fetchMemory(key, source string, drama LibraryDrama, referer string, call *nativeMemoryCoverCall) {
+	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), source), 25*time.Second)
 	defer cancel()
 	var data []byte
 	var err error
 	select {
 	case cache.slots <- struct{}{}:
-		data, err = cache.download(ctx, drama.Cover, referer, coverDecryptForSource(drama.Source))
+		data, err = cache.download(ctx, source, drama.Cover, referer)
 		<-cache.slots
 	case <-ctx.Done():
 		err = ctx.Err()

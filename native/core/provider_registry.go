@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -12,13 +14,47 @@ import (
 	"sync"
 )
 
-// CoverDecrypt 声明站源封面的解密方式，封面加载器下载后按此解密。
-// Key 与 IV 为十六进制字符串；Padding 为 "pkcs7"（默认）或 "none"。
 type CoverDecrypt struct {
 	Type    string `json:"type"`
 	Key     string `json:"key"`
-	IV      string `json:"iv"`
+	IV      string `json:"iv,omitempty"`
 	Padding string `json:"padding,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+
+	block    cipher.Block
+	keyBytes []byte
+	ivBytes  []byte
+}
+
+type CoverDecryptList []CoverDecrypt
+
+func (list *CoverDecryptList) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*list = nil
+		return nil
+	}
+	switch trimmed[0] {
+	case '{':
+		var item CoverDecrypt
+		if err := json.Unmarshal(trimmed, &item); err != nil {
+			return err
+		}
+		*list = CoverDecryptList{item}
+		return nil
+	case '[':
+		var items []CoverDecrypt
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return errors.New("coverDecrypt 不能为空数组")
+		}
+		*list = CoverDecryptList(items)
+		return nil
+	default:
+		return errors.New("coverDecrypt 须为对象或对象数组")
+	}
 }
 
 type SourceDescriptor struct {
@@ -42,7 +78,6 @@ type SourceDescriptor struct {
 	BrowserFingerprint bool
 	ValidCategory      func(category string) bool
 	Rankings           []RankingBoard
-	CoverDecrypt       *CoverDecrypt
 }
 
 type Provider interface {
@@ -171,6 +206,10 @@ type Season struct {
 
 type SeasonProvider interface {
 	Seasons(ctx context.Context, sourceID string) ([]Season, error)
+}
+
+type CoverDecryptProvider interface {
+	CoverDecrypt(ctx context.Context, address string) ([]CoverDecrypt, error)
 }
 
 var ErrCategoriesIncomplete = errors.New("categories incomplete")
