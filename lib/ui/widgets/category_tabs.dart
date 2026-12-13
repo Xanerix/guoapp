@@ -5,6 +5,7 @@ import '../../page_animation.dart';
 import '../app_scope.dart';
 import '../shell/page_transition.dart';
 import '../theme/motion.dart';
+import '../theme/app_theme.dart';
 import 'bar_button.dart';
 import 'choice_panel.dart';
 import 'focus_ring.dart';
@@ -150,14 +151,16 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                       curve: Motion.standard,
                       builder: (context, index, child) => CustomPaint(
                         key: _row,
-                        foregroundPainter: _TabUnderline(
-                          pager: index == selected ? widget.pager : null,
-                          row: _row,
-                          tabs: tabKeys,
-                          index: index,
-                          padding: padding,
-                          color: colors.primary,
-                        ),
+                        foregroundPainter: form == FormFactor.window
+                            ? null
+                            : _TabUnderline(
+                                pager: index == selected ? widget.pager : null,
+                                row: _row,
+                                tabs: tabKeys,
+                                index: index,
+                                padding: padding,
+                                color: colors.primary,
+                              ),
                         child: child,
                       ),
                       child: Row(
@@ -237,6 +240,40 @@ class _Tab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      final ink = selected
+          ? colors.onPrimaryContainer
+          : colors.onSurfaceVariant;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: Material(
+            color: selected ? colors.primaryContainer : Colors.transparent,
+            animationDuration: Duration.zero,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              overlayColor: AppTheme.overlay(ink),
+              onTap: onTap,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding),
+                child: Center(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleSmall?.copyWith(color: ink),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Semantics(
       selected: selected,
       child: FocusRing(

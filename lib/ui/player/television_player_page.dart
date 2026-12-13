@@ -358,7 +358,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   }
 
   List<Object> _values(_Menu menu) => switch (menu) {
-    _Menu.speed => playbackSpeeds.reversed.toList(),
+    _Menu.speed => playbackSpeedOptions(_session.speed).reversed.toList(),
     _Menu.quality => [..._session.qualities, 0],
     _Menu.fit => VideoFit.values,
     _Menu.skip => [

@@ -75,6 +75,7 @@ class MainActivity : FlutterActivity() {
     private var documentResult: MethodChannel.Result? = null
     private var permissionResult: MethodChannel.Result? = null
     private var textInput: TextInputBridge? = null
+    private var dockTilt: DockTilt? = null
     private var mediaControls: MediaControls? = null
     private var exoPlayer: ExoPlayerBridge? = null
     private var headroomReadAt = 0L
@@ -392,8 +393,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPause() {
+        dockTilt?.setResumed(false)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        dockTilt?.setResumed(true)
         if (televisionMode) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
@@ -405,6 +412,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         textInput = TextInputBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        dockTilt = DockTilt(this, flutterEngine.dartExecutor.binaryMessenger)
         mediaControls = MediaControls(this, flutterEngine.dartExecutor.binaryMessenger)
         exoPlayer?.dispose()
         exoPlayer = ExoPlayerBridge(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
@@ -805,6 +813,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         orientationListener?.disable()
         orientationListener = null
+        dockTilt?.dispose()
+        dockTilt = null
         textInput?.dispose()
         textInput = null
         mediaControls?.dispose()

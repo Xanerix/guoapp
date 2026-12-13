@@ -1,51 +1,67 @@
 #include <flutter/runtime_effect.glsl>
 
+uniform vec2 uTextureSize;
 uniform vec2 uSize;
-uniform float uInset;
 uniform vec4 uLens;
+uniform vec2 uViewport;
+uniform vec2 uOrigin;
+uniform vec2 uTilt;
 uniform float uLift;
-uniform vec3 uBar;
-uniform vec3 uThumb;
-uniform sampler2D uPage;
+uniform float uDark;
+uniform sampler2D uScene;
 out vec4 fragColor;
+
+vec4 sampleGlass(vec2 uv) {
+  return texture(uScene, clamp(uv, vec2(0.0), vec2(1.0)));
+}
 
 vec3 capsule(vec2 p, vec2 halfSize) {
   float r = min(halfSize.x, halfSize.y);
-  vec2 axis = max(halfSize - r, vec2(0.0));
+  vec2 axis = halfSize - r;
   vec2 delta = p - clamp(p, -axis, axis);
-  float len = length(delta);
-  return vec3(delta / max(len, 0.001), len - r);
+  float dist = length(delta);
+  return vec3(delta / max(dist, 0.001), r - dist);
 }
 
 void main() {
-  vec2 p = FlutterFragCoord().xy;
-  vec3 bar = capsule(p - uSize * 0.5, uSize * 0.5 - uInset);
+  vec2 uv = FlutterFragCoord().xy / uTextureSize;
+  vec2 p = uv * uViewport - uOrigin;
+  vec2 halfSize = uSize * 0.5;
+  vec2 local = p - halfSize;
+  vec3 bar = capsule(local, halfSize);
   vec3 lens = capsule(p - uLens.xy, uLens.zw);
-  float selected = 1.0 - smoothstep(-0.55, 0.55, lens.z);
-  float raised = selected * uLift;
-  float depth = max(-lens.z, 0.0);
-  float edge = max(-bar.z, 0.0);
+  float inside = smoothstep(-0.6, 0.6, lens.z);
+  float bevel = 1.0 - smoothstep(0.0, 5.0, bar.z);
+  float edge = inside * (1.0 - smoothstep(0.0, 6.5, lens.z));
+  float contact = 1.0 - smoothstep(0.0, 4.5, abs(lens.z + 0.5));
+  float inset = 1.0 - smoothstep(0.0, 8.0, abs(lens.z - 1.0));
 
-  float opacity = 1.0 - 0.24 * uLift;
-  vec3 color = mix(uBar, uThumb, selected) * opacity;
-  float lip = 1.0 - smoothstep(0.0, 1.15, edge);
-  float barLight = dot(bar.xy, vec2(-0.35, -0.937));
-  color += vec3(uLift * lip * (0.035 + 0.095 * barLight * barLight));
-  float vertical = (p.y - uLens.y) / uLens.w;
-  color += vec3(raised * (0.033 - 0.018 * vertical));
-  if (raised > 0.0) {
-    float bend = smoothstep(0.0, 4.5, depth) * (1.0 - smoothstep(5.0, 13.0, depth));
-    vec2 uv = p / uSize;
-    vec2 offset = lens.xy * (4.0 * bend * uLift) / uSize;
-    vec3 refraction = texture(uPage, uv + offset).rgb - texture(uPage, uv).rgb;
-    color += clamp(refraction * 0.23, vec3(-0.03), vec3(0.03)) * raised;
+  vec2 slope = bar.xy * (1.35 * bevel) + local / halfSize * vec2(0.055, 0.075);
+  slope += lens.xy * edge * (0.82 + 0.46 * uLift);
+  vec3 normal = normalize(vec3(slope, 1.0));
+  vec3 view = normalize(vec3(-local / halfSize * vec2(0.26, 0.08), 1.0));
+  vec3 ray = refract(vec3(0.0, 0.0, -1.0), normal, 1.0 / 1.48);
+  vec2 shift = ray.xy / max(0.4, -ray.z) * (5.0 * bevel + (8.0 + 3.0 * uLift) * edge);
+  vec4 scene = sampleGlass(uv + shift / uViewport);
 
-    float tilt = (uLens.x / uSize.x - 0.5) * 0.65;
-    vec2 light = normalize(vec2(-0.8 + tilt, -1.0));
-    float shine = pow(abs(dot(lens.xy, light)), 6.0);
-    float rim = 1.0 - smoothstep(0.05, 1.25, depth);
-    float glint = rim * (0.035 + 0.32 * shine) + exp(-depth * 0.42) * 0.065 * shine;
-    color += raised * vec3(0.94, 0.98, 1.0) * glint;
-  }
-  fragColor = vec4(clamp(color, vec3(0.0), vec3(opacity)), opacity);
+  vec3 reflected = reflect(-view, normal);
+  float center = uLens.x / uSize.x - 0.5;
+  vec3 light = normalize(vec3(-0.38 + center * 0.76 + uTilt.x * 1.35,
+                              -0.78 + uTilt.y * 0.68, 0.82));
+  float spec = pow(max(dot(reflected, light), 0.0), 32.0);
+  float fresnel = 0.038 + 0.962 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
+  vec3 sky = sampleGlass(uv + reflected.xy * vec2(36.0, 48.0) / uViewport).rgb;
+  float energy = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+
+  float lower = smoothstep(-0.45, 0.85, lens.y);
+  float shade = lower * (contact * 0.09 + inset * 0.08) + 0.12 * max(bar.y, 0.0) * bevel;
+  float facing = max(dot(lens.xy, normalize(light.xy)), 0.0);
+  float glint = pow(facing, 3.0) * edge + 0.12 * inset;
+  vec3 color = mix(scene.rgb, sky, fresnel * max(bevel, edge));
+  color *= 1.0 - shade;
+  color = mix(color, vec3(1.0), inside * (0.12 + 0.035 * uLift));
+  color += spec * (bevel + edge) * (0.28 + 0.34 * energy);
+  color += (0.12 + 0.14 * uLift) * glint + (0.065 + 0.2 * fresnel) * bevel;
+  color += uDark * (0.035 * inset + 0.04 * contact);
+  fragColor = vec4(clamp(color, vec3(0.0), vec3(scene.a)), scene.a);
 }

@@ -19,6 +19,12 @@ import 'appearance_settings.dart';
 import 'settings_rows.dart';
 import 'settings_sections.dart';
 
+Future<void> openSettings(BuildContext context, LocalStore store) =>
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<void>(MaterialPageRoute(builder: (_) => SettingsPage(store: store)));
+
 typedef _Subpage = ({String title, WidgetBuilder body});
 
 void openUsers(BuildContext context, LocalStore store) => openPage<void>(
@@ -210,7 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _select(SettingsGroup group) {
-    if (group == _group) return;
+    if (group == _group && _subpage == null) return;
     setState(() {
       _group = group;
       _subpage = null;
@@ -317,70 +323,148 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       child: Scaffold(
         body: SafeArea(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: television ? 280 : 202,
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (_, event) => _onGroupsKey(event),
-                  child: FocusScope(
-                    node: _groupsScope,
-                    child: _groupList(television),
-                  ),
+          child: !television
+              ? _desktop()
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      child: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        onKeyEvent: (_, event) => _onGroupsKey(event),
+                        child: FocusScope(
+                          node: _groupsScope,
+                          child: _televisionGroups(),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        onFocusChange: (focused) =>
+                            setState(() => _detailFocused = focused),
+                        onKeyEvent: (_, event) => _onDetailKey(event),
+                        child: FocusScope(
+                          node: _detailScope,
+                          child: _detail(television),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+        ),
+      ),
+    );
+  }
+
+  Widget _desktop() {
+    final groups = SettingsGroup.values
+        .where((g) => g.visibleFor(television: false))
+        .toList();
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+          child: Row(
+            spacing: 12,
+            children: [
+              BarButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: tr('返回'),
+                onPressed: () => Navigator.maybePop(context),
               ),
+              Text(tr('设置'), style: Theme.of(context).textTheme.titleLarge),
               Expanded(
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onFocusChange: (focused) =>
-                      setState(() => _detailFocused = focused),
-                  onKeyEvent: (_, event) => _onDetailKey(event),
-                  child: FocusScope(
-                    node: _detailScope,
-                    child: _detail(television),
+                child: DefaultTabController(
+                  length: groups.length,
+                  initialIndex: groups.indexOf(_group),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(14) / 14;
+                      final labelWidth = (englishActive ? 94 : 32) * scale;
+                      final compact =
+                          box.maxWidth < groups.length * (labelWidth + 52);
+                      final radius = BorderRadius.circular(14);
+                      const inset = 4.0;
+                      const weight = 2.0;
+                      final scrollable =
+                          box.maxWidth < groups.length * (labelWidth + 16);
+                      return TabBar(
+                        splashBorderRadius: radius,
+                        overlayColor: WidgetStateProperty.resolveWith(
+                          (states) => states.contains(WidgetState.focused)
+                              ? colors.primary.withValues(alpha: .10)
+                              : Colors.transparent,
+                        ),
+                        isScrollable: scrollable,
+                        dividerHeight: 0,
+                        labelPadding: const EdgeInsets.symmetric(
+                          horizontal: inset,
+                        ),
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        indicatorWeight: weight,
+                        indicatorPadding: const EdgeInsets.fromLTRB(
+                          inset,
+                          0,
+                          inset,
+                          weight,
+                        ),
+                        indicator: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: radius,
+                        ),
+                        labelColor: colors.onPrimaryContainer,
+                        unselectedLabelColor: colors.onSurfaceVariant,
+                        onTap: (index) => _select(groups[index]),
+                        tabs: [
+                          for (final group in groups)
+                            Tab(
+                              key: ValueKey('settings-${group.name}'),
+                              height: compact ? 44 + 18 * scale : 46,
+                              child: _SettingsTabLabel(
+                                group: group,
+                                selected: _group == group,
+                                compact: compact,
+                                scrollable: scrollable,
+                                radius: radius,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
             ],
           ),
         ),
-      ),
+        Expanded(child: _detail(false)),
+      ],
     );
   }
 
-  Widget _groupList(bool television) {
-    final left = television ? televisionInset : 16.0;
+  Widget _televisionGroups() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(left, television ? 27 : 20, 12, 0),
+          padding: const EdgeInsets.fromLTRB(televisionInset + 8, 27, 12, 0),
           child: SizedBox(
             height: 48,
-            child: Row(
-              spacing: 4,
-              children: [
-                if (!television)
-                  BarButton(
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: tr('返回'),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                Padding(
-                  padding: EdgeInsets.only(left: television ? 8 : 0),
-                  child: Text(
-                    tr('设置'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                tr('设置'),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -390,10 +474,8 @@ class _SettingsPageState extends State<SettingsPage> {
               context,
             ).copyWith(scrollbars: false),
             child: ListView(
-              padding: television
-                  ? const EdgeInsets.fromLTRB(televisionInset, 4, 16, 27)
-                  : const EdgeInsets.fromLTRB(16, 4, 12, 24),
-              children: _groupItems(television),
+              padding: const EdgeInsets.fromLTRB(televisionInset, 4, 16, 27),
+              children: _groupItems(),
             ),
           ),
         ),
@@ -401,9 +483,9 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  List<Widget> _groupItems(bool television) => [
+  List<Widget> _groupItems() => [
     for (final group in SettingsGroup.values)
-      if (group.visibleFor(television: television))
+      if (group.visibleFor(television: true))
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: SettingsGroupItem(
@@ -412,9 +494,9 @@ class _SettingsPageState extends State<SettingsPage> {
             label: group.label,
             selected: group == _group,
             focusNode: _groupFocus[group.index],
-            autofocus: television && group == _group,
+            autofocus: group == _group,
             onTap: () => _select(group),
-            onFocus: television ? () => _select(group) : null,
+            onFocus: () => _select(group),
           ),
         ),
   ];
@@ -425,13 +507,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final right = television ? televisionInset : 24.0;
     Widget content(SettingsGroup group) => SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(24, 8, right, television ? 27 : 32),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: _section(group),
-        ),
-      ),
+      child: _section(group),
     );
     return Stack(
       fit: StackFit.expand,
@@ -445,6 +521,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? PageAnimation.none
                   : PageAnimationScope.of(context),
               keepAlive: false,
+              fullWidthSlide:
+                  AppScope.formFactorOf(context) == FormFactor.window,
               index: _group.index,
               children: [
                 for (final group in SettingsGroup.values)
@@ -480,18 +558,65 @@ class _SettingsPageState extends State<SettingsPage> {
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(left: 8, right: right - 16),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 776),
-                      child: subpage.body(context),
-                    ),
-                  ),
+                  child: subpage.body(context),
                 ),
               ),
             ],
           ),
       ],
+    );
+  }
+}
+
+class _SettingsTabLabel extends StatefulWidget {
+  const _SettingsTabLabel({
+    required this.group,
+    required this.selected,
+    required this.compact,
+    required this.scrollable,
+    required this.radius,
+  });
+
+  final SettingsGroup group;
+  final bool selected;
+  final bool compact;
+  final bool scrollable;
+  final BorderRadius radius;
+
+  @override
+  State<_SettingsTabLabel> createState() => _SettingsTabLabelState();
+}
+
+class _SettingsTabLabelState extends State<_SettingsTabLabel> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Container(
+        width: widget.scrollable ? null : double.infinity,
+        height: double.infinity,
+        padding: EdgeInsets.symmetric(horizontal: widget.scrollable ? 10 : 0),
+        decoration: BoxDecoration(
+          color: _hovered && !widget.selected
+              ? colors.onSurface.withValues(alpha: .08)
+              : null,
+          borderRadius: widget.radius,
+        ),
+        child: Flex(
+          direction: widget.compact ? Axis.vertical : Axis.horizontal,
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: widget.compact ? 3 : 7,
+          children: [
+            Icon(widget.group.icon, size: 19),
+            Text(widget.group.label, maxLines: 1),
+          ],
+        ),
+      ),
     );
   }
 }

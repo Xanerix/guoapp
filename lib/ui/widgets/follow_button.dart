@@ -91,7 +91,7 @@ class FollowPill extends StatelessWidget {
               borderRadius: BorderRadius.circular(corner),
             ),
             iconSize: height * 0.45,
-            textStyle: TextStyle(
+            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
               fontSize: height >= 44 ? 15 : 14,
               fontWeight: FontWeight.w600,
             ),

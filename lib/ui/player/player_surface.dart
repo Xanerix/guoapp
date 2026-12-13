@@ -1163,7 +1163,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     final body = switch (popup) {
       _Popup.volume => _volume(context),
       _Popup.speed => _options<double>(
-        values: playbackSpeeds.reversed.toList(),
+        values: playbackSpeedOptions(_session.speed).reversed.toList(),
         selected: _session.speed,
         label: (value) => '${value}x',
         onSelected: (value) => _change(() => _session.setSpeed(value)),

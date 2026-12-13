@@ -10,6 +10,7 @@ import '../../page_animation.dart';
 import '../theme/app_theme.dart';
 import 'page_transition.dart';
 import '../../app_language.dart';
+import '../settings/settings_page.dart';
 import '../../download_converter.dart';
 import '../../merge_queue.dart';
 import '../../download_overview.dart';
@@ -26,7 +27,6 @@ import '../player/docked_playback_bar.dart';
 import '../update_prompt.dart';
 import '../widgets/page_header.dart';
 import '../modules/module_install.dart';
-import 'dock_glass.dart';
 import 'navigation_dock.dart';
 import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
@@ -126,7 +126,6 @@ class AppShellState extends State<AppShell>
   final _mineEntry = FocusNode();
   final _header = FocusNode();
   final _televisionTabs = GlobalKey();
-  final _dockBackground = GlobalKey();
   final _pagesKey = GlobalKey();
   final _explore = GlobalKey<ExplorePageState>();
   late final _bars = AnimationController(vsync: this);
@@ -394,6 +393,7 @@ class AppShellState extends State<AppShell>
       },
       child: AnimatedPageStack(
         key: _pagesKey,
+        fullWidthSlide: AppScope.formFactorOf(context) == FormFactor.window,
         animation: television
             ? PageAnimation.none
             : PageAnimationScope.of(context),
@@ -447,7 +447,7 @@ class AppShellState extends State<AppShell>
             extendBody: true,
             body: NotificationListener<ScrollNotification>(
               onNotification: foreground && !covered ? _scrolled : null,
-              child: DockBackground(key: _dockBackground, child: pages),
+              child: pages,
             ),
             bottomNavigationBar: _PhoneBottomBar(
               visible:
@@ -456,7 +456,7 @@ class AppShellState extends State<AppShell>
                   MediaQuery.viewInsetsOf(context).bottom == 0,
               store: widget.store,
               dock: NavigationDock(
-                backgroundKey: _dockBackground,
+                translation: _bars,
                 selectedIndex: tabs.indexOf(_tab),
                 onSelected: (index) => _tap(tabs[index]),
                 destinations: [
@@ -472,6 +472,7 @@ class AppShellState extends State<AppShell>
             ),
           ),
         ),
+        FormFactor.window when !widget.store.desktopSidebar => _desktop(pages),
         FormFactor.pad || FormFactor.window => _wide(pages),
         FormFactor.television => Scaffold(
           body: SafeArea(
@@ -549,6 +550,98 @@ class AppShellState extends State<AppShell>
       onOpenSearch: () => openSearch(context, store, source),
       onSearchSubmitted: (query) =>
           openSearch(context, store, source, query: query),
+    );
+  }
+
+  Widget _desktop(Widget pages) {
+    final line = Theme.of(context).colorScheme.onSurface;
+    final edge = line.withValues(alpha: 0);
+    final middle = line.withValues(alpha: .16);
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Material(
+              key: const ValueKey('desktop-navigation'),
+              type: MaterialType.transparency,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final roomy = box.maxWidth >= 840;
+                  final tabs = _tabs;
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: roomy ? 32 : 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        const Spacer(),
+                        for (final tab in tabs)
+                          SizedBox(
+                            width: roomy
+                                ? (box.maxWidth * .09).clamp(112.0, 156.0)
+                                : ((box.maxWidth - 112) / tabs.length).clamp(
+                                    44.0,
+                                    96.0,
+                                  ),
+                            child: _DesktopTab(
+                              tab: tab,
+                              selected: tab == _tab,
+                              icon: _badged(
+                                tab,
+                                Icon(
+                                  tab == _tab ? tab.selectedIcon : tab.icon,
+                                  size: 21,
+                                ),
+                              ),
+                              onTap: () => _tap(tab),
+                              showIcon: box.maxWidth >= 540,
+                            ),
+                          ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: IconButton(
+                              key: const ValueKey('desktop-settings'),
+                              tooltip: tr('设置'),
+                              icon: const Icon(Icons.settings_outlined),
+                              onPressed: () =>
+                                  openSettings(context, widget.store),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            FractionallySizedBox(
+              widthFactor: .56,
+              child: Container(
+                height: 1,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [edge, middle, middle, edge],
+                    stops: const [0, .18, .82, 1],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: RepaintBoundary(
+                  key: const ValueKey('wide-layout'),
+                  child: pages,
+                ),
+              ),
+            ),
+            DockedPlaybackBar(store: widget.store, bottomInset: true),
+          ],
+        ),
+      ),
     );
   }
 
@@ -637,6 +730,69 @@ class AppShellState extends State<AppShell>
   }
 }
 
+class _DesktopTab extends StatelessWidget {
+  const _DesktopTab({
+    required this.tab,
+    required this.selected,
+    required this.icon,
+    required this.showIcon,
+    required this.onTap,
+  });
+  final AppTab tab;
+  final bool selected;
+  final Widget icon;
+  final bool showIcon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ink = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? colors.primary : Colors.transparent,
+          animationDuration: Duration.zero,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey('nav-${tab.name}'),
+            overlayColor: AppTheme.overlay(ink),
+            onTap: onTap,
+            child: SizedBox(
+              height: 44,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 7,
+                children: [
+                  if (showIcon)
+                    IconTheme.merge(
+                      data: IconThemeData(color: ink),
+                      child: icon,
+                    ),
+                  Flexible(
+                    child: Text(
+                      tab.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleSmall?.copyWith(color: ink),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PhoneBottomBar extends StatelessWidget {
   const _PhoneBottomBar({
     required this.visible,
@@ -650,6 +806,9 @@ class _PhoneBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hidden = context
+        .dependOnInheritedWidgetOfExactType<ShellBars>()!
+        .hidden;
     final extent = NavigationDock.extentOf(context);
     final animate = PageAnimationScope.of(context) != PageAnimation.none;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -666,9 +825,19 @@ class _PhoneBottomBar extends StatelessWidget {
               ? Motion.of(context, visible ? Motion.long : Motion.short)
               : Duration.zero,
           curve: Motion.standard,
-          child: ExcludeFocus(
-            excluding: !visible,
-            child: IgnorePointer(ignoring: !visible, child: dock),
+          child: AnimatedBuilder(
+            animation: hidden,
+            child: dock,
+            builder: (context, child) {
+              final active = visible && hidden.value < 1;
+              return TickerMode(
+                enabled: active,
+                child: ExcludeFocus(
+                  excluding: !active,
+                  child: IgnorePointer(ignoring: !active, child: child),
+                ),
+              );
+            },
           ),
           builder: (context, shown, child) => SlideOnScroll(
             distance: extent * shown,
@@ -679,13 +848,7 @@ class _PhoneBottomBar extends StatelessWidget {
                 Align(
                   alignment: Alignment.topCenter,
                   heightFactor: shown,
-                  child: Opacity(
-                    opacity: shown,
-                    child: Transform.scale(
-                      scale: .94 + .06 * shown,
-                      child: child,
-                    ),
-                  ),
+                  child: TickerMode(enabled: shown == 1, child: child!),
                 ),
               ],
             ),

@@ -17,6 +17,7 @@ class SourceBar extends StatelessWidget {
     this.recentSearches = const [],
     this.onForgetSearch,
     this.televisionLeading,
+    this.categories,
     this.leading = const [],
     this.actions = const [],
   });
@@ -29,6 +30,7 @@ class SourceBar extends StatelessWidget {
   final List<String> recentSearches;
   final ValueChanged<String>? onForgetSearch;
   final Widget? televisionLeading;
+  final Widget? categories;
   final List<Widget> actions;
 
   @override
@@ -61,23 +63,53 @@ class SourceBar extends StatelessWidget {
           ...actions,
         ],
       ),
-      FormFactor.window => PageHeader(
-        title: source,
-        actions: [
-          ...leading,
-          switcher,
-          const SizedBox(width: 4),
-          _RecentSearchField(
-            width: AppScope.wideSearchOf(context) ? 320 : 240,
-            hint: hint,
-            controller: searchController,
-            recent: recentSearches,
-            onSubmitted: onSearchSubmitted,
-            onForget: onForgetSearch,
-          ),
-          const SizedBox(width: 4),
-          ...actions,
-        ],
+      FormFactor.window => Padding(
+        padding: const EdgeInsets.fromLTRB(32, 16, 32, 0),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final stacked = box.maxWidth < 920;
+            final searchWidth = (box.maxWidth * .23).clamp(220.0, 420.0);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: (box.maxWidth * .32).clamp(120.0, 260.0),
+                      ),
+                      child: _SourceSelector(
+                        source: source,
+                        onSwitchSource: onSwitchSource,
+                      ),
+                    ),
+                    Expanded(
+                      child: stacked
+                          ? const SizedBox.shrink()
+                          : categories ?? const SizedBox.shrink(),
+                    ),
+                    ...leading,
+                    if (box.maxWidth >= 460)
+                      _RecentSearchField(
+                        width: searchWidth,
+                        hint: hint,
+                        controller: searchController,
+                        recent: recentSearches,
+                        onSubmitted: onSearchSubmitted,
+                        onForget: onForgetSearch,
+                      )
+                    else
+                      search,
+                    ...actions,
+                  ],
+                ),
+                if (stacked) ?categories,
+              ],
+            );
+          },
+        ),
       ),
       FormFactor.television => SizedBox(
         height: 48,
@@ -97,6 +129,53 @@ class SourceBar extends StatelessWidget {
         ),
       ),
     };
+  }
+}
+
+class _SourceSelector extends StatelessWidget {
+  const _SourceSelector({required this.source, required this.onSwitchSource});
+
+  final String source;
+  final ValueChanged<BuildContext> onSwitchSource;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Tooltip(
+      message: tr('切换站源'),
+      child: OutlinedButton(
+        key: const ValueKey('desktop-source'),
+        onPressed: () => onSwitchSource(context),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.fromLTRB(12, 8, 9, 8),
+          foregroundColor: colors.onSurface,
+          backgroundColor: colors.surfaceContainer,
+          side: BorderSide(color: colors.outlineVariant),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+          textStyle: theme.textTheme.titleSmall?.copyWith(fontSize: 15),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            Icon(Icons.language_rounded, size: 19, color: colors.primary),
+            Flexible(
+              child: Text(source, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            Container(width: 1, height: 16, color: colors.outlineVariant),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

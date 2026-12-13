@@ -12,7 +12,6 @@ import '../../models.dart';
 import '../../source_catalog.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
-import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/category_tabs.dart';
 import '../widgets/choice_panel.dart';
@@ -197,10 +196,7 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
-  void _open(Drama drama) => openPage<void>(
-    context,
-    (_) => DetailPage(store: widget.store, drama: drama),
-  );
+  void _open(Drama drama) => openDramaDetail(context, widget.store, drama);
 
   @override
   Widget build(BuildContext context) {

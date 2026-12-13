@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../../models.dart';
 import '../widgets/cover_image.dart';
+import '../theme/app_theme.dart';
 
 const _cellHeight = 48.0;
 const _cellGap = 8.0;
@@ -218,6 +219,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       _gridHeight = constraints.maxHeight;
       final named = episodesNamed(_episodes);
       final available = _gridWidth - widget.inset * 2;
+      final previousColumns = _columns;
       _columns = switch (widget.minCellWidth) {
         null when named => 1,
         null => 5,
@@ -227,7 +229,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
               .floor(),
         ),
       };
-      if (_revealed != widget.current) {
+      if (_revealed != widget.current || previousColumns != _columns) {
         final animate = _revealed >= 0;
         _revealed = widget.current;
         WidgetsBinding.instance.addPostFrameCallback(
@@ -468,7 +470,12 @@ class _EpisodeCell extends StatelessWidget {
               ? Border.all(color: colors.primary, width: 2)
               : null,
         ),
-        child: InkWell(borderRadius: radius, onTap: onPressed, child: body),
+        child: InkWell(
+          borderRadius: radius,
+          overlayColor: AppTheme.overlay(foreground),
+          onTap: onPressed,
+          child: body,
+        ),
       ),
     );
   }
