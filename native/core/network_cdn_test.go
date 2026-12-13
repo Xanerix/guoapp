@@ -676,3 +676,50 @@ func TestCDNTransportResolvedAttemptsBudgetIgnoresPreTriedIPs(t *testing.T) {
 		t.Fatalf("body = %q, want %q", string(body), "budget-ok")
 	}
 }
+
+func TestCDNTransportResolvedIncludesDoHFailureReason(t *testing.T) {
+	const targetHost = "log.snssdk.com"
+	base := newCoreTransport(nil, false)
+	base.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return nil, errors.New("connect: permission denied")
+	}
+
+	resolver := newDNSResolver(base)
+	resolver.endpoints = []string{"https://223.5.5.5/resolve"}
+	cdn := newCDNTransport(base, resolver)
+
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://"+targetHost+"/service/2/device_register/", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialErr := &net.DNSError{Err: "no such host", Name: targetHost, IsNotFound: true}
+	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{}, initialErr)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "备用 DNS 查询失败") || !strings.Contains(msg, "permission denied") || !strings.Contains(msg, "no such host") {
+		t.Fatalf("error = %q, want DoH failure cause and initial error", msg)
+	}
+}
+
+func TestCDNTransportResolvedNoUntriedAddressesKeepsDistinctMessage(t *testing.T) {
+	const targetHost = "log.snssdk.com"
+	base := newCoreTransport(nil, false)
+	resolver := newDNSResolver(base)
+	resolver.endpoints = nil
+	seedResolverCache(resolver, targetHost, "", "117.33.188.99")
+	cdn := newCDNTransport(base, resolver)
+
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://"+targetHost+"/service/2/device_register/", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{"117.33.188.99": true}, errors.New("dial failed"))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "备用 DNS 没有查到可再尝试的地址") {
+		t.Fatalf("error = %q, want no-untried-address message", err.Error())
+	}
+}

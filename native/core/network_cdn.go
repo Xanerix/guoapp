@@ -94,14 +94,18 @@ func (transport *cdnTransport) invalidateRoute(routeKey, address string) {
 
 func (transport *cdnTransport) roundTripResolved(request *http.Request, proxyURL *url.URL, routeKey string, subnets []string, tried map[string]bool, lastErr error) (*http.Response, error) {
 	attempts := 0
+	hadLookupSuccess := false
+	var lastLookupErr error
 	for _, subnet := range subnets {
 		entry, lookupErr := transport.resolver.lookupEntry(request.Context(), request.URL.Hostname(), subnet)
 		if lookupErr != nil {
 			if request.Context().Err() != nil {
 				return nil, request.Context().Err()
 			}
+			lastLookupErr = lookupErr
 			continue
 		}
+		hadLookupSuccess = true
 		for _, address := range entry.addresses {
 			if tried[address] || attempts >= 4 {
 				continue
@@ -125,6 +129,9 @@ func (transport *cdnTransport) roundTripResolved(request *http.Request, proxyURL
 		}
 	}
 	if attempts == 0 {
+		if !hadLookupSuccess && lastLookupErr != nil {
+			return nil, fmt.Errorf("资源 %s 连接失败（备用 DNS 查询失败：%v）: %w", request.URL.Hostname(), PublicError(lastLookupErr), PublicError(lastErr))
+		}
 		return nil, fmt.Errorf("资源 %s 连接失败（备用 DNS 没有查到可再尝试的地址）: %w", request.URL.Hostname(), PublicError(lastErr))
 	}
 	return nil, fmt.Errorf("资源 %s 连接失败（已尝试备用 DNS 地址）: %w", request.URL.Hostname(), PublicError(lastErr))
