@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
 import '../background_playback.dart';
@@ -20,7 +21,10 @@ enum _Breakpoint { formFactor, roomy, wideSearch, playerRoomy }
 
 FormFactor _autoFormFactor(Size size) {
   if (desktopPlatform) {
-    return size.width >= 600 ? FormFactor.window : FormFactor.phone;
+    final portraitPhone = size.height >= size.width * 1.5;
+    return size.width < 600 || portraitPhone
+        ? FormFactor.phone
+        : FormFactor.window;
   }
   return size.shortestSide >= 600 ? FormFactor.pad : FormFactor.phone;
 }
@@ -120,6 +124,11 @@ class AppScope extends InheritedWidget {
     }
     return _autoFormFactor(MediaQuery.sizeOf(context));
   }
+
+  static DragStartBehavior dragStartOf(BuildContext context) =>
+      formFactorOf(context) == FormFactor.phone
+      ? DragStartBehavior.down
+      : DragStartBehavior.start;
 
   static bool roomyOf(BuildContext context) =>
       _WindowBreakpointsModel.maybeOf(context, _Breakpoint.roomy)?.roomy ??

@@ -45,18 +45,29 @@ class StatusView extends StatelessWidget {
               scale: true,
               child: loading
                   ? const CircularProgressIndicator(key: ValueKey(true))
-                  : Icon(
-                      icon,
+                  : Container(
                       key: const ValueKey(false),
-                      size: 56,
-                      color: theme.colorScheme.primary,
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: 38,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
             ),
             const SizedBox(height: 20),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             if (message case final message?) ...[
               const SizedBox(height: 8),
@@ -72,7 +83,7 @@ class StatusView extends StatelessWidget {
               const SizedBox(height: 24),
               FocusRing(
                 radius: 999,
-                child: FilledButton.tonal(
+                child: FilledButton(
                   autofocus: autofocus,
                   onPressed: onAction,
                   child: Text(action),

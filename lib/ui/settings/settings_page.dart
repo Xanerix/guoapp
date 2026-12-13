@@ -9,7 +9,8 @@ import '../../local_store.dart';
 import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
-import '../theme/motion.dart';
+import '../shell/page_transition.dart';
+import '../../page_animation.dart';
 import '../users/users_view.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
@@ -27,6 +28,7 @@ void openUsers(BuildContext context, LocalStore store) => openPage<void>(
       : Scaffold(
           appBar: AppBar(title: Text(SettingsGroup.users.label)),
           body: ListView(
+            dragStartBehavior: AppScope.dragStartOf(context),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               UsersView(
@@ -71,6 +73,7 @@ class _NetworkSettingsPageState extends State<_NetworkSettingsPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(SettingsGroup.network.label)),
     body: ListView(
+      dragStartBehavior: AppScope.dragStartOf(context),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         SettingsSection(
@@ -267,6 +270,7 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListenableBuilder(
         listenable: Listenable.merge([widget.store, ?scope.webDavSync]),
         builder: (context, _) => ListView(
+          dragStartBehavior: AppScope.dragStartOf(context),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             GroupCard(
@@ -289,9 +293,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _openGroup(SettingsGroup group) => openPage<void>(
     context,
-    (_) => Scaffold(
+    (context) => Scaffold(
       appBar: AppBar(title: Text(group.label)),
       body: ListView(
+        dragStartBehavior: AppScope.dragStartOf(context),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [_section(group)],
       ),
@@ -316,7 +321,7 @@ class _SettingsPageState extends State<SettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: 280,
+                width: television ? 280 : 202,
                 child: Focus(
                   canRequestFocus: false,
                   skipTraversal: true,
@@ -371,7 +376,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     tr('设置'),
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontSize: 22,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -403,6 +408,7 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.only(top: 4),
           child: SettingsGroupItem(
             key: ValueKey('settings-${group.name}'),
+            icon: group.icon,
             label: group.label,
             selected: group == _group,
             focusNode: _groupFocus[group.index],
@@ -417,13 +423,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final subpage = _subpage;
     final top = television ? 27.0 : 20.0;
     final right = television ? televisionInset : 24.0;
-    final content = SingleChildScrollView(
+    Widget content(SettingsGroup group) => SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(24, 8, right, television ? 27 : 32),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: _section(_group),
+          child: _section(group),
         ),
       ),
     );
@@ -434,17 +440,29 @@ class _SettingsPageState extends State<SettingsPage> {
           offstage: subpage != null,
           child: ExcludeFocus(
             excluding: subpage != null,
-            child: _PaneSwitcher(
-              duration: television ? Duration.zero : Motion.medium,
-              offset: const Offset(0, 0.02),
-              child: Column(
-                key: ValueKey(_group),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _DetailHeader(title: _group.label, top: top, right: right),
-                  Expanded(child: content),
-                ],
-              ),
+            child: AnimatedPageStack(
+              animation: television
+                  ? PageAnimation.none
+                  : PageAnimationScope.of(context),
+              keepAlive: false,
+              index: _group.index,
+              children: [
+                for (final group in SettingsGroup.values)
+                  Builder(
+                    builder: (_) => Column(
+                      key: ValueKey(group),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _DetailHeader(
+                          title: group.label,
+                          top: top,
+                          right: right,
+                        ),
+                        Expanded(child: content(group)),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -476,51 +494,6 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
-}
-
-class _PaneSwitcher extends StatelessWidget {
-  const _PaneSwitcher({
-    required this.duration,
-    required this.offset,
-    required this.child,
-  });
-
-  final Duration duration;
-  final Offset offset;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: Motion.of(context, duration),
-    reverseDuration: Motion.of(context, Motion.short),
-    switchInCurve: Motion.enter,
-    switchOutCurve: Motion.exit,
-    layoutBuilder: (current, previous) => Stack(
-      fit: StackFit.expand,
-      children: [
-        for (final child in previous) _inert(child, true),
-        if (current != null) _inert(current, false),
-      ],
-    ),
-    transitionBuilder: (child, animation) => FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween(begin: offset, end: Offset.zero).animate(animation),
-        child: child,
-      ),
-    ),
-    child: child,
-  );
-
-  // 新旧内容保持同一层级和同一 key，切换时不会重建内部状态
-  static Widget _inert(Widget child, bool inert) => ExcludeFocus(
-    key: child.key,
-    excluding: inert,
-    child: IgnorePointer(
-      ignoring: inert,
-      child: ExcludeSemantics(excluding: inert, child: child),
-    ),
-  );
 }
 
 class _DetailHeader extends StatelessWidget {

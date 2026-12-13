@@ -14,6 +14,8 @@ import '../background_playback.dart';
 import '../content_translation.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
+import '../page_animation.dart';
+import 'shell/page_transition.dart';
 import '../theme_color.dart';
 import '../webdav_sync.dart';
 import 'app_scope.dart';
@@ -404,7 +406,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         ? _systemColor
         : null;
     final seed =
-        systemColor ?? Color((store?.themeColor ?? ThemeColor.orange).seed);
+        systemColor ?? Color((store?.themeColor ?? ThemeColor.indigo).seed);
     final pureBlack = store?.pureBlack ?? false;
     if ((seed, television, pureBlack) != _themeKey) {
       _themeKey = (seed, television, pureBlack);
@@ -476,11 +478,16 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                         _phone = phone;
                         unawaited(AppDevice.setPhoneMode(phone));
                       }
-                      return FocusOutlineMotion(
-                        child: FocusOutlineLayer(
-                          child: FocusTraversalGroup(
-                            policy: _traversalPolicy,
-                            child: child!,
+                      return PageAnimationScope(
+                        animation: Motion.reduced(context)
+                            ? PageAnimation.none
+                            : store?.pageAnimation ?? PageAnimation.defaultMode,
+                        child: FocusOutlineMotion(
+                          child: FocusOutlineLayer(
+                            child: FocusTraversalGroup(
+                              policy: _traversalPolicy,
+                              child: child!,
+                            ),
                           ),
                         ),
                       );

@@ -169,6 +169,7 @@ class _SearchPageState extends State<SearchPage> {
     final television = AppScope.of(context).television;
     if (_suggestions.isNotEmpty && _controller.text.trim() != _submitted) {
       return ListView(
+        dragStartBehavior: AppScope.dragStartOf(context),
         key: const ValueKey('suggest'),
         padding: television
             ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)
@@ -231,6 +232,7 @@ class _SearchPageState extends State<SearchPage> {
       builder: (context, _) => AutoLoadMore(
         feed: results,
         child: CustomScrollView(
+          dragStartBehavior: AppScope.dragStartOf(context),
           slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
@@ -281,6 +283,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     final theme = Theme.of(context);
     return ListView(
+      dragStartBehavior: AppScope.dragStartOf(context),
       key: const ValueKey('recent'),
       padding: AppScope.of(context).television
           ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)

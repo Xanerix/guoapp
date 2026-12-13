@@ -4,14 +4,19 @@ import '../app_scope.dart';
 
 class PageHeader extends StatelessWidget {
   const PageHeader({super.key, required this.title, this.actions = const []});
+  static const phoneHeight = 68.0;
   final String title;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+    padding: EdgeInsets.symmetric(
+      horizontal: AppScope.formFactorOf(context) == FormFactor.phone ? 16 : 32,
+    ),
     child: SizedBox(
-      height: AppScope.formFactorOf(context) == FormFactor.phone ? 56 : 64,
+      height: AppScope.formFactorOf(context) == FormFactor.phone
+          ? phoneHeight
+          : 80,
       child: Row(
         children: [
           Expanded(
@@ -21,10 +26,7 @@ class PageHeader extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(context).textTheme.headlineMedium,
               ),
             ),
           ),

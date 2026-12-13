@@ -71,10 +71,10 @@ class ExploreHero extends StatelessWidget {
         FormFactor.phone => (
           design: 358,
           height: 196,
-          radius: 20,
+          radius: 24,
           padding: const EdgeInsets.all(16),
           cover: const Size(109, 164),
-          coverRadius: 12,
+          coverRadius: 16,
           gap: 16,
           width: null,
           title: 20,
@@ -88,7 +88,7 @@ class ExploreHero extends StatelessWidget {
           radius: 24,
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
           cover: const Size(128, 192),
-          coverRadius: 14,
+          coverRadius: 18,
           gap: 24,
           width: 520,
           title: 28,
@@ -287,7 +287,7 @@ class ExploreHero extends StatelessWidget {
     return Semantics(
       container: true,
       label: kicker,
-      child: ClipRRect(
+      child: ClipRSuperellipse(
         borderRadius: BorderRadius.circular(metrics.radius),
         child: SizedBox(
           height: metrics.height,

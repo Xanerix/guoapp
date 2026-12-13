@@ -7,6 +7,7 @@ enum ThemeColor {
   amber('琥珀', 0xFFB37000),
   teal('青绿', 0xFF009C84),
   blue('海蓝', 0xFF0089D0),
+  indigo('靛蓝', 0xFF2563EB),
   violet('蓝紫', 0xFF7970D5);
 
   const ThemeColor(this._label, this.seed);

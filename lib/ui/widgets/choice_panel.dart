@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../../page_animation.dart';
 import '../app_scope.dart';
+import '../shell/page_transition.dart';
+import '../theme/motion.dart';
 import 'focus_ring.dart';
 import 'translated_text.dart';
 
@@ -74,6 +77,16 @@ Future<T?> showChoicePanel<T>({
     case FormFactor.phone:
       return showModalBottomSheet<T>(
         context: context,
+        useRootNavigator: true,
+        sheetAnimationStyle:
+            Motion.reduced(context) ||
+                PageAnimationScope.of(context) == PageAnimation.none
+            ? AnimationStyle.noAnimation
+            : const AnimationStyle(
+                duration: Motion.long,
+                curve: Curves.easeInOutCubic,
+                reverseCurve: Curves.easeInOutCubic,
+              ),
         isScrollControlled: true,
         showDragHandle: true,
         useSafeArea: true,

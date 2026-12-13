@@ -34,15 +34,18 @@ class SourceBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final form = AppScope.formFactorOf(context);
+    final television = form == FormFactor.television;
     final hint = tr('在 {0} 中搜索', [source]);
     final switcher = Builder(
       builder: (anchor) => BarButton(
+        appearance: television ? BarAppearance.standard : BarAppearance.plain,
         icon: Icons.public_rounded,
         tooltip: tr('切换站源'),
         onPressed: () => onSwitchSource(anchor),
       ),
     );
     final search = BarButton(
+      appearance: television ? BarAppearance.standard : BarAppearance.accent,
       icon: Icons.search_rounded,
       tooltip: hint,
       onPressed: onOpenSearch,
@@ -50,7 +53,13 @@ class SourceBar extends StatelessWidget {
     return switch (form) {
       FormFactor.phone || FormFactor.pad => PageHeader(
         title: source,
-        actions: [...leading, switcher, search, ...actions],
+        actions: [
+          ...leading,
+          switcher,
+          const SizedBox(width: 6),
+          search,
+          ...actions,
+        ],
       ),
       FormFactor.window => PageHeader(
         title: source,
