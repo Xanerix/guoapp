@@ -44,6 +44,32 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     ];
   }
 
+  static String loadfileOptions({
+    required Map<String, String> headers,
+    String key = '',
+    bool local = false,
+    Duration start = Duration.zero,
+  }) {
+    final lavf = [
+      'seg_max_retry=3',
+      'strict=experimental',
+      'allowed_extensions=ALL',
+      local
+          ? 'protocol_whitelist=[file,crypto,data]'
+          : 'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
+      if (key.isNotEmpty) 'decryption_key=$key',
+    ].join(',');
+    final fields = headers.entries
+        .map((entry) => _quote('${entry.key}: ${entry.value}'))
+        .join(',');
+    final startSeconds = start > Duration.zero ? start.inSeconds : 0;
+    return [
+      'demuxer-lavf-o=${_quote(lavf)}',
+      'http-header-fields=${_quote(fields)}',
+      'start=$startSeconds',
+    ].join(',');
+  }
+
   bool get hasQueuedNext => _nextTag != null;
   bool get awaitingQueuedPosition => _awaitingQueuedPosition;
 
@@ -88,21 +114,26 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     _transitions.add((tag: tag as String, auto: automatic));
   }
 
-  Future<void> setNextPlan(PlaybackPlan plan, {required String tag}) =>
-      _enqueue(
-        plan.url,
-        headers: plan.headers,
-        tag: tag,
-        key: plan.decryptionKey,
-        local: plan.local,
-      );
+  Future<void> setNextPlan(
+    PlaybackPlan plan, {
+    required String tag,
+    Duration start = Duration.zero,
+  }) => _enqueue(
+    plan.url,
+    headers: plan.headers,
+    tag: tag,
+    key: plan.decryptionKey,
+    local: plan.local,
+    start: start,
+  );
 
   @override
   Future<void> setNextItem(
     String url, {
     Map<String, String> headers = const {},
     required String tag,
-  }) => _enqueue(url, headers: headers, tag: tag);
+    Duration start = Duration.zero,
+  }) => _enqueue(url, headers: headers, tag: tag, start: start);
 
   static String _quote(String value) => '%${utf8.encode(value).length}%$value';
 
@@ -112,6 +143,7 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
     required String tag,
     String key = '',
     bool local = false,
+    Duration start = Duration.zero,
   }) => NativePlayer.lock.synchronized(() async {
     await waitForPlayerInitialization;
     await waitForVideoControllerInitializationIfAttached;
@@ -128,23 +160,12 @@ class IOSMpvQueuePlayer extends NativePlayer implements SeamlessQueuePlayer {
         currentHeaders.isEmpty;
     await setProperty('prefetch-playlist', canPrefetch ? 'yes' : 'no');
     final media = Media(url, httpHeaders: headers, extras: {'tag': tag});
-    final lavf = [
-      'seg_max_retry=3',
-      'strict=experimental',
-      'allowed_extensions=ALL',
-      local
-          ? 'protocol_whitelist=[file,crypto,data]'
-          : 'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
-      if (key.isNotEmpty) 'decryption_key=$key',
-    ].join(',');
-    final fields = headers.entries
-        .map((entry) => _quote('${entry.key}: ${entry.value}'))
-        .join(',');
-    final options = [
-      'demuxer-lavf-o=${_quote(lavf)}',
-      'http-header-fields=${_quote(fields)}',
-      'start=0',
-    ].join(',');
+    final options = loadfileOptions(
+      headers: headers,
+      key: key,
+      local: local,
+      start: start,
+    );
     _mpvVersion ??= await getProperty('mpv-version');
     final arguments = loadfileCommand(media.uri, options, _mpvVersion!);
     final previous = current;

@@ -598,3 +598,86 @@ module.exports = {
 		t.Fatal("oversized redirect batch was allowed")
 	}
 }
+
+func TestModuleSearchCategoriesValidationAndDispatch(t *testing.T) {
+	invalidManifests := []string{
+		`{"id":"badsc1","name":"缺搜索能力","runtime":"js","api":1,"adult":false,"searchCategories":[{"id":"novel","name":"小说"}]}`,
+		`{"id":"badsc2","name":"重复分类","runtime":"js","api":1,"adult":false,"capabilities":["search"],"searchCategories":[{"id":"novel","name":"小说"},{"id":"novel","name":"小说2"}]}`,
+		`{"id":"badsc3","name":"非法标识","runtime":"js","api":1,"adult":false,"capabilities":["search"],"searchCategories":[{"id":"bad|id","name":"非法"}]}`,
+	}
+	for _, raw := range invalidManifests {
+		if _, _, err := parseModuleManifest([]byte(raw)); err == nil {
+			t.Fatalf("expected manifest error for %s", raw)
+		}
+	}
+
+	directory := writeTestModule(t, `{"id":"searchcattest","name":"分类搜索测试","runtime":"js","api":1,"adult":false,"capabilities":["search"],"searchCategories":[{"id":"listen","name":"听书"},{"id":"novel","name":"小说"}]}`, `
+module.exports = {
+  categories() { return [{ id: "drama", name: "短剧" }]; },
+  validCategory(category) { return category === "drama"; },
+  catalogPage() { return { items: [], hasMore: false }; },
+  search(page, query, category) {
+    return {
+      items: [{ id: host.dramaId(query + ":" + (category || "all")), title: String(arguments.length) + ":" + (category || "all") }],
+      hasMore: false,
+      warning: category ? "cat:" + category : "",
+    };
+  },
+  detail() { return { drama: { id: host.dramaId("x"), title: "x" }, chapters: [] }; },
+  resolveMedia() { return { url: "https://example.invalid/a.mp4" }; },
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := module.descriptor()
+	if len(descriptor.SearchCategories) != 2 || descriptor.SearchCategories[0].ID != "listen" || descriptor.SearchCategories[1].ID != "novel" {
+		t.Fatalf("descriptor.SearchCategories = %+v", descriptor.SearchCategories)
+	}
+	p := module.provider(&moduleTestHost{state: map[string][]byte{}})
+	searcher, ok := providerAs[CategorySearcher](p)
+	if !ok {
+		t.Fatal("search capability does not expose CategorySearcher")
+	}
+	ctx := context.Background()
+	items, _, warning, err := searcher.SearchInCategory(ctx, 1, "斗破", "")
+	if err != nil || warning != "" || len(items) != 1 || items[0].Title != "2:all" {
+		t.Fatalf("default search = %+v, %q, %v", items, warning, err)
+	}
+	items, _, warning, err = searcher.SearchInCategory(ctx, 1, "斗破", "novel")
+	if err != nil || warning != "cat:novel" || len(items) != 1 || items[0].Title != "3:novel" {
+		t.Fatalf("category search = %+v, %q, %v", items, warning, err)
+	}
+
+	Register(descriptor, func(Host) Provider { return p })
+	t.Cleanup(func() { Unregister(descriptor.ID) })
+	if !ValidNativeSearchCategory(descriptor.ID, "") || !ValidNativeSearchCategory(descriptor.ID, "novel") || ValidNativeSearchCategory(descriptor.ID, "drama") {
+		t.Fatalf("ValidNativeSearchCategory unexpected results")
+	}
+	if !ValidNativeCategory(descriptor.ID, "drama") || ValidNativeCategory(descriptor.ID, "novel") {
+		t.Fatalf("ValidNativeCategory unexpected results")
+	}
+
+	engine := &nativeEngine{
+		downloader: &Downloader{providers: map[string]Provider{descriptor.ID: p}},
+		covers:     newNativeCoverCache(t.TempDir(), nil),
+	}
+	foundSource := false
+	for _, info := range engine.sourceList() {
+		if info.ID == descriptor.ID {
+			foundSource = true
+			if len(info.SearchCategories) != 2 || info.SearchCategories[0].ID != "listen" || info.SearchCategories[1].ID != "novel" {
+				t.Fatalf("sourceList SearchCategories = %+v", info.SearchCategories)
+			}
+		}
+	}
+	if !foundSource {
+		t.Fatalf("sourceList missing %s", descriptor.ID)
+	}
+	if res, err := engine.nativeCatalog(ctx, nativeInput{Source: descriptor.ID, Query: "斗破", Category: "novel", Page: 1}); err != nil || len(res.Items) != 1 || res.Items[0].Title != "3:novel" {
+		t.Fatalf("nativeCatalog search category = %+v, %v", res, err)
+	}
+	if _, err := engine.nativeCatalog(ctx, nativeInput{Source: descriptor.ID, Query: "斗破", Category: "drama", Page: 1}); err == nil {
+		t.Fatal("nativeCatalog unexpectedly accepted discover-only category during search")
+	}
+}

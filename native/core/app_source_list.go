@@ -1,23 +1,24 @@
 package core
 
 type nativeSourceInfo struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	Group           string `json:"group"`
-	GroupName       string `json:"groupName"`
-	EntryName       string `json:"entryName"`
-	Available       bool   `json:"available"`
-	Search          bool   `json:"search"`
-	Suggestions     bool   `json:"suggestions"`
-	Recommendations bool   `json:"recommendations"`
-	Danmaku         bool   `json:"danmaku"`
-	Devices         bool   `json:"devices"`
-	Account         bool   `json:"account"`
-	Metadata        bool   `json:"metadata"`
-	Seasons         bool   `json:"seasons"`
-	Adult           bool   `json:"adult"`
-	VIPPrompt       bool   `json:"vipPrompt"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Description      string     `json:"description"`
+	Group            string     `json:"group"`
+	GroupName        string     `json:"groupName"`
+	EntryName        string     `json:"entryName"`
+	Available        bool       `json:"available"`
+	Search           bool       `json:"search"`
+	SearchCategories []Category `json:"searchCategories,omitempty"`
+	Suggestions      bool       `json:"suggestions"`
+	Recommendations  bool       `json:"recommendations"`
+	Danmaku          bool       `json:"danmaku"`
+	Devices          bool       `json:"devices"`
+	Account          bool       `json:"account"`
+	Metadata         bool       `json:"metadata"`
+	Seasons          bool       `json:"seasons"`
+	Adult            bool       `json:"adult"`
+	VIPPrompt        bool       `json:"vipPrompt"`
 }
 
 func (engine *nativeEngine) sourceList() []nativeSourceInfo {
@@ -36,7 +37,11 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 		}
 		_, search := providerAs[Searcher](p)
 		_, warningSearch := providerAs[WarningSearcher](p)
-		info.Search = search || warningSearch
+		_, categorySearch := providerAs[CategorySearcher](p)
+		info.Search = search || warningSearch || categorySearch
+		if info.Search && len(descriptor.SearchCategories) > 0 {
+			info.SearchCategories = append([]Category(nil), descriptor.SearchCategories...)
+		}
 		_, info.Suggestions = providerAs[Suggester](p)
 		_, info.Recommendations = providerAs[Recommender](p)
 		_, info.Danmaku = providerAs[DanmakuProvider](p)

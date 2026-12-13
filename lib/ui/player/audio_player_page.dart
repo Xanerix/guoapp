@@ -30,6 +30,7 @@ import 'player_home_button.dart';
 import 'player_surface.dart';
 import 'portrait_player_page.dart';
 import 'player_input.dart';
+import 'skip_settings.dart';
 
 const _seekStep = Duration(seconds: 10);
 
@@ -73,13 +74,43 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _session.addListener(_changed);
+    _session.skipNotice.addListener(_onSkipNotice);
     _bind();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+  }
+
+  @override
+  void didUpdateWidget(AudioPlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.handle.session, _session)) {
+      oldWidget.handle.session.removeListener(_changed);
+      oldWidget.handle.session.skipNotice.removeListener(_onSkipNotice);
+      _session.addListener(_changed);
+      _session.skipNotice.addListener(_onSkipNotice);
+      _bind();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+    }
+  }
+
+  void _onSkipNotice() {
+    if (!mounted) return;
+    final message = _session.takePendingSkipNotice();
+    if (message == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_changed);
+    _session.skipNotice.removeListener(_onSkipNotice);
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -862,6 +893,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     final position = (_seekValue ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, max);
     final dragging = _seekValue != null;
+    final skip = skipTrackFractions(session.skipRange, duration);
+    final colors = Theme.of(context).colorScheme;
     final faint = Colors.white.withValues(alpha: .6);
     final caption = TextStyle(
       color: faint,
@@ -886,7 +919,11 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
                 enabledThumbRadius: dragging ? 8 : 5,
               ),
               overlayShape: SliderComponentShape.noOverlay,
-              trackShape: const RoundedRectSliderTrackShape(),
+              trackShape: SkipProgressTrackShape(
+                introFraction: skip.intro,
+                outroFraction: skip.outro,
+                markerColor: colors.primaryFixedDim.withValues(alpha: .72),
+              ),
             ),
             child: ContainedSlider(
               slider: Slider(

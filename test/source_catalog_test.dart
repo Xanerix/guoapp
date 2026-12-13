@@ -135,4 +135,27 @@ void main() {
     expect(unhandled, isEmpty);
     expect(caught, isA<StateError>());
   });
+
+  test('search forwards selected search category and parses source metadata', () async {
+    final site = SourceSite.fromJson({
+      'id': 'hongguo',
+      'name': '红果',
+      'description': '短剧',
+      'available': true,
+      'search': true,
+      'searchCategories': [
+        {'id': 'short_play', 'name': '短剧'},
+        {'id': 'listen', 'name': '听书'},
+        {'id': 'novel', 'name': '小说'},
+        {'id': '', 'name': '忽略'},
+      ],
+    });
+    expect(
+      [for (final item in site.searchCategories) '${item.id}:${item.name}'],
+      ['short_play:短剧', 'listen:听书', 'novel:小说'],
+    );
+    final repository = _TopicRepository();
+    await SourceCatalog(repository, site).search('斗破', page: 2, category: 'novel');
+    expect(repository.catalogRequests, ['hongguo|novel|斗破|2']);
+  });
 }

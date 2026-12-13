@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../content_translation.dart';
 import '../../core_bridge.dart';
 import '../../drama_feed.dart';
 import '../../local_store.dart';
@@ -13,6 +14,8 @@ import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
+import '../widgets/category_tabs.dart';
+import '../widgets/choice_panel.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
 import '../widgets/focus_ring.dart';
@@ -38,10 +41,19 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
+  late final _translationListenable = Listenable.merge([
+    contentTranslation.active,
+    contentTranslation.revision,
+  ]);
+  late final List<CatalogCategory> _categories =
+      widget.source.searchCategories.isEmpty
+      ? const []
+      : [CatalogCategory.all, ...widget.source.searchCategories];
   late AppRepository _repository;
   late SourceCatalog _catalog;
   DramaFeed? _results;
   String _submitted = '';
+  String _category = CatalogCategory.all.id;
   List<String> _suggestions = const [];
   Timer? _debounce;
   int _suggestion = 0;
@@ -74,6 +86,15 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(widget.store.forgetSearch(query).catchError((Object _) {}));
   }
 
+  void _loadResults(String query, String category) {
+    _results?.dispose();
+    final results = _results = DramaFeed(
+      load: (page, _) =>
+          _catalog.search(query, page: page, category: category),
+    )..addListener(() => setState(() {}));
+    unawaited(results.reload());
+  }
+
   void _submit(String text) {
     final query = text.trim();
     if (query.isEmpty) return;
@@ -86,15 +107,76 @@ class _SearchPageState extends State<SearchPage> {
           .rememberSearch(query, source: widget.source.id)
           .catchError((Object _) {}),
     );
-    _results?.dispose();
-    final results = _results = DramaFeed(
-      load: (page, _) => _catalog.search(query, page: page),
-    )..addListener(() => setState(() {}));
-    unawaited(results.reload());
+    _loadResults(query, _category);
     setState(() {
       _submitted = query;
       _suggestions = const [];
     });
+  }
+
+  void _selectCategory(String id) {
+    if (id == _category) return;
+    _category = id;
+    if (_submitted.isNotEmpty) {
+      _loadResults(_submitted, id);
+    }
+    setState(() {});
+  }
+
+  String _categoryName(CatalogCategory tab) =>
+      tab.id == CatalogCategory.all.id ? tr(tab.name) : tab.name;
+
+  String _categoryLabel(CatalogCategory tab) {
+    final name = _categoryName(tab);
+    final english = contentTranslation.active.value
+        ? contentTranslation.lookup(name)
+        : null;
+    return english == null ? name : '$name · $english';
+  }
+
+  Future<void> _pickCategory(BuildContext anchor) async {
+    final value = await showChoicePanel<String>(
+      context: anchor,
+      title: tr('全部分类'),
+      options: [
+        for (final tab in _categories)
+          ChoiceOption(
+            tab.id,
+            _categoryName(tab),
+            translate: contentTranslation.active.value
+                ? _categoryName(tab)
+                : null,
+          ),
+      ],
+      selected: _category,
+      grid: ChoiceGrid.categories,
+    );
+    if (value != null) _selectCategory(value);
+  }
+
+  Widget? _categoryTabs(BuildContext context) {
+    if (_categories.isEmpty) return null;
+    final form = AppScope.formFactorOf(context);
+    final inset = switch (form) {
+      FormFactor.phone => 0.0,
+      FormFactor.pad || FormFactor.window => 24.0,
+      FormFactor.television => televisionInset,
+    };
+    return ListenableBuilder(
+      listenable: _translationListenable,
+      builder: (context, _) => Padding(
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        child: CategoryTabs<String>(
+          options: [
+            for (final tab in _categories)
+              ChoiceOption(tab.id, _categoryLabel(tab)),
+          ],
+          selected: _category,
+          onSelected: _selectCategory,
+          onShowAll: _pickCategory,
+        ),
+      ),
+    );
   }
 
   void _changed(String text) {
@@ -134,6 +216,7 @@ class _SearchPageState extends State<SearchPage> {
           ? (query) => _repository.suggestions(widget.source.id, query)
           : null,
     );
+    final tabs = _categoryTabs(context);
     if (AppScope.of(context).television) {
       return Scaffold(
         body: Column(
@@ -147,6 +230,7 @@ class _SearchPageState extends State<SearchPage> {
               ),
               child: field,
             ),
+            if (tabs != null) ...[const SizedBox(height: 8), tabs],
             Expanded(child: FadeSwitcher(child: _body(context))),
           ],
         ),
@@ -160,7 +244,14 @@ class _SearchPageState extends State<SearchPage> {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: FadeSwitcher(child: _body(context)),
+        child: tabs == null
+            ? FadeSwitcher(child: _body(context))
+            : Column(
+                children: [
+                  tabs,
+                  Expanded(child: FadeSwitcher(child: _body(context))),
+                ],
+              ),
       ),
     );
   }
@@ -227,7 +318,7 @@ class _SearchPageState extends State<SearchPage> {
         ? 16.0
         : 24.0;
     return ListenableBuilder(
-      key: ValueKey(('results', _submitted)),
+      key: ValueKey(('results', _submitted, _category)),
       listenable: widget.store,
       builder: (context, _) => AutoLoadMore(
         feed: results,

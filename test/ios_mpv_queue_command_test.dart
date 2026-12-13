@@ -36,4 +36,19 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('loadfileOptions encodes queued start offset in seconds', () {
+    final zero = IOSMpvQueuePlayer.loadfileOptions(headers: const {});
+    expect(zero, contains('start=0'));
+
+    final skipped = IOSMpvQueuePlayer.loadfileOptions(
+      headers: const {'Referer': 'https://example.test'},
+      start: const Duration(seconds: 90),
+    );
+    expect(skipped, contains('start=90'));
+    expect(
+      IOSMpvQueuePlayer.loadfileCommand('video', skipped, 'mpv 0.42.0'),
+      ['loadfile', 'video', 'append', '-1', skipped],
+    );
+  });
 }

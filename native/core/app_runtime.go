@@ -592,7 +592,12 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		return nativeCatalogResult{}, errors.New("请选择有效站源")
 	}
 	category := strings.TrimSpace(input.Category)
-	if !ValidNativeCategory(source, category) {
+	query := strings.TrimSpace(input.Query)
+	if query != "" {
+		if !ValidNativeSearchCategory(source, category) {
+			return nativeCatalogResult{}, errors.New("搜索分类无效")
+		}
+	} else if !ValidNativeCategory(source, category) {
 		return nativeCatalogResult{}, errors.New("内容分类无效")
 	}
 	cacheKey := nativeCatalogKey(source, category)
@@ -600,7 +605,6 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		return nativeCatalogResult{}, err
 	}
 	page := max(1, input.Page)
-	query := strings.TrimSpace(input.Query)
 	if query == "" && !engine.downloader.isIncognito(source) {
 		if retried, err := engine.retryCatalogSave(); retried {
 			cached := engine.nativeCached(cacheKey)
@@ -617,6 +621,18 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 	d := engine.downloader
 	result := nativeCatalogResult{Items: []LibraryDrama{}, Page: page}
 	registered, hasProvider := d.provider(source)
+	if searcher, ok := providerAs[CategorySearcher](registered); ok && query != "" {
+		items, more, warning, err := searcher.SearchInCategory(ctx, page, query, category)
+		if err != nil {
+			return result, err
+		}
+		for _, drama := range items {
+			result.Items = append(result.Items, NativeNormalize(drama))
+		}
+		result.Warning, result.HasMore = warning, more
+		result.CoverPaths = engine.covers.cachedPaths(result.Items)
+		return result, nil
+	}
 	if searcher, ok := providerAs[WarningSearcher](registered); ok && query != "" {
 		items, more, warning, err := searcher.SearchWithWarning(ctx, page, query)
 		if err != nil {

@@ -28,6 +28,7 @@ import 'player_lock.dart';
 import 'player_surface.dart';
 import 'player_input.dart';
 import 'player_video.dart';
+import 'skip_settings.dart';
 import 'swipe_controls.dart';
 
 const _maskHeight = 68.0;
@@ -97,14 +98,36 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _session.addListener(_changed);
+    _session.skipNotice.addListener(_onSkipNotice);
     _bind();
     _wake();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+  }
+
+  @override
+  void didUpdateWidget(PortraitPlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.handle.session, _session)) {
+      oldWidget.handle.session.removeListener(_changed);
+      oldWidget.handle.session.skipNotice.removeListener(_onSkipNotice);
+      _session.addListener(_changed);
+      _session.skipNotice.addListener(_onSkipNotice);
+      _bind();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+    }
+  }
+
+  void _onSkipNotice() {
+    if (!mounted) return;
+    final message = _session.takePendingSkipNotice();
+    if (message != null) _say(message);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_changed);
+    _session.skipNotice.removeListener(_onSkipNotice);
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -1002,6 +1025,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
         .clamp(0.0, max);
     final dragging = _dragging;
     final colors = Theme.of(context).colorScheme;
+    final skip = skipTrackFractions(session.skipRange, duration);
     return SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: dragging ? 6 : 3,
@@ -1014,7 +1038,11 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           enabledThumbRadius: dragging ? 10 : 6,
         ),
         overlayShape: SliderComponentShape.noOverlay,
-        trackShape: const RoundedRectSliderTrackShape(),
+        trackShape: SkipProgressTrackShape(
+          introFraction: skip.intro,
+          outroFraction: skip.outro,
+          markerColor: colors.primaryFixedDim.withValues(alpha: .72),
+        ),
       ),
       child: ContainedSlider(
         slider: Slider(

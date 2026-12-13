@@ -123,7 +123,8 @@ class ExoPlayerBridge(
                 } else {
                     val headers = readHeaders(call.argument<Map<*, *>>("headers"))
                     val tag = call.argument<String>("tag")
-                    instance.setNext(url, headers, tag)
+                    val startMs = (call.argument<Number>("startMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+                    instance.setNext(url, headers, tag, startMs)
                 }
                 result.success(null)
             }
@@ -316,6 +317,8 @@ private class ExoPlayerInstance(
     private var lastVideoHeight = 0
     private var lastVideoRotation = 0
     private var currentTag: String? = null
+    private var nextTag: String? = null
+    private var nextStartMs = 0L
     private var hasPlayableVideoTrack = false
     private var unsupportedVideoReported = false
     private var videoFrameObserved = false
@@ -400,6 +403,8 @@ private class ExoPlayerInstance(
         lastVideoHeight = 0
         lastVideoRotation = 0
         currentTag = tag
+        nextTag = null
+        nextStartMs = 0L
         val item = buildMediaItem(url, tag)
         player.setMediaItem(item, startMs)
         player.playWhenReady = play
@@ -419,9 +424,11 @@ private class ExoPlayerInstance(
         updateProgressPolling()
     }
 
-    fun setNext(url: String, headers: Map<String, String>, tag: String?) {
+    fun setNext(url: String, headers: Map<String, String>, tag: String?, startMs: Long) {
         if (disposed || player.mediaItemCount == 0) return
         applyHeaders(headers)
+        nextTag = tag
+        nextStartMs = startMs.coerceAtLeast(0L)
         val currentIndex = player.currentMediaItemIndex
         val nextIndex = currentIndex + 1
         while (player.mediaItemCount > nextIndex) {
@@ -431,6 +438,8 @@ private class ExoPlayerInstance(
     }
 
     fun clearNext() {
+        nextTag = null
+        nextStartMs = 0L
         if (disposed || player.mediaItemCount <= 1) return
         val currentIndex = player.currentMediaItemIndex
         val nextIndex = currentIndex + 1
@@ -441,7 +450,15 @@ private class ExoPlayerInstance(
 
     fun advanceNext(play: Boolean): Boolean {
         if (disposed || !player.hasNextMediaItem()) return false
-        player.seekToNextMediaItem()
+        val nextIndex = player.nextMediaItemIndex
+        val startMs = nextStartMs
+        nextStartMs = 0L
+        nextTag = null
+        if (startMs > 0L) {
+            player.seekTo(nextIndex, startMs)
+        } else {
+            player.seekToNextMediaItem()
+        }
         player.playWhenReady = play
         if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
@@ -482,6 +499,8 @@ private class ExoPlayerInstance(
         player.stop()
         player.clearMediaItems()
         currentTag = null
+        nextTag = null
+        nextStartMs = 0L
         lastPositionMs = -1L
         lastBufferedMs = -1L
         lastDurationMs = -1L
@@ -850,17 +869,36 @@ private class ExoPlayerInstance(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         if (disposed || mediaItem == null) return
-        val nextTag = mediaItem.mediaId
-        if (nextTag.isNotEmpty() && nextTag != currentTag &&
+        val nextItemTag = mediaItem.mediaId
+        if (nextItemTag.isNotEmpty() && nextItemTag != currentTag &&
             (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
         ) {
-            currentTag = nextTag
+            var autoSeekMs = 0L
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                if (nextTag == nextItemTag && nextStartMs > 0L) {
+                    autoSeekMs = nextStartMs
+                }
+                nextTag = null
+                nextStartMs = 0L
+            } else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                nextTag == nextItemTag
+            ) {
+                nextTag = null
+                nextStartMs = 0L
+            }
+            currentTag = nextItemTag
             resetVideoTrackState()
             surfaceHost?.resetCrop()
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex > 0) {
                 player.removeMediaItems(0, currentIndex)
+            }
+            if (autoSeekMs > 0L) {
+                val duration = player.duration
+                if (duration == C.TIME_UNSET || autoSeekMs < duration - 5_000L) {
+                    player.seekTo(autoSeekMs)
+                }
             }
             lastPositionMs = -1L
             lastBufferedMs = -1L
@@ -869,7 +907,7 @@ private class ExoPlayerInstance(
                 id,
                 hashMapOf(
                     "type" to "transition",
-                    "tag" to nextTag,
+                    "tag" to nextItemTag,
                     "auto" to (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO),
                 ),
             )

@@ -12,6 +12,7 @@ abstract class SeamlessQueuePlayer {
     String url, {
     Map<String, String> headers = const {},
     required String tag,
+    Duration start = Duration.zero,
   });
   Future<void> clearNextItem();
   Future<bool> advanceNextItem({bool play = true});
@@ -342,6 +343,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
     String url, {
     Map<String, String> headers = const {},
     required String tag,
+    Duration start = Duration.zero,
   }) async {
     final id = await _requireId();
     if (id == null) return;
@@ -350,6 +352,7 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
       'url': url,
       'headers': headers,
       'tag': tag,
+      'startMs': start.inMilliseconds,
     });
   }
 

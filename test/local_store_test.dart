@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:duanju_app/drama_skip_range.dart';
 import 'package:duanju_app/follow_state.dart';
 import 'package:duanju_app/local_files.dart';
 import 'package:duanju_app/local_profiles.dart';
@@ -930,5 +931,118 @@ void main() {
     expect(store.preferences.getKeys(), isEmpty);
     await store.setCheckUpdates(false);
     expect(store.files.root.existsSync(), isFalse);
+  });
+
+  group('drama skip ranges', () {
+    test('reads, writes, clears and persists per drama', () async {
+      final store = await _open();
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+
+      const range = DramaSkipRange(introSeconds: 85, outroSeconds: 110);
+      await store.setDramaSkip(first.id, range, source: first.source);
+      await store.setDramaSkip(
+        second.id,
+        const DramaSkipRange(introSeconds: 30),
+        source: second.source,
+      );
+
+      expect(store.dramaSkip(first.id), range);
+      expect(
+        store.dramaSkip(second.id),
+        const DramaSkipRange(introSeconds: 30),
+      );
+
+      final restarted = await restartStore(store);
+      expect(restarted.dramaSkip(first.id), range);
+      expect(
+        restarted.dramaSkip(second.id),
+        const DramaSkipRange(introSeconds: 30),
+      );
+
+      await restarted.setDramaSkip(first.id, DramaSkipRange.none);
+      expect(restarted.dramaSkip(first.id), DramaSkipRange.none);
+      final settings = _read(restarted, 'users/default/settings.json') as Map;
+      final rawSkips = settings['dramaSkips'] as Map;
+      expect(rawSkips.containsKey(first.id), isFalse);
+      expect(rawSkips.containsKey(second.id), isTrue);
+    });
+
+    test('evicts oldest entries beyond max LRU capacity', () async {
+      final store = await _open();
+      final total = dramaSkipMaxEntries + 5;
+      for (var i = 0; i < total; i++) {
+        await store.setDramaSkip(
+          'drama-$i',
+          const DramaSkipRange(introSeconds: 15),
+        );
+      }
+      expect(store.dramaSkip('drama-0'), DramaSkipRange.none);
+      expect(store.dramaSkip('drama-4'), DramaSkipRange.none);
+      expect(
+        store.dramaSkip('drama-5'),
+        const DramaSkipRange(introSeconds: 15),
+      );
+      expect(
+        store.dramaSkip('drama-${total - 1}'),
+        const DramaSkipRange(introSeconds: 15),
+      );
+      final settings = _read(store, 'users/default/settings.json') as Map;
+      expect((settings['dramaSkips'] as Map).length, dramaSkipMaxEntries);
+    });
+
+    test('does not persist drama skip ranges during incognito mode', () async {
+      final store = await _open();
+      await store.setIncognitoBrowse('all');
+      await store.setDramaSkip(
+        first.id,
+        const DramaSkipRange(introSeconds: 45, outroSeconds: 60),
+        source: first.source,
+      );
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+      final restarted = await restartStore(store);
+      expect(restarted.dramaSkip(first.id), DramaSkipRange.none);
+    });
+
+    test('exports, validates, restores and keeps legacy backups compatible', () async {
+      final store = await _open();
+      const range = DramaSkipRange(introSeconds: 90, outroSeconds: 120);
+      await store.setDramaSkip(first.id, range);
+
+      final exported = await store.exportBackup();
+      final decoded = jsonDecode(exported) as Map<String, dynamic>;
+      final library =
+          (decoded['libraries'] as Map<String, dynamic>)['default']
+              as Map<String, dynamic>;
+      expect(library['dramaSkips'], {
+        first.id: {'intro': 90, 'outro': 120},
+      });
+
+      await store.setDramaSkip(first.id, DramaSkipRange.none);
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+      await store.importBackup(exported);
+      expect(store.dramaSkip(first.id), range);
+
+      final legacy = jsonDecode(exported) as Map<String, dynamic>;
+      ((legacy['libraries'] as Map)['default'] as Map).remove('dramaSkips');
+      await store.importBackup(jsonEncode(legacy));
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+
+      final invalidValue = jsonDecode(exported) as Map<String, dynamic>;
+      ((invalidValue['libraries'] as Map)['default'] as Map)['dramaSkips'] = {
+        first.id: {'intro': dramaSkipMaxSeconds + 1, 'outro': 0},
+      };
+      await expectLater(
+        store.importBackup(jsonEncode(invalidValue)),
+        throwsFormatException,
+      );
+
+      final invalidType = jsonDecode(exported) as Map<String, dynamic>;
+      ((invalidType['libraries'] as Map)['default'] as Map)['dramaSkips'] =
+          'not-a-map';
+      await expectLater(
+        store.importBackup(jsonEncode(invalidType)),
+        throwsFormatException,
+      );
+    });
   });
 }

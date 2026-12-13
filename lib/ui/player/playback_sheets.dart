@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import 'cast_page.dart';
 import 'danmaku_settings.dart';
+import 'skip_settings.dart';
 
 (Color, ThemeData)? _darkPlayerTheme;
 (Color, ThemeData)? _darkTvPlayerTheme;
@@ -327,6 +328,51 @@ class PlaybackSettingsList extends StatelessWidget {
                   selected: choice.selected(session),
                   onSelected: () => choice.apply(session),
                 ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: 4, bottom: 8),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: Icon(
+              Icons.double_arrow_rounded,
+              color: session.skipRange.enabled ? colors.primary : null,
+            ),
+            title: Text(tr('跳过片头片尾')),
+            subtitle: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: session.skipRange.enabled
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.primary.withValues(alpha: .16),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          skipRangeSummary(session.skipRange),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: colors.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      )
+                    : Text(
+                        tr('未设置'),
+                        style: TextStyle(fontSize: 12, color: label.color),
+                      ),
+              ),
+            ),
+            children: [
+              SkipSettingsPanel(session: session, onFailure: onFailure),
             ],
           ),
           if (session.danmakuSupported) ...[

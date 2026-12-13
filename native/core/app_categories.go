@@ -32,6 +32,23 @@ func ValidNativeCategory(source, category string) bool {
 	return false
 }
 
+func ValidNativeSearchCategory(source, category string) bool {
+	if category == "" {
+		return true
+	}
+	if len(category) > 128 || strings.ContainsAny(category, "|/\\\x00\r\n") {
+		return false
+	}
+	if descriptor, ok := registeredDescriptor(source); ok {
+		for _, item := range descriptor.SearchCategories {
+			if item.ID == category {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (engine *nativeEngine) nativeCategories(ctx context.Context, source string, force bool) ([]Category, error) {
 	source = canonicalProviderSource(source)
 	all := []Category{{Name: "全部"}}

@@ -33,11 +33,12 @@ import 'player_status.dart';
 import 'fade_presence.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'skip_settings.dart';
 import 'swipe_controls.dart';
 import 'window_fullscreen.dart';
 import 'player_input.dart';
 
-enum _Panel { episodes, settings, danmaku, speed, quality, fit }
+enum _Panel { episodes, settings, danmaku, skip, speed, quality, fit }
 
 class LandscapePlayerPage extends StatefulWidget {
   const LandscapePlayerPage({
@@ -99,9 +100,30 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
       unawaited(AppDevice.setPlayerOrientation(PlayerOrientation.auto));
     }
     _session.addListener(_bind);
+    _session.skipNotice.addListener(_onSkipNotice);
     _tabs.addListener(_tabChanged);
     _bind();
     _scheduleHide();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+  }
+
+  @override
+  void didUpdateWidget(LandscapePlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.handle.session, _session)) {
+      oldWidget.handle.session.removeListener(_bind);
+      oldWidget.handle.session.skipNotice.removeListener(_onSkipNotice);
+      _session.addListener(_bind);
+      _session.skipNotice.addListener(_onSkipNotice);
+      _bind();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+    }
+  }
+
+  void _onSkipNotice() {
+    if (!mounted) return;
+    final message = _session.takePendingSkipNotice();
+    if (message != null) _say(message);
   }
 
   void _tabChanged() => setState(() {
@@ -129,6 +151,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_bind);
+    _session.skipNotice.removeListener(_onSkipNotice);
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -698,7 +721,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   bool _sidePanel(_Panel panel) =>
       panel == _Panel.episodes ||
       panel == _Panel.settings ||
-      panel == _Panel.danmaku;
+      panel == _Panel.danmaku ||
+      panel == _Panel.skip;
 
   Widget _miniControls(BuildContext context, bool visible) {
     final session = _session;
@@ -987,6 +1011,14 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 ),
               ),
               _icon(
+                Icons.double_arrow_rounded,
+                tr('跳过片头片尾 · {0}', [skipRangeSummary(session.skipRange)]),
+                () => _openPanel(_Panel.skip),
+                color: session.skipRange.enabled
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+              _icon(
                 Icons.fullscreen_exit_rounded,
                 tr('退出全屏'),
                 () => _rotate(true),
@@ -1114,6 +1146,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final position = (_seekValue ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, max);
     final colors = Theme.of(context).colorScheme;
+    final skip = skipTrackFractions(session.skipRange, duration);
     return SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: 3,
@@ -1124,7 +1157,11 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         secondaryActiveTrackColor: Colors.white.withValues(alpha: .4),
         thumbShape: RoundSliderThumbShape(enabledThumbRadius: thumb),
         overlayShape: SliderComponentShape.noOverlay,
-        trackShape: const RoundedRectSliderTrackShape(),
+        trackShape: SkipProgressTrackShape(
+          introFraction: skip.intro,
+          outroFraction: skip.outro,
+          markerColor: colors.primaryFixedDim.withValues(alpha: .72),
+        ),
       ),
       child: ContainedSlider(
         slider: Slider(
@@ -1287,6 +1324,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 Text(switch (panel) {
                   _Panel.episodes => tr('选集'),
                   _Panel.danmaku => tr('弹幕设置'),
+                  _Panel.skip => tr('跳过片头片尾'),
                   _ => tr('播放设置'),
                 }, style: sheetTitle),
                 Expanded(
@@ -1329,6 +1367,12 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                   ? DanmakuSettingsList(
                       session: session,
                       onFailure: _saveFailed,
+                    )
+                  : panel == _Panel.skip
+                  ? SkipSettingsList(
+                      session: session,
+                      onFailure: _saveFailed,
+                      onFeedback: _say,
                     )
                   : PlaybackSettingsList(
                       session: session,
