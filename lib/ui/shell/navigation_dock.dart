@@ -38,7 +38,7 @@ class _NavigationDockState extends State<NavigationDock>
     vsync: this,
     duration: const Duration(milliseconds: 180),
     reverseDuration: const Duration(milliseconds: 200),
-  );
+  )..addStatusListener(_onLiftStatus);
   static const _inset = 6.0;
   final _dockKey = GlobalKey();
   ui.Image? _page;
@@ -47,6 +47,13 @@ class _NavigationDockState extends State<NavigationDock>
   double _origin = 0;
   bool _dragging = false;
   VelocityTracker? _velocity;
+
+  void _onLiftStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _pointer == null) {
+      _page?.dispose();
+      _page = null;
+    }
+  }
 
   @override
   void didUpdateWidget(NavigationDock oldWidget) {
@@ -64,13 +71,16 @@ class _NavigationDockState extends State<NavigationDock>
   }
 
   void _reset() {
-    _page?.dispose();
-    _page = null;
     _pointer = null;
     _position = null;
     _velocity = null;
     _dragging = false;
-    _lift.reverse();
+    if (_lift.isDismissed) {
+      _page?.dispose();
+      _page = null;
+    } else {
+      _lift.reverse();
+    }
   }
 
   double _index(double dx, double width) =>
@@ -85,6 +95,8 @@ class _NavigationDockState extends State<NavigationDock>
       ..addPosition(event.timeStamp, event.localPosition);
     setState(() => _position = _index(_origin, width).roundToDouble());
     if (!Motion.reduced(context)) {
+      _page?.dispose();
+      _page = null;
       final dock = _dockKey.currentContext?.findRenderObject();
       if (dock is RenderBox && !MediaQuery.highContrastOf(context)) {
         _page = DockBackground.sample(widget.backgroundKey, dock);

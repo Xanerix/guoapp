@@ -717,9 +717,8 @@ class LocalStore extends ChangeNotifier {
   }
 
   bool get followSystemColor => _backupFlag('followSystemColor');
-  ThemeColor get themeColor => _settings['themeColor'] == null
-      ? ThemeColor.indigo
-      : ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
+  ThemeColor get themeColor =>
+      ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
   PageAnimation get pageAnimation =>
       PageAnimation.values.asNameMap()[preferences.getString(

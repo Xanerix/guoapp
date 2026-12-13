@@ -57,8 +57,3 @@ flutter:
     - shaders/dock_glass.frag
   assets:
     - assets/danmaku_emoji/
-    - assets/fonts/OFL.txt
-  fonts:
-    - family: NotoSansSC
-      fonts:
-        - asset: assets/fonts/NotoSansSC.ttf

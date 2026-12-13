@@ -406,7 +406,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         ? _systemColor
         : null;
     final seed =
-        systemColor ?? Color((store?.themeColor ?? ThemeColor.indigo).seed);
+        systemColor ?? Color((store?.themeColor ?? ThemeColor.orange).seed);
     final pureBlack = store?.pureBlack ?? false;
     if ((seed, television, pureBlack) != _themeKey) {
       _themeKey = (seed, television, pureBlack);

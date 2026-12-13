@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -393,7 +394,9 @@ class AppShellState extends State<AppShell>
       },
       child: AnimatedPageStack(
         key: _pagesKey,
-        animation: PageAnimationScope.of(context),
+        animation: television
+            ? PageAnimation.none
+            : PageAnimationScope.of(context),
         fadeLeadingEdge: switch (AppScope.formFactorOf(context)) {
           FormFactor.window || FormFactor.pad => true,
           _ => false,
@@ -564,11 +567,13 @@ class AppShellState extends State<AppShell>
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final targetWidth =
-              constraints.maxWidth -
-              inset -
-              _RailMetrics.compactWidth -
-              (expanded ? _RailMetrics.labelWidth : 0);
+          final targetWidth = math.max(
+            0.0,
+            constraints.maxWidth -
+                inset -
+                _RailMetrics.compactWidth -
+                (expanded ? _RailMetrics.labelWidth : 0),
+          );
           return TweenAnimationBuilder<double>(
             tween: Tween(end: expanded ? 1 : 0),
             duration: animate ? Motion.of(context, Motion.long) : Duration.zero,
@@ -647,12 +652,13 @@ class _PhoneBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final extent = NavigationDock.extentOf(context);
     final animate = PageAnimationScope.of(context) != PageAnimation.none;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final playback = DockedPlaybackBar(store: store);
     return SafeArea(
       top: false,
       left: false,
       right: false,
-      maintainBottomViewPadding: true,
+      maintainBottomViewPadding: !keyboardOpen,
       child: ClipRect(
         child: TweenAnimationBuilder<double>(
           tween: Tween(end: visible ? 1 : 0),
@@ -664,23 +670,24 @@ class _PhoneBottomBar extends StatelessWidget {
             excluding: !visible,
             child: IgnorePointer(ignoring: !visible, child: dock),
           ),
-          builder: (context, shown, child) => Transform.translate(
-            offset: Offset(0, extent * (1 - shown)),
-            child: SlideOnScroll(
-              distance: extent * shown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  playback,
-                  Opacity(
+          builder: (context, shown, child) => SlideOnScroll(
+            distance: extent * shown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                playback,
+                Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: shown,
+                  child: Opacity(
                     opacity: shown,
                     child: Transform.scale(
                       scale: .94 + .06 * shown,
                       child: child,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -721,16 +728,25 @@ class _SlidingContentState extends State<_SlidingContent> {
       _previous?.dispose();
       _previous = null;
     } else if (oldWidget.expanded != widget.expanded) {
-      final surface =
-          _viewport.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      final frame = surface.toImageSync(
-        pixelRatio: View.of(context).devicePixelRatio,
-      );
-      _previous?.dispose();
-      _previous = frame;
-      _width = surface.size.width;
-      _start = _remaining;
+      final surface = _viewport.currentContext?.findRenderObject();
+      if (surface is RenderRepaintBoundary &&
+          surface.attached &&
+          surface.hasSize &&
+          !surface.size.isEmpty &&
+          !surface.debugNeedsPaint) {
+        try {
+          final frame = surface.toImageSync(
+            pixelRatio: View.of(context).devicePixelRatio,
+          );
+          _previous?.dispose();
+          _previous = frame;
+          _width = surface.size.width;
+          _start = _remaining;
+        } catch (_) {
+          _previous?.dispose();
+          _previous = null;
+        }
+      }
     }
   }
 
@@ -948,11 +964,14 @@ class _RailHeader extends StatelessWidget {
         child: SizedBox(
           width: _RailMetrics.compactWidth,
           child: Center(
-            child: IconButton(
-              key: const ValueKey('nav-rail-toggle'),
-              tooltip: expanded ? tr('收起侧栏') : tr('展开侧栏'),
-              onPressed: onToggle,
-              icon: const Icon(Icons.menu),
+            child: FocusRing(
+              radius: AppRadius.control,
+              child: IconButton(
+                key: const ValueKey('nav-rail-toggle'),
+                tooltip: expanded ? tr('收起侧栏') : tr('展开侧栏'),
+                onPressed: onToggle,
+                icon: const Icon(Icons.menu),
+              ),
             ),
           ),
         ),
@@ -1019,85 +1038,88 @@ class _RailItem extends StatelessWidget {
         label: destination.label,
         onTap: onTap,
         excludeSemantics: true,
-        child: AnimatedContainer(
-          duration: duration,
-          curve: Curves.easeOut,
-          height: _RailMetrics.itemHeight,
-          decoration: ShapeDecoration(
-            color: selected ? selectedColor : selectedColor.withAlpha(0),
-            shape: shape,
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: ValueKey('nav-${destination.name}'),
-              onTap: onTap,
-              customBorder: shape,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: _RailMetrics.iconWidth,
-                    child: TooltipVisibility(
-                      visible: progress == 0,
-                      child: Tooltip(
-                        message: destination.label,
-                        excludeFromSemantics: true,
-                        child: Center(
-                          child: TweenAnimationBuilder<Color?>(
-                            tween: ColorTween(end: color),
-                            duration: duration,
-                            builder: (context, c, _) => badged(
-                              destination,
-                              Icon(
-                                selected
-                                    ? destination.selectedIcon
-                                    : destination.icon,
-                                color: c,
-                                size: 24,
+        child: FocusRing(
+          radius: AppRadius.item,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOut,
+            height: _RailMetrics.itemHeight,
+            decoration: ShapeDecoration(
+              color: selected ? selectedColor : selectedColor.withAlpha(0),
+              shape: shape,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: ValueKey('nav-${destination.name}'),
+                onTap: onTap,
+                customBorder: shape,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: _RailMetrics.iconWidth,
+                      child: TooltipVisibility(
+                        visible: progress == 0,
+                        child: Tooltip(
+                          message: destination.label,
+                          excludeFromSemantics: true,
+                          child: Center(
+                            child: TweenAnimationBuilder<Color?>(
+                              tween: ColorTween(end: color),
+                              duration: duration,
+                              builder: (context, c, _) => badged(
+                                destination,
+                                Icon(
+                                  selected
+                                      ? destination.selectedIcon
+                                      : destination.icon,
+                                  color: c,
+                                  size: 24,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    left: _RailMetrics.iconWidth,
-                    top: 0,
-                    bottom: 0,
-                    width: _RailMetrics.labelWidth - 12,
-                    child: Offstage(
-                      offstage: labelOpacity == 0,
-                      child: Opacity(
-                        opacity: labelOpacity,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: AnimatedDefaultTextStyle(
-                            duration: duration,
-                            style: Theme.of(context).textTheme.labelLarge!
-                                .copyWith(
-                                  color: selected
-                                      ? palette.primary
-                                      : palette.onSurface,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                ),
-                            child: Text(
-                              destination.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    Positioned(
+                      left: _RailMetrics.iconWidth,
+                      top: 0,
+                      bottom: 0,
+                      width: _RailMetrics.labelWidth - 12,
+                      child: Offstage(
+                        offstage: labelOpacity == 0,
+                        child: Opacity(
+                          opacity: labelOpacity,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: AnimatedDefaultTextStyle(
+                              duration: duration,
+                              style: Theme.of(context).textTheme.labelLarge!
+                                  .copyWith(
+                                    color: selected
+                                        ? palette.primary
+                                        : palette.onSurface,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                              child: Text(
+                                destination.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

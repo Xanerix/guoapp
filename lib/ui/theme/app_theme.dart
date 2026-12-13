@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'motion.dart';
 
 // Adapted from LimbusCalc's lib/app_theme.dart (GPL-3.0).
-const appFontFamily = 'NotoSansSC';
 
 abstract final class AppRadius {
   static const double card = 24;
@@ -163,12 +162,17 @@ abstract final class AppTheme {
     bool pureBlack = false,
   }) {
     final dark = brightness == Brightness.dark;
+    final white = seed == Colors.white;
     final seeded = _seeded(seed, brightness);
     final ink = dark ? const Color(0xFFE9EAEC) : const Color(0xFF17212F);
     final muted = dark ? const Color(0xFFA5A8AF) : const Color(0xFF526071);
     final border = dark ? const Color(0xFF3D3F44) : const Color(0xFFE2E7EE);
     final card = dark ? const Color(0xFF252628) : Colors.white;
-    final page = dark ? const Color(0xFF111214) : const Color(0xFFF0F2F5);
+    final page = dark
+        ? const Color(0xFF111214)
+        : white
+        ? Colors.white
+        : const Color(0xFFF0F2F5);
     var scheme = seeded.copyWith(
       surface: page,
       surfaceContainerLowest: card,
@@ -208,7 +212,6 @@ abstract final class AppTheme {
     final disabled = dark ? const Color(0xFF6E727A) : const Color(0xFFA7B1BE);
     TextStyle text(double size, FontWeight weight, Color color, {double? h}) =>
         TextStyle(
-          fontFamily: appFontFamily,
           fontFamilyFallback: cjkFontFallback,
           fontSize: size,
           fontWeight: weight,
@@ -240,7 +243,9 @@ abstract final class AppTheme {
 
     WidgetStateProperty<Color?> overlay(Color base) =>
         WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.pressed)) return Colors.transparent;
+          if (states.contains(WidgetState.pressed)) {
+            return base.withValues(alpha: 0.12);
+          }
           if (states.contains(WidgetState.focused)) {
             return base.withValues(alpha: 0.12);
           }
@@ -254,7 +259,6 @@ abstract final class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       brightness: brightness,
-      fontFamily: appFontFamily,
       fontFamilyFallback: cjkFontFallback,
       textTheme: textTheme,
       scaffoldBackgroundColor: scheme.surface,
@@ -262,9 +266,6 @@ abstract final class AppTheme {
       dividerColor: border,
       hoverColor: dark ? const Color(0xFF2E2F32) : const Color(0xFFF5F7FA),
       focusColor: scheme.primary.withValues(alpha: 0.12),
-      splashFactory: NoSplash.splashFactory,
-      splashColor: Colors.transparent,
-      highlightColor: Colors.transparent,
       pageTransitionsTheme: pageTransitions(television: television),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainer,
@@ -344,11 +345,9 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(controlShape),
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
           padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 8),
+            EdgeInsets.symmetric(horizontal: 12),
           ),
           textStyle: WidgetStatePropertyAll(
             textTheme.labelLarge?.copyWith(fontSize: 13.5),
