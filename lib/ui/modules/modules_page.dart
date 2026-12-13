@@ -22,6 +22,7 @@ import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/notice_bar.dart';
 
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.store});
@@ -144,11 +145,11 @@ class _ModulesPageState extends State<ModulesPage>
     }
   }
 
-  void _show(String message) {
+  void _show(String message, {NoticeKind kind = NoticeKind.info}) {
     if (mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ).showSnackBar(noticeBar(message, kind: kind));
     }
   }
 
@@ -158,7 +159,7 @@ class _ModulesPageState extends State<ModulesPage>
     try {
       await work();
     } catch (failure) {
-      _show('$failure');
+      _show('$failure', kind: NoticeKind.error);
     } finally {
       if (mounted) setState(() => _busy = false);
       await _refresh();
@@ -181,7 +182,11 @@ class _ModulesPageState extends State<ModulesPage>
       builder: (_) => _ModuleDialog(module: module, install: true),
     );
     if (accepted != true) return;
-    _show(await _applyInstall(module) ?? tr('{0} 已安装', [module.name]));
+    final warning = await _applyInstall(module);
+    _show(
+      warning ?? tr('{0} 已安装', [module.name]),
+      kind: warning == null ? NoticeKind.success : NoticeKind.info,
+    );
   }
 
   Future<String?> _applyInstall(SourceModule module) =>
@@ -309,7 +314,7 @@ class _ModulesPageState extends State<ModulesPage>
       await _repository.controlDownloads('pauseSource', id: module.id);
     }
     await _repository.uninstallModule(module.id);
-    _show(tr('{0} 已卸载', [module.name]));
+    _show(tr('{0} 已卸载', [module.name]), kind: NoticeKind.success);
   });
 
   Future<void> _toggle(SourceModule module, bool value) {

@@ -8,6 +8,7 @@ import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../detail/detail_page.dart';
 import '../downloads/downloads_page.dart';
 import '../history/history_page.dart';
@@ -73,23 +74,21 @@ class MinePage extends StatelessWidget {
   void _openSettings(BuildContext context) =>
       openPage<void>(context, (_) => SettingsPage(store: store));
 
-  Widget _entries(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
+  Widget _entries(BuildContext context) => GroupCard(
     children: [
       if (store.canDownload)
-        _Entry(
+        SettingsTile(
           icon: Icons.download_rounded,
           title: tr('下载'),
           onTap: () => _openDownloads(context),
         ),
       if (store.profile.admin)
-        _Entry(
+        SettingsTile(
           icon: Icons.extension_outlined,
           title: tr('模块'),
           onTap: () => _openModules(context),
         ),
-      _Entry(
+      SettingsTile(
         icon: Icons.settings_outlined,
         title: tr('设置'),
         onTap: () => _openSettings(context),
@@ -125,7 +124,10 @@ class MinePage extends StatelessWidget {
     const width = 100.0;
     final history = store.history.take(20).toList();
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      dragStartBehavior: AppScope.dragStartOf(context),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       children: [
         PageHeader(title: tr('我的')),
         Padding(
@@ -403,7 +405,7 @@ class _MineWideBody extends StatelessWidget {
       children: [
         PageHeader(title: tr('我的')),
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+          padding: const EdgeInsets.fromLTRB(32, 8, 32, 0),
           child: split
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -437,7 +439,7 @@ class _UserCard extends StatelessWidget {
       radius: 20,
       child: Material(
         color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
+        shape: smoothShape(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -449,14 +451,14 @@ class _UserCard extends StatelessWidget {
                 Container(
                   width: 48,
                   height: 48,
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    shape: BoxShape.circle,
+                  decoration: ShapeDecoration(
+                    color: colors.primary,
+                    shape: smoothShape(AppRadius.item),
                   ),
                   child: Icon(
                     Icons.person_rounded,
                     size: 26,
-                    color: colors.onPrimaryContainer,
+                    color: colors.onPrimary,
                   ),
                 ),
                 Expanded(
@@ -498,54 +500,6 @@ class _UserCard extends StatelessWidget {
   }
 }
 
-class _Entry extends StatelessWidget {
-  const _Entry({required this.icon, required this.title, required this.onTap});
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return FocusRing(
-      radius: 20,
-      child: Material(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 60,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                spacing: 14,
-                children: [
-                  Icon(icon, size: 22, color: colors.onSurfaceVariant),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _AllHistoryTile extends StatelessWidget {
   const _AllHistoryTile({required this.count, required this.onTap});
   final int count;
@@ -558,7 +512,7 @@ class _AllHistoryTile extends StatelessWidget {
       radius: 12,
       child: Material(
         color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        shape: smoothShape(AppRadius.item),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -625,7 +579,7 @@ class _TelevisionEntry extends StatelessWidget {
       scale: 1,
       child: Material(
         color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
+        shape: smoothShape(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           focusNode: focusNode,
@@ -701,9 +655,9 @@ class _EmptyHistory extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Container(
       height: height,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.outlineVariant),
+      decoration: ShapeDecoration(
+        shape: smoothShape(AppRadius.card),
+        color: colors.surfaceContainer,
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

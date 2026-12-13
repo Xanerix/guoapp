@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 
 class GroupCard extends StatelessWidget {
@@ -9,9 +10,12 @@ class GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surfaceContainer,
-    borderRadius: BorderRadius.circular(20),
+    shape: smoothShape(AppRadius.card),
     clipBehavior: Clip.antiAlias,
-    child: Column(children: children),
+    child: ListTileTheme.merge(
+      titleTextStyle: Theme.of(context).textTheme.titleSmall,
+      child: Column(children: children),
+    ),
   );
 }
 
@@ -48,12 +52,15 @@ class SettingsTile extends StatelessWidget {
             : Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(
-                  color: colors.secondaryContainer,
-                  shape: BoxShape.circle,
+                decoration: ShapeDecoration(
+                  color: colors.surfaceContainerHighest,
+                  shape: smoothShape(AppRadius.control),
                 ),
-                child: Icon(icon, size: 22, color: colors.onSecondaryContainer),
+                child: Icon(icon, size: 21, color: colors.onSurfaceVariant),
               ),
+        titleTextStyle:
+            ListTileTheme.of(context).titleTextStyle ??
+            Theme.of(context).textTheme.titleSmall,
         title: Text(title),
         subtitle: subtitle == null ? null : Text(subtitle!),
         trailing:
@@ -107,13 +114,7 @@ class SectionHeader extends StatelessWidget {
           Expanded(
             child: Semantics(
               header: true,
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
             ),
           ),
           if (action != null)

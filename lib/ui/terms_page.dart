@@ -98,11 +98,16 @@ class _TermsPageState extends State<TermsPage> {
                   )
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+              constraints: const BoxConstraints(maxWidth: 680),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 8,
                 children: [
+                  Icon(
+                    Icons.fact_check_outlined,
+                    size: 38,
+                    color: theme.colorScheme.primary,
+                  ),
                   Semantics(
                     header: true,
                     child: Text(
@@ -121,14 +126,21 @@ class _TermsPageState extends State<TermsPage> {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: _checked.where((v) => v).length / _checked.length,
+                    borderRadius: BorderRadius.circular(8),
+                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  ),
+                  const SizedBox(height: 4),
                   for (final (index, clause) in _clauses.indexed)
                     MergeSemantics(
                       child: FocusRing(
-                        radius: 8,
+                        radius: 18,
                         scale: 1,
                         child: Material(
-                          type: MaterialType.transparency,
-                          borderRadius: BorderRadius.circular(8),
+                          color: theme.colorScheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(18),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
                             autofocus: television && index == 0,
@@ -150,7 +162,7 @@ class _TermsPageState extends State<TermsPage> {
                                     padding: const EdgeInsets.fromLTRB(
                                       0,
                                       12,
-                                      8,
+                                      16,
                                       12,
                                     ),
                                     child: Text.rich(

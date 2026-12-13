@@ -458,6 +458,12 @@ const englishTexts = <String, String>{
   '选择合并视频的保存文件夹': 'Choose a folder for merged videos',
   '全部分类': 'All categories',
   '发现': 'Discover',
+  '切换用户': 'Switch user',
+  '站源模块': 'Source modules',
+  '管理模块': 'Manage modules',
+  '安装站源模块后，就可以浏览和搜索剧集。':
+      'Install a source module to browse and search for shows.',
+  '在模块管理中开启站源，即可浏览剧集。': 'Enable a source in Modules to browse shows.',
   '还没有安装站源': 'No sources installed yet',
   '站源以模块的形式提供，请在 我的 › 模块 安装。':
       'Sources are provided as modules. Install them in Mine › Modules.',
@@ -812,6 +818,11 @@ const englishTexts = <String, String>{
   '按拼音首字母搜，关闭时用系统输入法':
       'Search by pinyin initials; uses system input when off',
   '界面模式': 'Interface mode',
+  '页面动画': 'Page transitions',
+  '非线性滑动': 'Eased slide',
+  '左右滑动': 'Slide and fade',
+  '淡入淡出': 'Fade',
+  '靛蓝': 'Indigo',
   '当前设备没有系统文件管理器，无法选择或保存文件':
       'This device has no system file manager, so files can\'t be chosen or saved',
   '无法读取已安装模块，尚未写出备份文件：{0}':

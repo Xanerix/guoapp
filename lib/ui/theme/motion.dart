@@ -12,7 +12,7 @@ abstract final class Motion {
 
   static const enter = Easing.emphasizedDecelerate;
   static const exit = Easing.emphasizedAccelerate;
-  static const standard = Easing.standard;
+  static const standard = Curves.easeInOutCubic;
 
   static bool reduced(BuildContext context) =>
       MediaQuery.maybeDisableAnimationsOf(context) ?? false;

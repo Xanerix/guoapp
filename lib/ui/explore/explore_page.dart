@@ -13,6 +13,8 @@ import '../app_scope.dart';
 import '../cover_blur.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
+import '../shell/page_transition.dart';
+import '../../page_animation.dart';
 import '../detail/detail_page.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/category_tabs.dart';
@@ -26,6 +28,7 @@ import '../widgets/source_bar.dart';
 import '../widgets/status_view.dart';
 import 'explore_hero.dart';
 import 'source_actions.dart';
+import 'source_welcome.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key, required this.store});
@@ -187,7 +190,9 @@ class ExplorePageState extends State<ExplorePage> {
               children: [
                 if (!television) PageHeader(title: tr('发现')),
                 Expanded(
-                  child: SourceSite.values.isEmpty
+                  child: !television
+                      ? SourceWelcome(store: widget.store)
+                      : SourceSite.values.isEmpty
                       ? StatusView(
                           title: tr('还没有安装站源'),
                           message: widget.store.profile.admin
@@ -208,17 +213,19 @@ class ExplorePageState extends State<ExplorePage> {
       }
       final inset = switch (form) {
         FormFactor.phone => 16.0,
-        FormFactor.pad || FormFactor.window => 24.0,
+        FormFactor.pad || FormFactor.window => 32.0,
         FormFactor.television => televisionInset,
       };
       final tabs = ListenableBuilder(
         listenable: _translationListenable,
         builder: (context, _) => Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: form == FormFactor.phone ? 0 : inset,
+          padding: EdgeInsets.only(
+            left: television ? inset : 0,
+            right: form == FormFactor.phone ? 0 : inset,
           ),
           child: CategoryTabs<String>(
             key: _tabsKey,
+            startInset: television ? 0 : inset,
             options: [
               for (final tab in explore.tabs)
                 ChoiceOption(tab.id, _tabLabel(tab)),
@@ -230,53 +237,83 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         ),
       );
+      final sourceBar = ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) => SourceBar(
+          source: source.name,
+          searchController: _search,
+          recentSearches: widget.store.recentSearches,
+          onForgetSearch: (query) =>
+              widget.store.forgetSearch(query).catchError((Object _) {}),
+          onSwitchSource: (anchor) => pickSource(anchor, widget.store),
+          onOpenSearch: () => openSearch(context, widget.store, source),
+          onSearchSubmitted: (query) => _searchSubmitted(source, query),
+          leading: [
+            if (widget.store.blurCoversButton)
+              if (CoverBlurScope.of(context) case final blur?)
+                BarButton(
+                  appearance: BarAppearance.plain,
+                  icon: blur.mode != CoverBlur.off
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  tooltip: blur.mode != CoverBlur.off ? tr('显示封面') : tr('模糊封面'),
+                  onPressed: blur.onToggle,
+                ),
+          ],
+          actions: [
+            if (desktop)
+              BarButton(
+                appearance: BarAppearance.plain,
+                icon: Icons.refresh_rounded,
+                tooltip: tr('刷新'),
+                onPressed: explore.refresh,
+              ),
+          ],
+        ),
+      );
+      if (form == FormFactor.phone) {
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      top: CategoryTabs.phoneHeight,
+                    ),
+                    child: _pagerView(explore, inset, tabs),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SlideOnScroll(
+                      distance: -PageHeader.phoneHeight,
+                      child: RepaintBoundary(
+                        child: ColoredBox(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [sourceBar, tabs],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       return Scaffold(
         body: SafeArea(
           bottom: false,
           child: Column(
             children: [
-              if (!television)
-                HideOnScroll(
-                  alignment: Alignment.bottomCenter,
-                  child: ListenableBuilder(
-                    listenable: widget.store,
-                    builder: (context, _) => SourceBar(
-                      source: source.name,
-                      searchController: _search,
-                      recentSearches: widget.store.recentSearches,
-                      onForgetSearch: (query) => widget.store
-                          .forgetSearch(query)
-                          .catchError((Object _) {}),
-                      onSwitchSource: (anchor) =>
-                          pickSource(anchor, widget.store),
-                      onOpenSearch: () =>
-                          openSearch(context, widget.store, source),
-                      onSearchSubmitted: (query) =>
-                          _searchSubmitted(source, query),
-                      leading: [
-                        if (widget.store.blurCoversButton)
-                          if (CoverBlurScope.of(context) case final blur?)
-                            BarButton(
-                              icon: blur.mode != CoverBlur.off
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_rounded,
-                              tooltip: blur.mode != CoverBlur.off
-                                  ? tr('显示封面')
-                                  : tr('模糊封面'),
-                              onPressed: blur.onToggle,
-                            ),
-                      ],
-                      actions: [
-                        if (desktop)
-                          BarButton(
-                            icon: Icons.refresh_rounded,
-                            tooltip: tr('刷新'),
-                            onPressed: explore.refresh,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+              if (!television) sourceBar,
               if (!television) tabs,
               if (television)
                 ListenableBuilder(
@@ -338,6 +375,7 @@ class ExplorePageState extends State<ExplorePage> {
       child: PageView.builder(
         key: ValueKey(explore.source?.id),
         controller: pager,
+        dragStartBehavior: AppScope.dragStartOf(context),
         allowImplicitScrolling: true,
         itemCount: pages.length,
         itemBuilder: (context, index) {
@@ -395,6 +433,11 @@ class ExplorePageState extends State<ExplorePage> {
     final page = pager.page;
     if (page == null || _pagerTarget == index) return;
     if ((page - index).abs() < .01) return;
+    if (Motion.reduced(context) ||
+        PageAnimationScope.of(context) == PageAnimation.none) {
+      pager.jumpToPage(index);
+      return;
+    }
     final from = page.round();
     if ((index - from).abs() > 1) {
       pager.jumpToPage(index > from ? index - 1 : index + 1);
@@ -404,8 +447,8 @@ class ExplorePageState extends State<ExplorePage> {
       pager
           .animateToPage(
             index,
-            duration: Motion.of(context, Motion.long),
-            curve: Motion.standard,
+            duration: PageMotion.nonlinearDuration,
+            curve: PageMotion.nonlinearCurve,
           )
           .whenComplete(() {
             if (_pagerTarget == index) _pagerTarget = null;
@@ -429,10 +472,19 @@ class ExplorePageState extends State<ExplorePage> {
   ) {
     final hero = _hero(explore, tab);
     final items = explore.itemsIn(tab);
-    if (feed.items.isEmpty) {
-      return _ExploreContent(status: _status(feed, inset));
-    }
     final phone = AppScope.formFactorOf(context) == FormFactor.phone;
+    if (feed.items.isEmpty) {
+      final status = _status(feed, inset);
+      return _ExploreContent(
+        status: phone
+            ? Padding(
+                key: status.key,
+                padding: const EdgeInsets.only(top: PageHeader.phoneHeight),
+                child: status,
+              )
+            : status,
+      );
+    }
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     return _ExploreContent(
       grid: _grid(
@@ -503,8 +555,13 @@ class ExplorePageState extends State<ExplorePage> {
           );
     final scroll = CustomScrollView(
       controller: controller,
+      dragStartBehavior: AppScope.dragStartOf(context),
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
+        if (phone)
+          const SliverToBoxAdapter(
+            child: SizedBox(height: PageHeader.phoneHeight),
+          ),
         if (television)
           SliverPadding(
             padding: const EdgeInsets.only(top: 8),
@@ -537,7 +594,12 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(inset, 8, inset, television ? 27 : 16),
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            8,
+            inset,
+            television ? 27 : 16 + MediaQuery.paddingOf(context).bottom,
+          ),
           sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
         ),
       ],
@@ -550,6 +612,7 @@ class ExplorePageState extends State<ExplorePage> {
               ? scroll
               : PullRefresh(
                   key: refreshKey,
+                  edgeOffset: phone ? PageHeader.phoneHeight : 0,
                   onRefresh: explore.refresh,
                   child: scroll,
                 ),
@@ -557,17 +620,20 @@ class ExplorePageState extends State<ExplorePage> {
         Positioned(
           left: 0,
           right: 0,
-          top: 0,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              excluding: !feed.loading,
-              child: AnimatedOpacity(
-                opacity: feed.loading ? 1 : 0,
-                duration: Motion.of(context, Motion.medium),
-                curve: Motion.standard,
-                child: TickerMode(
-                  enabled: feed.loading,
-                  child: const LinearProgressIndicator(minHeight: 2),
+          top: phone ? PageHeader.phoneHeight : 0,
+          child: SlideOnScroll(
+            distance: -PageHeader.phoneHeight,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                excluding: !feed.loading,
+                child: AnimatedOpacity(
+                  opacity: feed.loading ? 1 : 0,
+                  duration: Motion.of(context, Motion.medium),
+                  curve: Motion.standard,
+                  child: TickerMode(
+                    enabled: feed.loading,
+                    child: const LinearProgressIndicator(minHeight: 2),
+                  ),
                 ),
               ),
             ),

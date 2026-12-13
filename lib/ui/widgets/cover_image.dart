@@ -99,7 +99,7 @@ class DramaCover extends StatelessWidget {
         ),
       );
     }
-    return ClipRRect(
+    return ClipRSuperellipse(
       borderRadius: BorderRadius.circular(radius),
       child: Stack(
         fit: StackFit.expand,

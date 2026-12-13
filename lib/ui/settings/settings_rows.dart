@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 
@@ -136,6 +137,7 @@ class SettingsGroupItem extends StatelessWidget {
   const SettingsGroupItem({
     super.key,
     required this.label,
+    this.icon,
     required this.selected,
     required this.focusNode,
     required this.autofocus,
@@ -143,6 +145,7 @@ class SettingsGroupItem extends StatelessWidget {
     required this.onFocus,
   });
   final String label;
+  final IconData? icon;
   final bool selected;
   final FocusNode focusNode;
   final bool autofocus;
@@ -153,6 +156,59 @@ class SettingsGroupItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final television = AppScope.of(context).television;
+    if (!television) {
+      final colors = theme.colorScheme;
+      return Semantics(
+        selected: selected,
+        child: FocusRing(
+          radius: 12,
+          child: Material(
+            color: selected
+                ? colors.accentOn(colors.surface)
+                : Colors.transparent,
+            shape: smoothShape(AppRadius.item),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              focusNode: focusNode,
+              autofocus: autofocus,
+              onTap: onTap,
+              onFocusChange: (focused) {
+                if (focused) onFocus?.call();
+              },
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 14),
+                    Icon(
+                      icon,
+                      size: 20,
+                      color: selected
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: selected ? colors.primary : colors.onSurface,
+                          fontWeight: selected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final item = FocusPill(
       focusNode: focusNode,
       selected: selected,
@@ -177,9 +233,6 @@ class SettingsGroupItem extends StatelessWidget {
         ),
       ),
     );
-    return Semantics(
-      selected: selected,
-      child: television ? item : FocusRing(radius: 24, scale: 1, child: item),
-    );
+    return Semantics(selected: selected, child: item);
   }
 }

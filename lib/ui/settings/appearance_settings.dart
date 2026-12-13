@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../../content_translation.dart';
 import '../../local_store.dart';
+import '../../page_animation.dart';
 import '../../theme_color.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
@@ -213,6 +215,27 @@ class AppearanceSettings extends StatelessWidget {
         GroupCard(
           children: [
             SettingsTile(
+              title: tr('页面动画'),
+              subtitle: store.pageAnimation.label,
+              onTap: () async {
+                final selection = await showOptionDialog(
+                  context,
+                  title: tr('页面动画'),
+                  options: {
+                    for (final mode in PageAnimation.values) mode: mode.label,
+                  },
+                  selected: store.pageAnimation,
+                );
+                if (selection != null && context.mounted) {
+                  await saveSetting(
+                    context,
+                    () => store.setPageAnimation(selection),
+                  );
+                }
+              },
+            ),
+            const Divider(indent: 16, endIndent: 16),
+            SettingsTile(
               title: tr('界面模式'),
               subtitle: displayModes[platformDisplayMode(store.displayMode)]!,
               onTap: () async {
@@ -250,12 +273,9 @@ class _Swatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = ColorScheme.fromSeed(
-      seedColor: Color(color.seed),
-      brightness: theme.brightness,
-    );
+    final accent = AppTheme.accentColor(Color(color.seed), theme.brightness);
     final white = color == ThemeColor.white;
-    final ring = white ? theme.colorScheme.onSurface : scheme.primary;
+    final ring = white ? theme.colorScheme.onSurface : accent;
     return Column(
       spacing: 6,
       children: [
@@ -281,7 +301,7 @@ class _Swatch extends StatelessWidget {
                 ),
               ),
               child: Material(
-                color: white ? Colors.white : scheme.primary,
+                color: white ? Colors.white : accent,
                 shape: CircleBorder(
                   side: white
                       ? BorderSide(color: theme.colorScheme.outline)
@@ -295,7 +315,9 @@ class _Swatch extends StatelessWidget {
                         ? Icon(
                             Icons.check_rounded,
                             key: const ValueKey(true),
-                            color: white ? Colors.black : scheme.onPrimary,
+                            color: white || theme.brightness == Brightness.dark
+                                ? Colors.black
+                                : Colors.white,
                           )
                         : const SizedBox.shrink(key: ValueKey(false)),
                   ),
