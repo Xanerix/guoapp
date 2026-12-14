@@ -71,8 +71,7 @@ class MinePage extends StatelessWidget {
   void _openModules(BuildContext context) =>
       openPage<void>(context, (_) => ModulesPage(store: store));
 
-  void _openSettings(BuildContext context) =>
-      openPage<void>(context, (_) => SettingsPage(store: store));
+  void _openSettings(BuildContext context) => openSettings(context, store);
 
   Widget _entries(BuildContext context) => GroupCard(
     children: [
@@ -113,10 +112,7 @@ class MinePage extends StatelessWidget {
           ? tr('已看完')
           : tr('看到第 {0} 集', [entry.episode]),
       tag: SourceSite.byId(drama.source).name,
-      onTap: () => openPage<void>(
-        context,
-        (_) => DetailPage(store: store, drama: drama),
-      ),
+      onTap: () => openDramaDetail(context, store, drama),
     );
   }
 

@@ -31,7 +31,7 @@ class SourceWelcome extends StatelessWidget {
       title: tr('设置'),
       subtitle: tr('外观、播放、隐私与数据'),
       icon: Icons.tune_rounded,
-      onTap: () => openPage<void>(context, (_) => SettingsPage(store: store)),
+      onTap: () => openSettings(context, store),
     );
     return ListView(
       padding: EdgeInsets.fromLTRB(

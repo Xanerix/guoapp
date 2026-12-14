@@ -13,6 +13,14 @@ import 'drama_tile.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
+(int, double, double) _desktopGrid(double width, {bool progress = false}) {
+  final ratio = math.sqrt(width / 1080).clamp(1.0, 1.65);
+  final gap = 18.0 * ratio;
+  final target = (progress ? 164.0 : 196.0) * ratio;
+  final columns = math.max(2, ((width + gap) / target).floor());
+  return (columns, gap, (progress ? 22.0 : 24.0) * ratio);
+}
+
 (int, double, double) _gridLayoutFor(FormFactor form, double width) =>
     switch (form) {
       FormFactor.phone => (3, 10.0, 22.0),
@@ -21,11 +29,7 @@ import 'motion/motion_widgets.dart';
         20.0,
         24.0,
       ),
-      FormFactor.window => (
-        math.max(2, ((width + 18) / 178).floor()),
-        18.0,
-        24.0,
-      ),
+      FormFactor.window => _desktopGrid(width),
       FormFactor.pad => ((width / 180).floor().clamp(4, 9), 18.0, 22.0),
     };
 
@@ -33,13 +37,8 @@ import 'motion/motion_widgets.dart';
     switch (form) {
       FormFactor.phone => (3, 10.0, 20.0),
       FormFactor.television => (6, 20.0, 24.0),
-      FormFactor.pad || FormFactor.window => (() {
-        final desktop = form == FormFactor.window;
-        final minimum = desktop ? 140.0 : 120.0;
-        final gap = desktop ? 18.0 : 16.0;
-        final columns = ((width + gap) / (minimum + gap)).floor().clamp(1, 99);
-        return (columns, gap, desktop ? 22.0 : 20.0);
-      })(),
+      FormFactor.window => _desktopGrid(width, progress: true),
+      FormFactor.pad => (((width + 16) / 136).floor().clamp(1, 99), 16.0, 20.0),
     };
 
 (int, double, double) _gridLayout(BuildContext context, double width) =>

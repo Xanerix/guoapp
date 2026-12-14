@@ -22,7 +22,6 @@ import '../detail/detail_page.dart';
 import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
-import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
@@ -408,10 +407,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     icon: icon ? Icons.refresh_rounded : null,
   );
 
-  void _openDetail(Drama drama) => openPage<void>(
-    context,
-    (_) => DetailPage(store: widget.store, drama: drama),
-  );
+  void _openDetail(Drama drama) => openDramaDetail(context, widget.store, drama);
 
   Widget _editButton(DownloadedDrama? item, {bool icon = true}) => _textButton(
     tr('编辑'),

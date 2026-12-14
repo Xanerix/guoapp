@@ -77,11 +77,25 @@ void main() {
     expect(normalizeDanmakuWords([long]), isEmpty);
   });
 
-  test('invalid speed still rejects the payload', () {
-    expect(
-      () => PlaybackPreferences.fromJson(const {'speed': 1.3}),
-      throwsFormatException,
-    );
+  test('custom speeds round trip in steps of 0.05 and remain selectable', () {
+    for (var step = 10; step <= 60; step++) {
+      final speed = step / 20;
+      final saved = PlaybackPreferences(speed: speed).toJson();
+      expect(PlaybackPreferences.fromJson(saved).speed, speed);
+      expect(
+        playbackSpeedOptions(speed).where((v) => v == speed),
+        hasLength(1),
+      );
+    }
+  });
+
+  test('invalid or off-step speeds still reject the payload', () {
+    for (final speed in [0.45, 1.31, 3.05, double.nan, double.infinity]) {
+      expect(
+        () => PlaybackPreferences.fromJson({'speed': speed}),
+        throwsFormatException,
+      );
+    }
   });
 
   test('video fit defaults to auto and round trips through json', () {

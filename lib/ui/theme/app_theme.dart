@@ -143,17 +143,37 @@ abstract final class AppTheme {
     );
   }
 
-  static ColorScheme _seeded(Color seed, Brightness brightness) =>
-      ColorScheme.fromSeed(
-        seedColor: seed,
-        brightness: brightness,
-        dynamicSchemeVariant: seed == Colors.white || seed == Colors.black
-            ? DynamicSchemeVariant.monochrome
-            : DynamicSchemeVariant.fidelity,
-      );
+  static final _schemes = <(Color, Brightness), ColorScheme>{};
+
+  static ColorScheme _seeded(Color seed, Brightness brightness) {
+    final key = (seed, brightness);
+    if (_schemes[key] case final cached?) return cached;
+    if (_schemes.length >= 24) _schemes.remove(_schemes.keys.first);
+    return _schemes[key] = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+      dynamicSchemeVariant: seed == Colors.white || seed == Colors.black
+          ? DynamicSchemeVariant.monochrome
+          : DynamicSchemeVariant.fidelity,
+    );
+  }
 
   static Color accentColor(Color seed, Brightness brightness) =>
       _seeded(seed, brightness).primary;
+
+  static WidgetStateProperty<Color?> overlay(Color base) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return base.withValues(alpha: 0.12);
+        }
+        if (states.contains(WidgetState.focused)) {
+          return base.withValues(alpha: 0.12);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return base.withValues(alpha: 0.06);
+        }
+        return null;
+      });
 
   static ThemeData build(
     Color seed,
@@ -240,20 +260,6 @@ abstract final class AppTheme {
         );
 
     final controlShape = smoothShape(AppRadius.control);
-
-    WidgetStateProperty<Color?> overlay(Color base) =>
-        WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.pressed)) {
-            return base.withValues(alpha: 0.12);
-          }
-          if (states.contains(WidgetState.focused)) {
-            return base.withValues(alpha: 0.12);
-          }
-          if (states.contains(WidgetState.hovered)) {
-            return base.withValues(alpha: 0.06);
-          }
-          return null;
-        });
 
     final theme = ThemeData(
       useMaterial3: true,

@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,19 +9,19 @@ import 'page_transition.dart';
 class NavigationDock extends StatefulWidget {
   const NavigationDock({
     super.key,
-    this.backgroundKey,
+    this.translation,
     required this.destinations,
     required this.selectedIndex,
     required this.onSelected,
   });
 
   static double _barHeight(BuildContext context) =>
-      68.0 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 3.6);
+      62.0 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 3.6);
   static const _bottomGap = 10.0;
   static double extentOf(BuildContext context) =>
       DockGlass.bleed + _barHeight(context) + _bottomGap;
 
-  final GlobalKey? backgroundKey;
+  final Animation<double>? translation;
   final List<NavigationDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
@@ -38,22 +36,13 @@ class _NavigationDockState extends State<NavigationDock>
     vsync: this,
     duration: const Duration(milliseconds: 180),
     reverseDuration: const Duration(milliseconds: 200),
-  )..addStatusListener(_onLiftStatus);
-  static const _inset = 6.0;
-  final _dockKey = GlobalKey();
-  ui.Image? _page;
+  );
+  static const _inset = 4.0;
   int? _pointer;
   double? _position;
   double _origin = 0;
   bool _dragging = false;
   VelocityTracker? _velocity;
-
-  void _onLiftStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && _pointer == null) {
-      _page?.dispose();
-      _page = null;
-    }
-  }
 
   @override
   void didUpdateWidget(NavigationDock oldWidget) {
@@ -66,7 +55,6 @@ class _NavigationDockState extends State<NavigationDock>
   @override
   void dispose() {
     _lift.dispose();
-    _page?.dispose();
     super.dispose();
   }
 
@@ -75,12 +63,7 @@ class _NavigationDockState extends State<NavigationDock>
     _position = null;
     _velocity = null;
     _dragging = false;
-    if (_lift.isDismissed) {
-      _page?.dispose();
-      _page = null;
-    } else {
-      _lift.reverse();
-    }
+    _lift.reverse();
   }
 
   double _index(double dx, double width) =>
@@ -94,15 +77,7 @@ class _NavigationDockState extends State<NavigationDock>
     _velocity = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, event.localPosition);
     setState(() => _position = _index(_origin, width).roundToDouble());
-    if (!Motion.reduced(context)) {
-      _page?.dispose();
-      _page = null;
-      final dock = _dockKey.currentContext?.findRenderObject();
-      if (dock is RenderBox && !MediaQuery.highContrastOf(context)) {
-        _page = DockBackground.sample(widget.backgroundKey, dock);
-      }
-      _lift.forward();
-    }
+    if (!Motion.reduced(context)) _lift.forward();
   }
 
   void _move(PointerMoveEvent event, double width) {
@@ -134,15 +109,20 @@ class _NavigationDockState extends State<NavigationDock>
     if (!cancel) widget.onSelected(target);
   }
 
-  Widget _glass(double width, double barHeight, double index, double lift) {
+  Widget _glass(
+    double width,
+    double barHeight,
+    double index,
+    double lift,
+    Widget buttons,
+  ) {
     final count = widget.destinations.length;
-    final span = width * count;
-    final pitch = (span - 2 * _inset) / count;
+    final pitch = width - 2 * _inset / count;
     final center = _inset + (index + .5) * pitch;
     final fraction = index - index.floor();
-    final stretch = 4 * fraction * (1 - fraction) * lift;
-    final extent = pitch + 4 * lift + 8 * stretch;
-    final height = barHeight - 2 * _inset + 4 * lift - 2 * stretch;
+    final stretch = 4 * fraction * (1 - fraction);
+    final extent = pitch * (1 + .14 * stretch) + 3 * lift;
+    final height = barHeight - 2 * _inset + 3 * lift - 3 * stretch;
     return DockGlass(
       key: const ValueKey('navigation-dock'),
       lens: Rect.fromCenter(
@@ -150,8 +130,9 @@ class _NavigationDockState extends State<NavigationDock>
         width: extent,
         height: height,
       ),
-      lift: lift.clamp(0.0, 1.0),
-      backdrop: _page,
+      lift: lift,
+      travel: stretch,
+      child: buttons,
     );
   }
 
@@ -162,7 +143,7 @@ class _NavigationDockState extends State<NavigationDock>
     final reduced = Motion.reduced(context);
     final current = _position ?? widget.selectedIndex.toDouble();
     final padding = MediaQuery.paddingOf(context);
-    final side = MediaQuery.sizeOf(context).width < 600 ? 26.0 : 42.0;
+    const side = 5.0;
     final barHeight = NavigationDock._barHeight(context);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
@@ -176,10 +157,9 @@ class _NavigationDockState extends State<NavigationDock>
         child: Center(
           heightFactor: 1,
           child: SizedBox(
-            width: 480,
+            width: 520,
             height: barHeight,
             child: RepaintBoundary(
-              key: _dockKey,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final width = constraints.maxWidth / count;
@@ -192,53 +172,50 @@ class _NavigationDockState extends State<NavigationDock>
                     onPointerCancel: (event) {
                       if (event.pointer == _pointer) setState(_reset);
                     },
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      fit: StackFit.expand,
-                      children: [
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(end: current),
-                          duration: _dragging
-                              ? Duration.zero
-                              : Motion.of(context, Motion.long),
-                          curve: PageMotion.nonlinearCurve,
-                          builder: (context, index, _) => AnimatedBuilder(
-                            animation: _lift,
-                            builder: (context, _) => _glass(
-                              width,
-                              barHeight,
-                              index,
-                              reduced
-                                  ? 0
-                                  : Curves.easeInOut.transform(_lift.value),
-                            ),
-                          ),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: current),
+                      duration: _dragging || reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      curve: Curves.easeInOutCubicEmphasized,
+                      builder: (context, index, buttons) => AnimatedBuilder(
+                        animation: Listenable.merge([
+                          _lift,
+                          widget.translation,
+                        ]),
+                        child: buttons,
+                        builder: (context, child) => _glass(
+                          width,
+                          barHeight,
+                          index,
+                          reduced
+                              ? 0
+                              : Curves.easeOutCubic.transform(_lift.value),
+                          child!,
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: _inset,
-                          ),
-                          child: Row(
-                            children: [
-                              for (final (index, item)
-                                  in widget.destinations.indexed)
-                                Expanded(
-                                  child: _DockButton(
-                                    key: item.key,
-                                    item: item,
-                                    active: current.round() == index,
-                                    selected: widget.selectedIndex == index,
-                                    lifted:
-                                        !reduced &&
-                                        _pointer != null &&
-                                        current.round() == index,
-                                    onTap: () => widget.onSelected(index),
-                                  ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: _inset),
+                        child: Row(
+                          children: [
+                            for (final (index, item)
+                                in widget.destinations.indexed)
+                              Expanded(
+                                child: _DockButton(
+                                  key: item.key,
+                                  item: item,
+                                  active: current.round() == index,
+                                  selected: widget.selectedIndex == index,
+                                  lifted:
+                                      !reduced &&
+                                      _pointer != null &&
+                                      current.round() == index,
+                                  onTap: () => widget.onSelected(index),
                                 ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   );
                 },
@@ -278,8 +255,10 @@ class _DockButtonState extends State<_DockButton> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final item = widget.item;
-    final color = widget.active ? colors.primary : colors.onSurfaceVariant;
-    final duration = Motion.of(context, Motion.long);
+    final color = widget.active
+        ? colors.onSurface
+        : Color.lerp(colors.onSurface, colors.onSurfaceVariant, .7)!;
+    final duration = Motion.of(context, Motion.short);
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -310,7 +289,7 @@ class _DockButtonState extends State<_DockButton> {
             ),
           ),
           child: AnimatedScale(
-            scale: widget.lifted ? 1.055 : 1,
+            scale: widget.lifted ? 1.08 : 1,
             duration: Motion.of(context, Motion.short),
             curve: Curves.easeOutCubic,
             child: Column(

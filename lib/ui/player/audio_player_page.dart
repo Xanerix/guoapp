@@ -287,7 +287,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     anchor: anchor,
     title: tr('倍速'),
     choices: [
-      for (final speed in playbackSpeeds)
+      for (final speed in playbackSpeedOptions(_session.speed))
         (
           label: '${speed}x',
           selected: speed == _session.speed,

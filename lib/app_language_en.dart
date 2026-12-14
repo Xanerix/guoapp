@@ -793,6 +793,9 @@ const englishTexts = <String, String>{
   '窗口': 'Window',
   '语言': 'Language',
   '主题模式': 'Theme',
+  '主题色': 'Accent color',
+  '界面与语言': 'Interface & language',
+  '页面内容': 'Page content',
   '纯黑深色': 'Pure black dark mode',
   '深色模式背景改为纯黑，适合 OLED':
       'Use pure black in dark mode, ideal for OLED',
@@ -931,6 +934,7 @@ const englishTexts = <String, String>{
   '无法读取网络与下载设置': 'Can\'t read network and download settings',
   '显示弹幕': 'Show danmaku',
   '默认倍速': 'Default speed',
+  '恢复原速': 'Reset to 1×',
   '长按倍速': 'Hold-to-speed',
   '按住画面或方向键时的临时倍速': 'Temporary speed while holding screen or keys',
   '默认清晰度': 'Default quality',
@@ -1097,6 +1101,7 @@ const englishTexts = <String, String>{
   '「{0}」{1}': '"{0}" {1}',
   '「{0}」合并失败：{1}': 'Merging "{0}" failed: {1}',
   '再按一次返回退出应用': 'Press back again to quit',
+  '窗口使用侧栏导航': 'Use sidebar in window mode',
   '收起侧栏': 'Collapse sidebar',
   '展开侧栏': 'Expand sidebar',
   '{0} 是开源软件，框架与模块商店中的站源模块代码公开，仅供个人学习与技术研究，**不收费，不提供任何付费服务**。':

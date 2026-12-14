@@ -57,6 +57,7 @@ class AnimatedPageStack extends StatefulWidget {
     required this.animation,
     required this.children,
     this.keepAlive = true,
+    this.fullWidthSlide = false,
     this.fadeLeadingEdge = false,
   });
 
@@ -65,6 +66,7 @@ class AnimatedPageStack extends StatefulWidget {
   final List<Widget> children;
 
   final bool keepAlive;
+  final bool fullWidthSlide;
   final bool fadeLeadingEdge;
 
   @override
@@ -84,7 +86,11 @@ class _AnimatedPageStackState extends State<AnimatedPageStack>
   _Motion? _incoming;
   _Motion? _outgoing;
 
-  double get _t => PageMotion.nonlinearCurve.transform(_controller.value);
+  Curve get _slideCurve => widget.animation == PageAnimation.nonlinear
+      ? PageMotion.nonlinearCurve
+      : PageMotion.entranceCurve;
+
+  double get _t => _slideCurve.transform(_controller.value);
 
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && _outgoing != null) {
@@ -95,7 +101,8 @@ class _AnimatedPageStackState extends State<AnimatedPageStack>
   @override
   void didUpdateWidget(AnimatedPageStack oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animation != widget.animation) {
+    if (oldWidget.animation != widget.animation ||
+        oldWidget.fullWidthSlide != widget.fullWidthSlide) {
       _incoming = _outgoing = null;
       _controller.value = 1;
     }
@@ -108,6 +115,9 @@ class _AnimatedPageStackState extends State<AnimatedPageStack>
         _incoming = _outgoing = null;
         _controller.value = 1;
         return;
+      case PageAnimation.fadeSlide when widget.fullWidthSlide:
+        _retargetSlide(oldWidget.index, next);
+        _controller.duration = PageMotion.entranceDuration;
       case PageAnimation.fadeSlide || PageAnimation.fade:
         _incoming = _outgoing = null;
         _controller.duration = widget.keepAlive
@@ -158,6 +168,7 @@ class _AnimatedPageStackState extends State<AnimatedPageStack>
               visible: i == widget.index || i == _outgoing?.index,
               child: _SlotTransition(
                 animation: _controller,
+                slideCurve: _slideCurve,
                 motion: switch (i) {
                   _ when _incoming?.index == i => _incoming,
                   _ when _outgoing?.index == i => _outgoing,
@@ -233,6 +244,7 @@ class _SlotTransition extends AnimatedWidget {
   const _SlotTransition({
     required Animation<double> animation,
     required this.motion,
+    required this.slideCurve,
     required this.entering,
     required this.mode,
     required this.direction,
@@ -241,6 +253,7 @@ class _SlotTransition extends AnimatedWidget {
   }) : super(listenable: animation);
 
   final _Motion? motion;
+  final Curve slideCurve;
 
   final bool entering;
   final PageAnimation mode;
@@ -255,7 +268,7 @@ class _SlotTransition extends AnimatedWidget {
     var dx = 0.0;
     var fraction = 0.0;
     if (motion case final m?) {
-      fraction = m.at(PageMotion.nonlinearCurve.transform(value));
+      fraction = m.at(slideCurve.transform(value));
     } else if (entering && mode != PageAnimation.none) {
       final t = PageMotion.entranceCurve.transform(value);
       opacity = t;
