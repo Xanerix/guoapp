@@ -98,11 +98,12 @@ class _NavigationDockState extends State<NavigationDock>
 
   void _up(PointerUpEvent event, double width) {
     if (event.pointer != _pointer) return;
-    _velocity!.addPosition(event.timeStamp, event.localPosition);
-    final velocity = _velocity!.getVelocity().pixelsPerSecond.dx;
-    final travel = _dragging && velocity.abs() > 650
-        ? (velocity * .06).clamp(-width, width)
-        : 0.0;
+    var travel = 0.0;
+    if (_dragging) {
+      _velocity!.addPosition(event.timeStamp, event.localPosition);
+      final velocity = _velocity!.getVelocity().pixelsPerSecond.dx;
+      if (velocity.abs() > 650) travel = (velocity * .06).clamp(-width, width);
+    }
     final target = _index(event.localPosition.dx + travel, width).round();
     final cancel = event.localPosition.dy > 110 || event.localPosition.dy < -48;
     setState(_reset);
@@ -164,6 +165,7 @@ class _NavigationDockState extends State<NavigationDock>
                 builder: (context, constraints) {
                   final width = constraints.maxWidth / count;
                   if (width < 12) return const SizedBox.shrink();
+                  final motion = Listenable.merge([_lift, widget.translation]);
                   return Listener(
                     behavior: HitTestBehavior.opaque,
                     onPointerDown: (event) => _down(event, width),
@@ -179,10 +181,7 @@ class _NavigationDockState extends State<NavigationDock>
                           : const Duration(milliseconds: 240),
                       curve: Curves.easeInOutCubicEmphasized,
                       builder: (context, index, buttons) => AnimatedBuilder(
-                        animation: Listenable.merge([
-                          _lift,
-                          widget.translation,
-                        ]),
+                        animation: motion,
                         child: buttons,
                         builder: (context, child) => _glass(
                           width,

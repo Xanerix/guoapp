@@ -73,13 +73,15 @@ class _DockGlassState extends State<DockGlass> {
     final contrast = MediaQuery.highContrastOf(context);
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
+    final active = TickerMode.valuesOf(context).enabled;
     final shader =
-        contrast ||
-            MediaQuery.disableAnimationsOf(context) ||
-            !TickerMode.valuesOf(context).enabled
+        contrast || MediaQuery.disableAnimationsOf(context) || !active
         ? null
         : _shader;
     final strength = widget.lift + (1 - widget.lift) * widget.travel;
+    final tint = (dark ? const Color(0xff1c1e23) : Colors.white).withValues(
+      alpha: dark ? .72 : .65,
+    );
     return MouseRegion(
       onHover: shader == null ? null : _hover,
       onExit: (_) {
@@ -102,41 +104,39 @@ class _DockGlassState extends State<DockGlass> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              BackdropFilter(
-                enabled: !contrast,
-                filter: _frost,
-                child: ColoredBox(
-                  color: contrast
-                      ? colors.surface
-                      : (dark ? const Color(0xff1c1e23) : Colors.white)
-                            .withValues(alpha: dark ? .72 : .65),
-                ),
-              ),
               if (shader != null)
-                IgnorePointer(
-                  child: StreamBuilder<Offset>(
-                    stream: Platform.isAndroid ? _tilt : null,
-                    builder: (context, snapshot) => BackdropFilter(
-                      filterConfig: _Refraction(
-                        context,
-                        MediaQuery.sizeOf(context),
-                        shader,
+                StreamBuilder<Offset>(
+                  stream: Platform.isAndroid ? _tilt : null,
+                  builder: (context, snapshot) => BackdropFilter(
+                    filterConfig: _Refraction(
+                      context,
+                      MediaQuery.sizeOf(context),
+                      shader,
+                      widget.lens,
+                      strength,
+                      snapshot.data ?? _pointer,
+                      dark,
+                      tint,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                )
+              else
+                BackdropFilter(
+                  enabled: active && !contrast,
+                  filter: _frost,
+                  child: ColoredBox(
+                    color: contrast || !active ? colors.surface : tint,
+                    child: CustomPaint(
+                      painter: _FallbackSelection(
                         widget.lens,
-                        strength,
-                        snapshot.data ?? _pointer,
-                        dark,
+                        colors,
+                        contrast,
                       ),
-                      child: const SizedBox.expand(),
                     ),
                   ),
                 ),
-              if (shader == null)
-                IgnorePointer(
-                  child: CustomPaint(
-                    painter: _FallbackSelection(widget.lens, colors, contrast),
-                  ),
-                ),
-              widget.child,
+              RepaintBoundary(child: widget.child),
             ],
           ),
         ),
@@ -154,8 +154,10 @@ class _Refraction implements ImageFilterConfig {
     this.lift,
     this.direction,
     this.dark,
+    this.tint,
   );
   final bool dark;
+  final Color tint;
   final Offset direction;
   final BuildContext owner;
   final Size viewport;
@@ -188,7 +190,11 @@ class _Refraction implements ImageFilterConfig {
       ..setFloat(12, direction.dx)
       ..setFloat(13, direction.dy)
       ..setFloat(14, lift)
-      ..setFloat(15, dark ? 1 : 0);
+      ..setFloat(15, dark ? 1 : 0)
+      ..setFloat(16, tint.r)
+      ..setFloat(17, tint.g)
+      ..setFloat(18, tint.b)
+      ..setFloat(19, tint.a);
     return ui.ImageFilter.shader(shader);
   }
 }

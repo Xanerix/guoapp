@@ -450,10 +450,8 @@ class AppShellState extends State<AppShell>
               child: pages,
             ),
             bottomNavigationBar: _PhoneBottomBar(
-              visible:
-                  foreground &&
-                  !covered &&
-                  MediaQuery.viewInsetsOf(context).bottom == 0,
+              foreground: foreground,
+              covered: covered,
               store: widget.store,
               dock: NavigationDock(
                 translation: _bars,
@@ -795,12 +793,14 @@ class _DesktopTab extends StatelessWidget {
 
 class _PhoneBottomBar extends StatelessWidget {
   const _PhoneBottomBar({
-    required this.visible,
+    required this.foreground,
+    required this.covered,
     required this.store,
     required this.dock,
   });
 
-  final bool visible;
+  final bool foreground;
+  final bool covered;
   final LocalStore store;
   final NavigationDock dock;
 
@@ -812,6 +812,8 @@ class _PhoneBottomBar extends StatelessWidget {
     final extent = NavigationDock.extentOf(context);
     final animate = PageAnimationScope.of(context) != PageAnimation.none;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final reserveDock = !covered && !keyboardOpen;
+    final visible = foreground && reserveDock;
     final playback = DockedPlaybackBar(store: store);
     return SafeArea(
       top: false,
@@ -841,16 +843,19 @@ class _PhoneBottomBar extends StatelessWidget {
           ),
           builder: (context, shown, child) => SlideOnScroll(
             distance: extent * shown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                playback,
-                Align(
-                  alignment: Alignment.topCenter,
-                  heightFactor: shown,
-                  child: TickerMode(enabled: shown == 1, child: child!),
-                ),
-              ],
+            child: Transform.translate(
+              offset: Offset(0, reserveDock ? extent * (1 - shown) : 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  playback,
+                  Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: reserveDock ? 1 : shown,
+                    child: TickerMode(enabled: shown == 1, child: child!),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
