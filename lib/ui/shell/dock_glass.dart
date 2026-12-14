@@ -8,16 +8,20 @@ import 'package:flutter/services.dart';
 class DockGlass extends StatefulWidget {
   const DockGlass({
     super.key,
+    required this.selection,
+    required this.focusOffset,
     required this.lens,
     required this.lift,
-    required this.travel,
+    required this.touch,
     required this.child,
   });
 
   static const bleed = 8.0;
+  final Rect selection;
+  final Offset focusOffset;
   final Rect lens;
   final double lift;
-  final double travel;
+  final Offset touch;
   final Widget child;
 
   @override
@@ -28,11 +32,13 @@ class _DockGlassState extends State<DockGlass> {
   static final _program = ui.FragmentProgram.fromAsset(
     'shaders/dock_glass.frag',
   );
-  static final _frost = ui.ImageFilter.blur(sigmaX: 2.6, sigmaY: 2.6);
+  static final _frost = ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6);
+  static final _diffusion = ui.ImageFilter.blur(sigmaX: 1.1, sigmaY: 1.1);
   static final _tilt = const EventChannel('duanju/dock_tilt')
       .receiveBroadcastStream()
       .map((value) => Offset(value[0] as double, value[1] as double));
-  ui.FragmentShader? _shader;
+  _GlassPass? _base;
+  _GlassPass? _lens;
   Offset _pointer = Offset.zero;
 
   void _hover(PointerEvent event) {
@@ -56,7 +62,11 @@ class _DockGlassState extends State<DockGlass> {
   Future<void> _load() async {
     try {
       final program = await _program;
-      if (mounted) setState(() => _shader = program.fragmentShader());
+      if (!mounted) return;
+      setState(() {
+        _base = _GlassPass(program);
+        _lens = _GlassPass(program);
+      });
     } catch (error) {
       debugPrint('Dock refraction unavailable: $error');
     }
@@ -64,7 +74,8 @@ class _DockGlassState extends State<DockGlass> {
 
   @override
   void dispose() {
-    _shader?.dispose();
+    _base?.dispose();
+    _lens?.dispose();
     super.dispose();
   }
 
@@ -74,173 +85,225 @@ class _DockGlassState extends State<DockGlass> {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final active = TickerMode.valuesOf(context).enabled;
-    final shader =
-        contrast || MediaQuery.disableAnimationsOf(context) || !active
-        ? null
-        : _shader;
-    final strength = widget.lift + (1 - widget.lift) * widget.travel;
-    final tint = (dark ? const Color(0xff1c1e23) : Colors.white).withValues(
-      alpha: dark ? .72 : .65,
-    );
+    final glass =
+        active &&
+        !contrast &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        _base != null;
+    final tint = dark ? const Color(0xff1c1e23) : Colors.white;
+    final lift = widget.lift.clamp(0.0, 1.0);
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final radius = BorderRadius.circular(999);
     return MouseRegion(
-      onHover: shader == null ? null : _hover,
+      onHover: glass ? _hover : null,
       onExit: (_) {
         if (_pointer != Offset.zero) setState(() => _pointer = Offset.zero);
       },
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          shape: const StadiumBorder(),
-          shadows: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? .28 : .13),
-              blurRadius: 7,
-              blurStyle: BlurStyle.outer,
-              offset: const Offset(0, 3),
+      child: StreamBuilder<Offset>(
+        stream: glass && Platform.isAndroid ? _tilt : null,
+        builder: (context, snapshot) {
+          Widget refract({required bool lens}) => Builder(
+            builder: (owner) => BackdropFilter(
+              filterConfig: _Refraction(
+                owner: owner,
+                pass: lens ? _lens! : _base!,
+                ratio: ratio,
+                tilt: snapshot.data ?? _pointer,
+                touch: lens ? widget.touch - widget.lens.topLeft : widget.touch,
+                lensRect: widget.lens,
+                pitch: widget.selection.width,
+                focusOffset: widget.focusOffset,
+                lift: lift,
+                dark: dark,
+                lens: lens,
+              ),
+              child: const SizedBox.expand(),
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: Stack(
+          );
+
+          return Stack(
+            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
-              if (shader != null)
-                StreamBuilder<Offset>(
-                  stream: Platform.isAndroid ? _tilt : null,
-                  builder: (context, snapshot) => BackdropFilter(
-                    filterConfig: _Refraction(
-                      context,
-                      MediaQuery.sizeOf(context),
-                      shader,
-                      widget.lens,
-                      strength,
-                      snapshot.data ?? _pointer,
-                      dark,
-                      tint,
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  shadows: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? .32 : .14),
+                      blurRadius: 12,
+                      blurStyle: BlurStyle.outer,
                     ),
-                    child: const SizedBox.expand(),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (glass)
+                        refract(lens: false)
+                      else
+                        BackdropFilter(
+                          enabled: active && !contrast,
+                          filter: _frost,
+                          child: ColoredBox(
+                            color: contrast || !active
+                                ? colors.surface
+                                : tint.withValues(alpha: dark ? .74 : .68),
+                          ),
+                        ),
+                      Positioned.fromRect(
+                        rect: widget.selection,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: colors.onSurface.withValues(
+                              alpha: contrast
+                                  ? .15
+                                  : (dark ? .16 : .12) * (1 - lift),
+                            ),
+                            shape: StadiumBorder(
+                              side: contrast
+                                  ? BorderSide(
+                                      color: colors.onSurface,
+                                      width: 2,
+                                    )
+                                  : BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      RepaintBoundary(child: widget.child),
+                    ],
                   ),
-                )
-              else
-                BackdropFilter(
-                  enabled: active && !contrast,
-                  filter: _frost,
-                  child: ColoredBox(
-                    color: contrast || !active ? colors.surface : tint,
-                    child: CustomPaint(
-                      painter: _FallbackSelection(
-                        widget.lens,
-                        colors,
-                        contrast,
+                ),
+              ),
+              if (lift > .001 && active && !contrast)
+                Positioned.fromRect(
+                  rect: widget.lens,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        shape: const StadiumBorder(),
+                        shadows: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: (dark ? .42 : .23) * lift,
+                            ),
+                            blurStyle: BlurStyle.outer,
+                            blurRadius: 3 + 8 * lift,
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: glass
+                            ? refract(lens: true)
+                            : DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: colors.primary.withValues(
+                                    alpha: .09 * lift,
+                                  ),
+                                  shape: StadiumBorder(
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: .65 * lift,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                   ),
                 ),
-              RepaintBoundary(child: widget.child),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 }
 
+class _GlassPass {
+  _GlassPass(ui.FragmentProgram program)
+    : _shaders = [program.fragmentShader(), program.fragmentShader()];
+
+  final List<ui.FragmentShader> _shaders;
+  int _index = 0;
+
+  ui.FragmentShader next() => _shaders[_index ^= 1];
+
+  void dispose() {
+    for (final shader in _shaders) {
+      shader.dispose();
+    }
+  }
+}
+
 class _Refraction implements ImageFilterConfig {
-  const _Refraction(
-    this.owner,
-    this.viewport,
-    this.shader,
-    this.lens,
-    this.lift,
-    this.direction,
-    this.dark,
-    this.tint,
-  );
-  final bool dark;
-  final Color tint;
-  final Offset direction;
+  const _Refraction({
+    required this.owner,
+    required this.pass,
+    required this.ratio,
+    required this.tilt,
+    required this.touch,
+    required this.lensRect,
+    required this.pitch,
+    required this.focusOffset,
+    required this.lift,
+    required this.dark,
+    required this.lens,
+  });
+
   final BuildContext owner;
-  final Size viewport;
-  final ui.FragmentShader shader;
-  final Rect lens;
+  final _GlassPass pass;
+  final double ratio;
+  final Offset tilt;
+  final Rect lensRect;
+  final double pitch;
+  final Offset focusOffset;
+  final Offset touch;
   final double lift;
+  final bool dark;
+  final bool lens;
 
   @override
   ui.ImageFilter? get filter => null;
 
   @override
-  String get debugShortDescription => 'dockRefraction';
+  String get debugShortDescription => lens ? 'dockLens' : 'dockGlass';
 
   @override
   ui.ImageFilter resolve(ImageFilterContext context) {
+    final box = owner.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero);
     final size = context.bounds.size;
-    final dock = owner.findRenderObject()! as RenderBox;
-    final origin = dock.localToGlobal(Offset.zero);
-    shader
+    final shader = pass.next()
       ..setFloat(2, size.width)
       ..setFloat(3, size.height)
-      ..setFloat(4, lens.center.dx)
-      ..setFloat(5, lens.center.dy)
-      ..setFloat(6, lens.width / 2)
-      ..setFloat(7, lens.height / 2)
-      ..setFloat(8, viewport.width)
-      ..setFloat(9, viewport.height)
-      ..setFloat(10, origin.dx)
-      ..setFloat(11, origin.dy)
-      ..setFloat(12, direction.dx)
-      ..setFloat(13, direction.dy)
-      ..setFloat(14, lift)
-      ..setFloat(15, dark ? 1 : 0)
-      ..setFloat(16, tint.r)
-      ..setFloat(17, tint.g)
-      ..setFloat(18, tint.b)
-      ..setFloat(19, tint.a);
-    return ui.ImageFilter.shader(shader);
-  }
-}
-
-class _FallbackSelection extends CustomPainter {
-  const _FallbackSelection(this.lens, this.colors, this.contrast);
-
-  final Rect lens;
-  final ColorScheme colors;
-  final bool contrast;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shape = RRect.fromRectAndRadius(
-      lens,
-      Radius.circular(lens.height / 2),
+      ..setFloat(4, origin.dx)
+      ..setFloat(5, origin.dy)
+      ..setFloat(6, tilt.dx)
+      ..setFloat(7, tilt.dy)
+      ..setFloat(8, touch.dx)
+      ..setFloat(9, touch.dy)
+      ..setFloat(10, ratio)
+      ..setFloat(11, lift)
+      ..setFloat(12, dark ? 1 : 0)
+      ..setFloat(13, lens ? 1 : 0)
+      ..setFloat(14, lensRect.center.dx)
+      ..setFloat(15, lensRect.center.dy)
+      ..setFloat(16, lensRect.width / 2)
+      ..setFloat(17, lensRect.height / 2)
+      ..setFloat(18, focusOffset.dx)
+      ..setFloat(19, focusOffset.dy)
+      ..setFloat(20, pitch);
+    final refraction = ui.ImageFilter.shader(shader);
+    if (lens) return refraction;
+    return ui.ImageFilter.compose(
+      inner: _DockGlassState._diffusion,
+      outer: refraction,
     );
-    final dark = colors.brightness == Brightness.dark;
-    canvas.drawRRect(
-      shape,
-      Paint()..color = colors.onSurface.withValues(alpha: contrast ? .15 : .07),
-    );
-    if (contrast) {
-      canvas.drawRRect(
-        shape.deflate(1),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = colors.onSurface,
-      );
-    } else {
-      canvas.save();
-      canvas.clipRRect(shape);
-      canvas.drawRRect(
-        shape.shift(const Offset(0, -2)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2)
-          ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .16),
-      );
-      canvas.restore();
-    }
   }
-
-  @override
-  bool shouldRepaint(_FallbackSelection old) =>
-      lens != old.lens || colors != old.colors || contrast != old.contrast;
 }

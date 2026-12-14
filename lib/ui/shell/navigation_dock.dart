@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/motion.dart';
 import 'dock_glass.dart';
+import 'dock_motion.dart';
 import 'page_transition.dart';
 
 class NavigationDock extends StatefulWidget {
@@ -32,108 +33,168 @@ class NavigationDock extends StatefulWidget {
 
 class _NavigationDockState extends State<NavigationDock>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _lift = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 180),
-    reverseDuration: const Duration(milliseconds: 200),
-  );
   static const _inset = 4.0;
+  late final _motion = DockMotion(this, widget.selectedIndex)
+    ..addListener(_syncHighlight);
+  late int _highlighted = widget.selectedIndex;
   int? _pointer;
-  double? _position;
-  double _origin = 0;
+  Offset _downAt = Offset.zero;
+  Offset _touch = Offset.zero;
+  int? _preview;
   bool _dragging = false;
   VelocityTracker? _velocity;
+  bool _reduced = false;
+
+  void _syncHighlight() {
+    final nearest = _motion.position.round().clamp(
+      0,
+      widget.destinations.length - 1,
+    );
+    if (!_dragging && nearest != (_preview ?? widget.selectedIndex)) return;
+    if (_highlighted != nearest) setState(() => _highlighted = nearest);
+  }
+
+  void _jump(int index) {
+    _highlighted = index;
+    _motion.jump(index);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled;
+    _reduced =
+        !active ||
+        Motion.reduced(context) ||
+        MediaQuery.highContrastOf(context);
+    if (!active) _clearTouch();
+    if (_reduced) _jump(_preview ?? widget.selectedIndex);
+  }
 
   @override
   void didUpdateWidget(NavigationDock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.destinations.length != oldWidget.destinations.length) {
-      _reset();
+      _clearTouch();
+      _jump(widget.selectedIndex);
+    } else if (_pointer == null &&
+        widget.selectedIndex != oldWidget.selectedIndex) {
+      _moveLens(widget.selectedIndex.toDouble());
     }
   }
 
   @override
   void dispose() {
-    _lift.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
-  void _reset() {
+  void _clearTouch() {
     _pointer = null;
-    _position = null;
+    _preview = null;
     _velocity = null;
     _dragging = false;
-    _lift.reverse();
   }
 
-  double _index(double dx, double width) =>
-      ((dx - _inset) / (width - 2 * _inset / widget.destinations.length) - .5)
-          .clamp(0.0, widget.destinations.length - 1.0);
+  double _index(double dx, double pitch) {
+    final raw = (dx - _inset) / pitch - .5;
+    final edge = raw.clamp(0.0, widget.destinations.length - 1.0);
+    final over = raw - edge;
+    return edge + over / (1 + over.abs() * 8);
+  }
 
-  void _down(PointerDownEvent event, double width) {
+  void _moveLens(double index, {double? releaseSpeed}) {
+    if (_reduced) {
+      _jump(index.round());
+    } else {
+      _motion.move(index, held: _pointer != null, releaseSpeed: releaseSpeed);
+    }
+  }
+
+  void _down(PointerDownEvent event, double pitch) {
     if (_pointer != null || event.buttons != kPrimaryButton) return;
     _pointer = event.pointer;
-    _origin = event.localPosition.dx;
+    _downAt = _touch = event.localPosition;
     _velocity = VelocityTracker.withKind(event.kind)
-      ..addPosition(event.timeStamp, event.localPosition);
-    setState(() => _position = _index(_origin, width).roundToDouble());
-    if (!Motion.reduced(context)) _lift.forward();
+      ..addPosition(event.timeStamp, _touch);
+    setState(() => _preview = _index(_touch.dx, pitch).round());
+    _moveLens(_preview!.toDouble());
   }
 
-  void _move(PointerMoveEvent event, double width) {
+  void _move(PointerMoveEvent event, double pitch) {
     if (event.pointer != _pointer) return;
-    _velocity!.addPosition(event.timeStamp, event.localPosition);
-    final x = event.localPosition.dx;
-    if (!_dragging && (x - _origin).abs() < 4) return;
-    final next = _index(x, width);
-    if (next.round() != _position!.round() &&
-        event.kind == PointerDeviceKind.touch) {
+    _touch = event.localPosition;
+    _velocity!.addPosition(event.timeStamp, _touch);
+    if (!_dragging && (_touch.dx - _downAt.dx).abs() < 4) return;
+    _dragging = true;
+    final next = _index(_touch.dx, pitch);
+    if (next.round() != _preview && event.kind == PointerDeviceKind.touch) {
       HapticFeedback.selectionClick();
     }
-    setState(() {
-      _dragging = true;
-      _position = next;
-    });
+    setState(() => _preview = next.round());
+    _moveLens(next);
   }
 
-  void _up(PointerUpEvent event, double width) {
+  void _release(PointerEvent event, double pitch) {
     if (event.pointer != _pointer) return;
-    var travel = 0.0;
-    if (_dragging) {
-      _velocity!.addPosition(event.timeStamp, event.localPosition);
-      final velocity = _velocity!.getVelocity().pixelsPerSecond.dx;
-      if (velocity.abs() > 650) travel = (velocity * .06).clamp(-width, width);
+    final point = event.localPosition;
+    final cancel =
+        event is PointerCancelEvent || point.dy > 110 || point.dy < -48;
+    double? speed;
+    if (_dragging && !cancel) {
+      _velocity!.addPosition(event.timeStamp, point);
+      speed = _velocity!.getVelocity().pixelsPerSecond.dx;
     }
-    final target = _index(event.localPosition.dx + travel, width).round();
-    final cancel = event.localPosition.dy > 110 || event.localPosition.dy < -48;
-    setState(_reset);
+    final travel = speed != null && speed.abs() > 650
+        ? (speed * .06).clamp(-pitch, pitch)
+        : 0.0;
+    final target = cancel
+        ? widget.selectedIndex
+        : _index(point.dx + travel, pitch).round();
+    setState(_clearTouch);
+    _moveLens(
+      target.toDouble(),
+      releaseSpeed: speed == null ? null : speed / pitch,
+    );
     if (!cancel) widget.onSelected(target);
   }
 
-  Widget _glass(
-    double width,
-    double barHeight,
-    double index,
-    double lift,
-    Widget buttons,
-  ) {
-    final count = widget.destinations.length;
-    final pitch = width - 2 * _inset / count;
-    final center = _inset + (index + .5) * pitch;
-    final fraction = index - index.floor();
-    final stretch = 4 * fraction * (1 - fraction);
-    final extent = pitch * (1 + .14 * stretch) + 3 * lift;
-    final height = barHeight - 2 * _inset + 3 * lift - 3 * stretch;
-    return DockGlass(
-      key: const ValueKey('navigation-dock'),
-      lens: Rect.fromCenter(
-        center: Offset(center, barHeight / 2),
-        width: extent,
-        height: height,
+  Widget _glass(double width, double pitch, double height, Widget buttons) {
+    final lift = _motion.lift.clamp(0.0, 1.05);
+    final stretch = _motion.stretch.clamp(-.05, .22);
+    final drag = (_touch.dx - _downAt.dx) / width;
+    final pull = (drag * 8).clamp(-2.5, 2.5) * lift;
+    final center = _inset + (_motion.position + .5) * pitch;
+    final rest = Rect.fromCenter(
+      center: Offset(center, height / 2),
+      width: pitch,
+      height: height - 2 * _inset,
+    );
+    final lensWidth = (pitch * (1 + stretch) + 12 * lift).clamp(1.0, width);
+    final half = lensWidth / 2;
+    final lens = Rect.fromCenter(
+      center: Offset(
+        center.clamp(half - 2 - pull, width - half + 2 - pull),
+        height / 2 - lift,
       ),
-      lift: lift,
-      travel: stretch,
-      child: buttons,
+      width: lensWidth,
+      height: rest.height + 16 * lift - 23 * stretch,
+    );
+    return Transform.translate(
+      offset: Offset(pull, 0),
+      child: DockGlass(
+        selection: rest,
+        lens: lens,
+        focusOffset:
+            lens.center -
+            Offset(
+              _inset + (_motion.position.round() + .5) * pitch,
+              height / 2,
+            ),
+        lift: lift,
+        touch: _touch - Offset(pull, 0),
+        child: buttons,
+      ),
     );
   }
 
@@ -141,8 +202,6 @@ class _NavigationDockState extends State<NavigationDock>
   Widget build(BuildContext context) {
     final count = widget.destinations.length;
     assert(count >= 2);
-    final reduced = Motion.reduced(context);
-    final current = _position ?? widget.selectedIndex.toDouble();
     final padding = MediaQuery.paddingOf(context);
     const side = 5.0;
     final barHeight = NavigationDock._barHeight(context);
@@ -163,36 +222,22 @@ class _NavigationDockState extends State<NavigationDock>
             child: RepaintBoundary(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final width = constraints.maxWidth / count;
-                  if (width < 12) return const SizedBox.shrink();
-                  final motion = Listenable.merge([_lift, widget.translation]);
+                  final width = constraints.maxWidth;
+                  final pitch = (width - 2 * _inset) / count;
+                  if (pitch < 12) return const SizedBox.shrink();
                   return Listener(
                     behavior: HitTestBehavior.opaque,
-                    onPointerDown: (event) => _down(event, width),
-                    onPointerMove: (event) => _move(event, width),
-                    onPointerUp: (event) => _up(event, width),
-                    onPointerCancel: (event) {
-                      if (event.pointer == _pointer) setState(_reset);
-                    },
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: current),
-                      duration: _dragging || reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      curve: Curves.easeInOutCubicEmphasized,
-                      builder: (context, index, buttons) => AnimatedBuilder(
-                        animation: motion,
-                        child: buttons,
-                        builder: (context, child) => _glass(
-                          width,
-                          barHeight,
-                          index,
-                          reduced
-                              ? 0
-                              : Curves.easeOutCubic.transform(_lift.value),
-                          child!,
-                        ),
-                      ),
+                    onPointerDown: (event) => _down(event, pitch),
+                    onPointerMove: (event) => _move(event, pitch),
+                    onPointerUp: (event) => _release(event, pitch),
+                    onPointerCancel: (event) => _release(event, pitch),
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([
+                        _motion,
+                        widget.translation,
+                      ]),
+                      builder: (context, child) =>
+                          _glass(width, pitch, barHeight, child!),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: _inset),
                         child: Row(
@@ -203,12 +248,8 @@ class _NavigationDockState extends State<NavigationDock>
                                 child: _DockButton(
                                   key: item.key,
                                   item: item,
-                                  active: current.round() == index,
+                                  active: _highlighted == index,
                                   selected: widget.selectedIndex == index,
-                                  lifted:
-                                      !reduced &&
-                                      _pointer != null &&
-                                      current.round() == index,
                                   onTap: () => widget.onSelected(index),
                                 ),
                               ),
@@ -233,13 +274,11 @@ class _DockButton extends StatefulWidget {
     required this.item,
     required this.active,
     required this.selected,
-    required this.lifted,
     required this.onTap,
   });
   final NavigationDestination item;
   final bool active;
   final bool selected;
-  final bool lifted;
   final VoidCallback onTap;
 
   @override
@@ -255,8 +294,8 @@ class _DockButtonState extends State<_DockButton> {
     final colors = Theme.of(context).colorScheme;
     final item = widget.item;
     final color = widget.active
-        ? colors.onSurface
-        : Color.lerp(colors.onSurface, colors.onSurfaceVariant, .7)!;
+        ? Color.lerp(colors.onSurface, colors.primary, .64)!
+        : Color.lerp(colors.onSurface, colors.onSurfaceVariant, .46)!;
     final duration = Motion.of(context, Motion.short);
     return Semantics(
       button: true,
@@ -275,7 +314,7 @@ class _DockButtonState extends State<_DockButton> {
           ),
         },
         child: AnimatedContainer(
-          duration: Motion.of(context, Motion.short),
+          duration: duration,
           margin: const EdgeInsets.all(4),
           decoration: ShapeDecoration(
             color: _hover && !widget.active
@@ -287,44 +326,39 @@ class _DockButtonState extends State<_DockButton> {
                   : BorderSide.none,
             ),
           ),
-          child: AnimatedScale(
-            scale: widget.lifted ? 1.08 : 1,
-            duration: Motion.of(context, Motion.short),
-            curve: Curves.easeOutCubic,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 2,
-              children: [
-                TweenAnimationBuilder<Color?>(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 2,
+            children: [
+              TweenAnimationBuilder<Color?>(
+                duration: duration,
+                tween: ColorTween(end: color),
+                builder: (context, value, child) => IconTheme(
+                  data: IconThemeData(color: value, size: 24),
+                  child: child!,
+                ),
+                child: widget.active
+                    ? item.selectedIcon ?? item.icon
+                    : item.icon,
+              ),
+              Flexible(
+                child: AnimatedDefaultTextStyle(
                   duration: duration,
-                  tween: ColorTween(end: color),
-                  builder: (context, value, child) => IconTheme(
-                    data: IconThemeData(color: value, size: 24),
-                    child: child!,
+                  curve: PageMotion.nonlinearCurve,
+                  style: Theme.of(context).textTheme.labelSmall!.copyWith(
+                    color: color,
+                    fontWeight: widget.active
+                        ? FontWeight.w600
+                        : FontWeight.w500,
                   ),
-                  child: widget.active
-                      ? item.selectedIcon ?? item.icon
-                      : item.icon,
-                ),
-                Flexible(
-                  child: AnimatedDefaultTextStyle(
-                    duration: duration,
-                    curve: PageMotion.nonlinearCurve,
-                    style: Theme.of(context).textTheme.labelSmall!.copyWith(
-                      color: color,
-                      fontWeight: widget.active
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ),
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
