@@ -36,7 +36,7 @@ class DanmakuSettingsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: session,
+    listenable: Listenable.merge([session, session.danmaku]),
     builder: (context, _) => ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
@@ -161,6 +161,7 @@ class DanmakuSettings extends StatelessWidget {
     double? speed,
     DanmakuMerge? merge,
     List<String>? words,
+    bool? blockEnabled,
   }) async {
     _save(
       _preferences.copyWith(
@@ -174,6 +175,7 @@ class DanmakuSettings extends StatelessWidget {
         danmakuSpeed: speed,
         danmakuMerge: merge,
         danmakuWords: words,
+        danmakuBlockEnabled: blockEnabled,
       ),
     );
   }
@@ -197,6 +199,47 @@ class DanmakuSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _section(context, tr('弹幕屏蔽')),
+
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('屏蔽弹幕')),
+          subtitle: Text(tr('隐藏含屏蔽词的弹幕，关闭后保留屏蔽词')),
+          value: preferences.danmakuBlockEnabled,
+          onChanged: (value) => _apply(
+            () =>
+                session?.setDanmakuBlockEnabled(value) ??
+                _asyncSave(blockEnabled: value),
+          ),
+        ),
+        Text(
+          preferences.danmakuWords.isEmpty
+              ? tr('添加屏蔽词后，含有这些词的弹幕将不再显示。')
+              : tr('已设置 {0} 个屏蔽词', [preferences.danmakuWords.length]),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
+        ),
+        if (session != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              tr('当前已加载的弹幕中，屏蔽了 {0} 条', [session!.danmaku.blockedCount]),
+              style: TextStyle(fontSize: 13, color: label.color),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FocusRing(
+            radius: 20,
+            child: OutlinedButton.icon(
+              onPressed: () => _editWords(context),
+              icon: const Icon(Icons.filter_alt_outlined, size: 18),
+              label: Text(tr('管理屏蔽词')),
+            ),
+          ),
+        ),
         _section(context, tr('外观')),
         _scaleTile(),
         Padding(
@@ -284,28 +327,6 @@ class DanmakuSettings extends StatelessWidget {
             ],
           ),
         ),
-        _section(context, tr('屏蔽词')),
-        Text(
-          preferences.danmakuWords.isEmpty
-              ? tr('含屏蔽词的弹幕将不显示')
-              : tr('已屏蔽 {0} 个词：{1}', [
-                  preferences.danmakuWords.length,
-                  preferences.danmakuWords.join(tr('、')),
-                ]),
-          style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
-        ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FocusRing(
-            radius: 20,
-            child: OutlinedButton.icon(
-              onPressed: () => _editWords(context),
-              icon: const Icon(Icons.filter_alt_outlined, size: 18),
-              label: Text(tr('管理屏蔽词')),
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -333,10 +354,12 @@ class _WordsDialogState extends State<_WordsDialog> {
   late final _controller = TextEditingController();
   late List<String> _words = [...widget.initial];
   String? _error;
+  final _wordsScrollController = ScrollController();
 
   @override
   void dispose() {
     _controller.dispose();
+    _wordsScrollController.dispose();
     super.dispose();
   }
 
@@ -356,10 +379,6 @@ class _WordsDialogState extends State<_WordsDialog> {
       setState(() => _error = tr('这个词已经在列表里了'));
       return;
     }
-    if (_words.length >= danmakuWordLimit) {
-      setState(() => _error = tr('最多只能添加 {0} 个屏蔽词', [danmakuWordLimit]));
-      return;
-    }
     setState(() {
       _words = [..._words, word];
       _error = null;
@@ -374,67 +393,106 @@ class _WordsDialogState extends State<_WordsDialog> {
       title: Text(tr('弹幕屏蔽词')),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: FormTextField(
-                    controller: _controller,
-                    maxLength: danmakuWordLength,
-                    decoration: InputDecoration(
-                      hintText: tr('输入要屏蔽的词'),
-                      counterText: '',
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: FormTextField(
+                      controller: _controller,
+                      maxLength: danmakuWordLength,
+                      decoration: InputDecoration(
+                        hintText: tr('输入要屏蔽的词'),
+                        counterText: '',
+                      ),
+                      onSubmitted: (_) => _add(),
                     ),
-                    onSubmitted: (_) => _add(),
+                  ),
+                  FilledButton(onPressed: _add, child: Text(tr('添加'))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                tr('屏蔽词 {0} 条', [_words.length]),
+                style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    error,
+                    style: TextStyle(fontSize: 13, color: colors.error),
                   ),
                 ),
-                FilledButton(onPressed: _add, child: Text(tr('添加'))),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (_error case final error?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  error,
-                  style: TextStyle(fontSize: 13, color: colors.error),
-                ),
-              ),
-            if (_words.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  tr('还没有屏蔽词'),
-                  style: TextStyle(color: colors.onSurfaceVariant),
-                ),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 260),
-                child: SingleChildScrollView(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final word in _words)
-                        InputChip(
-                          label: Text(word),
-                          onDeleted: () => setState(
-                            () => _words = [
-                              for (final entry in _words)
-                                if (entry != word) entry,
-                            ],
-                          ),
-                        ),
-                    ],
+              if (_words.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    tr('还没有屏蔽词'),
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: (_words.length * 48).clamp(48, 288).toDouble(),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Scrollbar(
+                      controller: _wordsScrollController,
+                      thumbVisibility: true,
+                      child: ListView.builder(
+                        controller: _wordsScrollController,
+                        primary: false,
+                        itemCount: _words.length,
+                        itemExtent: 48,
+                        itemBuilder: (context, index) {
+                          final word = _words[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 12, right: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Tooltip(
+                                    message: word,
+                                    child: Text(
+                                      word,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: tr('删除屏蔽词'),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 20,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _words = [
+                                      for (final entry in _words)
+                                        if (entry != word) entry,
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [

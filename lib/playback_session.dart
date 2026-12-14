@@ -102,7 +102,8 @@ class PlaybackSession extends ChangeNotifier {
     danmaku = DanmakuController(repository)
       ..setEnabled(_danmakuEnabled)
       ..setMergeWindow(preferences.danmakuMerge)
-      ..setBlockedWords(preferences.danmakuWords);
+      ..setBlockedWords(preferences.danmakuWords)
+      ..setBlockEnabled(preferences.danmakuBlockEnabled);
     store.addListener(_accessChanged);
     store.addListener(_syncDanmakuOptions);
     store.addListener(_syncMedia);
@@ -626,6 +627,7 @@ class PlaybackSession extends ChangeNotifier {
     final preferences = store.playbackPreferences;
     danmaku.setMergeWindow(preferences.danmakuMerge);
     danmaku.setBlockedWords(preferences.danmakuWords);
+    danmaku.setBlockEnabled(preferences.danmakuBlockEnabled);
     if (!preferences.preload) {
       _preloader.clear();
       _dropStandby();
@@ -778,9 +780,7 @@ class PlaybackSession extends ChangeNotifier {
     _appliedIntroSeconds = introSeconds;
     if (!deferGuard) _guardAppliedIntro();
     if (_appliedIntroSeconds > 0 && _engaged) {
-      _emitSkipNotice(
-        fromOutro ? tr('已跳过片尾并跳过片头') : tr('已跳过片头'),
-      );
+      _emitSkipNotice(fromOutro ? tr('已跳过片尾并跳过片头') : tr('已跳过片头'));
     }
   }
 
@@ -868,11 +868,9 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  int captureIntroSeconds() =>
-      _effectivePosition(player.state.position).inSeconds.clamp(
-        0,
-        dramaSkipMaxSeconds,
-      );
+  int captureIntroSeconds() => _effectivePosition(
+    player.state.position,
+  ).inSeconds.clamp(0, dramaSkipMaxSeconds);
 
   int? captureOutroSeconds() {
     final duration = player.state.duration;
@@ -2411,6 +2409,11 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> setDanmakuWords(List<String> words) async {
     final normalized = normalizeDanmakuWords(words);
     await _savePreferences(_preferences.copyWith(danmakuWords: normalized));
+    _notify();
+  }
+
+  Future<void> setDanmakuBlockEnabled(bool enabled) async {
+    await _savePreferences(_preferences.copyWith(danmakuBlockEnabled: enabled));
     _notify();
   }
 

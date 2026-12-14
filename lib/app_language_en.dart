@@ -500,8 +500,7 @@ const englishTexts = <String, String>{
   '已停止，发现 {0} 部有更新': 'Stopped. Found updates for {0} follows',
   '已停止检查更新': 'Stopped checking for updates',
   '当前追剧无需检查更新': 'No followed dramas need checking',
-  '发现 {0} 部有更新，{1} 部检查失败':
-      'Found updates for {0} follows ({1} failed)',
+  '发现 {0} 部有更新，{1} 部检查失败': 'Found updates for {0} follows ({1} failed)',
   '发现 {0} 部追剧有更新': 'Found updates for {0} follows',
   '暂无更新，{0} 部检查失败': 'No updates found ({0} failed)',
   '已检查 {0} 部追剧，暂无更新': 'Checked {0} follows; no updates',
@@ -658,6 +657,14 @@ const englishTexts = <String, String>{
   '展开选集': 'Show episodes',
   '投屏': 'Cast',
   '播放设置': 'Playback settings',
+  '弹幕屏蔽': 'Danmaku blocking',
+  '屏蔽词 {0} 条': '{0} blocked words',
+  '已设置 {0} 个屏蔽词': '{0} blocked words configured',
+  '删除屏蔽词': 'Delete blocked word',
+  '屏蔽弹幕': 'Block danmaku',
+  '隐藏含屏蔽词的弹幕，关闭后保留屏蔽词': 'Hide matching danmaku; keep your words when disabled',
+  '添加屏蔽词后，含有这些词的弹幕将不再显示。': 'Add words to hide danmaku containing them.',
+  '当前已加载的弹幕中，屏蔽了 {0} 条': '{0} loaded danmaku blocked',
   '弹幕设置': 'Danmaku settings',
   '选择投屏设备': 'Choose a cast device',
   '重新搜索': 'Search again',
@@ -794,13 +801,11 @@ const englishTexts = <String, String>{
   '语言': 'Language',
   '主题模式': 'Theme',
   '纯黑深色': 'Pure black dark mode',
-  '深色模式背景改为纯黑，适合 OLED':
-      'Use pure black in dark mode, ideal for OLED',
+  '深色模式背景改为纯黑，适合 OLED': 'Use pure black in dark mode, ideal for OLED',
   '跟随系统取色': 'Use system colors',
   'Android 12+ 跟随壁纸，Windows 跟随强调色':
       'Wallpaper on Android 12+, accent color on Windows',
-  '本机不支持，使用预设色板':
-      'Not supported on this device; using preset palette',
+  '本机不支持，使用预设色板': 'Not supported on this device; using preset palette',
   '预设色板': 'Preset palette',
   '需先关闭跟随系统取色': 'Turn off "Use system colors" first',
   '选择主题主色': 'Pick a primary theme color',
@@ -815,8 +820,7 @@ const englishTexts = <String, String>{
   '需先开启封面模糊按钮': 'Turn on "Cover blur button" first',
   '开屏自动模糊': 'Blur covers on launch',
   '搜索字母键盘': 'Letter keyboard search',
-  '按拼音首字母搜，关闭时用系统输入法':
-      'Search by pinyin initials; uses system input when off',
+  '按拼音首字母搜，关闭时用系统输入法': 'Search by pinyin initials; uses system input when off',
   '界面模式': 'Interface mode',
   '页面动画': 'Page transitions',
   '非线性滑动': 'Eased slide',
@@ -848,12 +852,10 @@ const englishTexts = <String, String>{
   '原始配置已保存': 'Original settings saved',
   '老板键快捷键': 'Boss key shortcut',
   '老板键': 'Boss key',
-  '全局生效，随时隐藏窗口并暂停':
-      'Global shortcut to hide or restore the window and pause',
+  '全局生效，随时隐藏窗口并暂停': 'Global shortcut to hide or restore the window and pause',
   '未设置': 'Not set',
   '先在下方设置快捷键': 'Set a shortcut below first',
-  '按下 {0} 隐藏或恢复窗口并暂停':
-      'Press {0} to hide or restore the window and pause',
+  '按下 {0} 隐藏或恢复窗口并暂停': 'Press {0} to hide or restore the window and pause',
   '按下新的快捷键：字母、数字或 F1~F12，可搭配修饰键。':
       'Press a new shortcut: a letter, number or F1–F12, optionally with modifiers.',
   '当前：{0}': 'Current: {0}',
@@ -897,8 +899,7 @@ const englishTexts = <String, String>{
   '倍速、清晰度、比例与解码': 'Speed, quality, aspect ratio and decoding',
   '字号、颜色、区域与屏蔽词': 'Size, color, area and blocked words',
   '播放器键位与鼠标控制': 'Player keys and mouse controls',
-  '无痕浏览、封面模糊、老板键与贴边隐藏':
-      'Incognito, cover blur, boss key and edge hiding',
+  '无痕浏览、封面模糊、老板键与贴边隐藏': 'Incognito, cover blur, boss key and edge hiding',
   '无痕浏览、封面模糊与老板键': 'Incognito, cover blur and boss key',
   '无痕浏览、封面模糊': 'Incognito and cover blur',
   '画质、目录、并发与自动导出': 'Quality, folder, concurrency and auto export',
@@ -959,13 +960,11 @@ const englishTexts = <String, String>{
       'Skips inserted ad segments; turn off if scenes are missing',
   '横屏视频竖屏看': 'Portrait style for landscape',
   '竖屏居中播放，上下滑切集': 'Centered in portrait; swipe up/down to switch episodes',
-  '竖长窗口居中播放，滚轮切集':
-      'Centered in tall windows; scroll to switch episodes',
+  '竖长窗口居中播放，滚轮切集': 'Centered in tall windows; scroll to switch episodes',
   '点开剧集直接播放': 'Play directly on tap',
   '跳过详情页直接播放': 'Skips details page and plays directly',
   '双击快退/快进': 'Double-tap to seek',
-  '左快退右快进，关闭时双击暂停':
-      'Rewind left, forward right; double-tap pauses when off',
+  '左快退右快进，关闭时双击暂停': 'Rewind left, forward right; double-tap pauses when off',
   '滑动调节亮度/音量': 'Swipe for brightness/volume',
   '左侧亮度，右侧音量': 'Swipe left for brightness, right for volume',
   '上下滑动切换剧集': 'Swipe up/down to switch episodes',
@@ -977,12 +976,10 @@ const englishTexts = <String, String>{
   '播控隐藏时收起状态栏与导航栏': 'Hides status and navigation bars with controls',
   '需先开启竖屏自动隐藏播控': 'Turn on "Auto-hide portrait controls" first',
   '横屏底部进度线': 'Bottom progress line',
-  '全屏隐藏播控后保留细进度条':
-      'Keeps a thin progress line when fullscreen controls hide',
+  '全屏隐藏播控后保留细进度条': 'Keeps a thin progress line when fullscreen controls hide',
   '全屏显示时间': 'Show time in fullscreen',
   '全屏显示网速': 'Show network speed in fullscreen',
-  '退回桌面或锁屏后继续播放':
-      'Keeps playing when leaving app or locking screen',
+  '退回桌面或锁屏后继续播放': 'Keeps playing when leaving app or locking screen',
   '退出后继续播放': 'Continue after exiting',
   '返回主页时在底栏继续播音': 'Keeps audio playing in the bottom bar on home',
   '自动画中画': 'Auto picture-in-picture',
@@ -1036,11 +1033,9 @@ const englishTexts = <String, String>{
   '检查更新': 'Check for updates',
   '检查中': 'Checking',
   '导出备份': 'Export backup',
-  '导出用户、记录、设置与模块清单':
-      'Exports users, records, settings and module list',
+  '导出用户、记录、设置与模块清单': 'Exports users, records, settings and module list',
   '恢复备份': 'Restore backup',
-  '覆盖本地记录与设置，保留视频':
-      'Overwrites local records and settings; keeps videos',
+  '覆盖本地记录与设置，保留视频': 'Overwrites local records and settings; keeps videos',
   '开启兼容渲染模式？': 'Turn on compatible rendering?',
   '关闭兼容渲染模式？': 'Turn off compatible rendering?',
   '需要重启应用才能生效，正在进行的下载会中断。':
@@ -1247,8 +1242,7 @@ const englishTexts = <String, String>{
   '正在双向合并同步…': 'Syncing and merging…',
   '上次失败：{0}': 'Last error: {0}',
   '上次同步：{0}': 'Last synced: {0}',
-  '立即双向合并追剧、历史与搜索':
-      'Merge follows, history and searches with cloud now',
+  '立即双向合并追剧、历史与搜索': 'Merge follows, history and searches with cloud now',
   '刚刚': 'Just now',
   '{0} 分钟前': '{0} min ago',
   '今天 {0}': 'Today {0}',
@@ -1258,8 +1252,7 @@ const englishTexts = <String, String>{
   '局域网扫码配置': 'LAN QR code setup',
   '局域网内用手机或电脑扫码填写': 'Scan with a phone or computer on the same LAN',
   '自动同步': 'Auto sync',
-  '启动、切回前台及记录变更时同步':
-      'Syncs on launch, resume and when records change',
+  '启动、切回前台及记录变更时同步': 'Syncs on launch, resume and when records change',
   '立即同步': 'Sync now',
   '覆盖同步': 'Overwrite sync',
   '用本机覆盖云端，或用云端覆盖本机': 'Overwrite cloud with local, or local with cloud',
