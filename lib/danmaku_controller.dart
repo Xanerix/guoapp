@@ -36,6 +36,7 @@ class DanmakuController extends ChangeNotifier {
   DanmakuMerge _merge = DanmakuMerge.ten;
   List<String> _words = const [];
   List<String> _normalizedWords = const [];
+  bool _blockEnabled = true;
   int _blocked = 0;
   DateTime? _anchorTime;
   int _anchorPosition = 0;
@@ -56,6 +57,7 @@ class DanmakuController extends ChangeNotifier {
   bool get loading => _pendingStart != null;
   bool get canRetry => visible && _failures.isNotEmpty;
   List<String> get blockedWords => _words;
+  bool get blockEnabled => _blockEnabled;
   DanmakuMerge get mergeWindow => _merge;
   int get itemCount => items.fold<int>(0, (total, item) => total + item.count);
   int get blockedCount => _blocked;
@@ -109,6 +111,14 @@ class DanmakuController extends ChangeNotifier {
     _normalizedWords = List.unmodifiable(
       next.map(normalizedSearchText).where((word) => word.isNotEmpty),
     );
+    _rebuildItems();
+    _resetMotion();
+    notifyListeners();
+  }
+
+  void setBlockEnabled(bool enabled) {
+    if (_closed || _blockEnabled == enabled) return;
+    _blockEnabled = enabled;
     _rebuildItems();
     _resetMotion();
     notifyListeners();
@@ -392,7 +402,7 @@ class DanmakuController extends ChangeNotifier {
   }
 
   bool _isBlocked(String text) {
-    if (_normalizedWords.isEmpty) return false;
+    if (!_blockEnabled || _normalizedWords.isEmpty) return false;
     final normalized = normalizedSearchText(text);
     if (normalized.isEmpty) return false;
     for (final word in _normalizedWords) {

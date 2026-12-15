@@ -64,14 +64,14 @@ void main() {
     expect(preferences.danmakuColor, 0xFFFFFFFF);
   });
 
-  test('blocked words are trimmed, deduplicated and capped', () {
+  test('blocked words are trimmed and deduplicated without a count cap', () {
     expect(normalizeDanmakuWords(null), isEmpty);
     expect(normalizeDanmakuWords('剧透'), isEmpty);
     expect(normalizeDanmakuWords(const [' 剧透 ', '', '剧透', 12]), ['剧透']);
     expect(normalizeDanmakuWords(const ['SB', 'ｓｂ', '!!']), ['SB']);
 
-    final many = [for (var i = 0; i < danmakuWordLimit + 5; i++) 'w$i'];
-    expect(normalizeDanmakuWords(many), hasLength(danmakuWordLimit));
+    final many = [for (var i = 0; i < 500; i++) 'w$i'];
+    expect(normalizeDanmakuWords(many), many);
 
     final long = 'a' * (danmakuWordLength + 1);
     expect(normalizeDanmakuWords([long]), isEmpty);
