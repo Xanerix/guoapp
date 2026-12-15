@@ -815,48 +815,57 @@ class _PhoneBottomBar extends StatelessWidget {
     final reserveDock = !covered && !keyboardOpen;
     final visible = foreground && reserveDock;
     final playback = DockedPlaybackBar(store: store);
-    return SafeArea(
-      top: false,
-      left: false,
-      right: false,
-      maintainBottomViewPadding: !keyboardOpen,
-      child: ClipRect(
+    final bottomInset = keyboardOpen
+        ? MediaQuery.paddingOf(context).bottom
+        : MediaQuery.viewPaddingOf(context).bottom;
+    return ClipRect(
+      child: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        maintainBottomViewPadding: !keyboardOpen,
         child: TweenAnimationBuilder<double>(
           tween: Tween(end: visible ? 1 : 0),
           duration: animate
               ? Motion.of(context, visible ? Motion.long : Motion.short)
               : Duration.zero,
           curve: Motion.standard,
-          child: AnimatedBuilder(
+          child: dock,
+          builder: (context, shown, child) => AnimatedBuilder(
             animation: hidden,
-            child: dock,
+            child: child,
             builder: (context, child) {
               final active = visible && hidden.value < 1;
-              return TickerMode(
-                enabled: active,
-                child: ExcludeFocus(
-                  excluding: !active,
-                  child: IgnorePointer(ignoring: !active, child: child),
+              final scrolled = shown * hidden.value;
+              final dockHidden = (1 - shown) + scrolled;
+              final shift = extent * (reserveDock ? dockHidden : scrolled);
+              return Transform.translate(
+                offset: Offset(0, shift),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    playback,
+                    Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: reserveDock ? 1 : shown,
+                      child: Transform.translate(
+                        offset: Offset(0, bottomInset * dockHidden),
+                        child: TickerMode(
+                          enabled: active && shown == 1,
+                          child: ExcludeFocus(
+                            excluding: !active,
+                            child: IgnorePointer(
+                              ignoring: !active,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               );
             },
-          ),
-          builder: (context, shown, child) => SlideOnScroll(
-            distance: extent * shown,
-            child: Transform.translate(
-              offset: Offset(0, reserveDock ? extent * (1 - shown) : 0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  playback,
-                  Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: reserveDock ? 1 : shown,
-                    child: TickerMode(enabled: shown == 1, child: child!),
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
