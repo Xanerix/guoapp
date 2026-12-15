@@ -698,15 +698,11 @@ const englishTexts = <String, String>{
   '相近时间的相同弹幕合为一条并计数':
       'Identical danmaku close in time merge into one with a count',
   '显示区域': 'Display area',
-  '屏蔽词': 'Blocked words',
-  '含屏蔽词的弹幕将不显示': 'Danmaku with blocked words are hidden',
-  '已屏蔽 {0} 个词：{1}': '{0} words blocked: {1}',
   '管理屏蔽词': 'Manage blocked words',
   '单个屏蔽词最多 {0} 个字': 'Each blocked word can have up to {0} characters',
   '只有标点或空格的词无法匹配弹幕':
       'Words made only of punctuation or spaces can\'t match danmaku',
   '这个词已经在列表里了': 'This word is already in the list',
-  '最多只能添加 {0} 个屏蔽词': 'You can add up to {0} blocked words',
   '弹幕屏蔽词': 'Danmaku blocked words',
   '输入要屏蔽的词': 'Enter a word to block',
   '添加': 'Add',

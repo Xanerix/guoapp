@@ -200,7 +200,6 @@ class DanmakuSettings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _section(context, tr('弹幕屏蔽')),
-
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(tr('屏蔽弹幕')),
@@ -220,7 +219,7 @@ class DanmakuSettings extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
         ),
-        if (session != null)
+        if (session != null && preferences.danmakuWords.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(

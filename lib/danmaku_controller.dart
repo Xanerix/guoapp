@@ -111,16 +111,20 @@ class DanmakuController extends ChangeNotifier {
     _normalizedWords = List.unmodifiable(
       next.map(normalizedSearchText).where((word) => word.isNotEmpty),
     );
-    _rebuildItems();
-    _resetMotion();
+    if (_blockEnabled) {
+      _rebuildItems();
+      _resetMotion();
+    }
     notifyListeners();
   }
 
   void setBlockEnabled(bool enabled) {
     if (_closed || _blockEnabled == enabled) return;
     _blockEnabled = enabled;
-    _rebuildItems();
-    _resetMotion();
+    if (_normalizedWords.isNotEmpty) {
+      _rebuildItems();
+      _resetMotion();
+    }
     notifyListeners();
   }
 

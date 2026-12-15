@@ -127,7 +127,9 @@ void main() {
     await _update(controller, 30000);
     expect(controller.items, isNotEmpty);
     expect(controller.blockedCount, 0);
+    final revision = controller.dataRevision;
     controller.setBlockedWords(['弹幕']);
+    expect(controller.dataRevision, revision);
     controller.setBlockEnabled(true);
     expect(controller.items, isEmpty);
     expect(controller.blockedCount, greaterThan(0));
