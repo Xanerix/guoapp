@@ -1,8 +1,17 @@
 import 'core_bridge.dart';
+import 'catalog_sort.dart';
+import 'app_language.dart';
 import 'models.dart';
 import 'ranking_models.dart';
 
 final _spacePattern = RegExp(r'\s+');
+
+bool matchesDramaTag(Drama drama, String tag) {
+  final key = normalizedSearchText(tag);
+  if (key.isEmpty) return false;
+  return drama.tags.any((value) => normalizedSearchText(value) == key) ||
+      drama.tags.isEmpty && normalizedSearchText(drama.category) == key;
+}
 
 String categoryName(String name) {
   final compact = name.trim().replaceAll(_spacePattern, '');
@@ -24,6 +33,8 @@ class SourceCatalog {
   List<CatalogCategory> _remote = const [];
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
+  final _tagCategories = <String, CatalogCategory>{};
+  bool tagSearchLimited = false;
   int _revision = 0;
 
   static const recommendGenre = 'find_drama';
@@ -61,16 +72,19 @@ class SourceCatalog {
     final cached = repository
         .cached(source.id)
         .then<CatalogPage?>((page) => page, onError: (_) => null);
-    final boards = repository
-        .rankingBoards()
-        .then<List<RankingBoard>?>((list) => list, onError: (_) => null);
-    final remote = repository.categories(source.id, force: force).then<
-      ({List<CatalogCategory>? value, Object? error, StackTrace? stack})
-    >(
-      (value) => (value: value, error: null, stack: null),
-      onError: (Object error, StackTrace stack) =>
-          (value: null, error: error, stack: stack),
+    final boards = repository.rankingBoards().then<List<RankingBoard>?>(
+      (list) => list,
+      onError: (_) => null,
     );
+    final remote = repository
+        .categories(source.id, force: force)
+        .then<
+          ({List<CatalogCategory>? value, Object? error, StackTrace? stack})
+        >(
+          (value) => (value: value, error: null, stack: null),
+          onError: (Object error, StackTrace stack) =>
+              (value: null, error: error, stack: stack),
+        );
     final cachedPage = await cached;
     if (cachedPage != null) remember(cachedPage.items);
     final boardList = await boards;
@@ -158,6 +172,57 @@ class SourceCatalog {
       page: result.page,
       fresh: result.fresh,
     );
+  }
+
+  Future<CatalogPage> searchTag(String tag, {int page = 1}) async {
+    final query = tag.trim();
+    final key = normalizedSearchText(query);
+    if (key.isEmpty) return CatalogPage(const [], page: page);
+    var category = _tagCategories[key];
+    if (category == null) {
+      try {
+        for (final option in await repository.categories(source.id)) {
+          if (option.id.isEmpty ||
+              option.local ||
+              normalizedSearchText(option.name) != key) {
+            continue;
+          }
+          if (category == null ||
+              !category.id.startsWith(topicPrefix) &&
+                  option.id.startsWith(topicPrefix)) {
+            category = option;
+          }
+        }
+      } catch (_) {}
+      if (category != null) _tagCategories[key] = category;
+    }
+    tagSearchLimited = category == null;
+    if (category != null) return fetch(category, page: page);
+
+    if (page == 1) {
+      try {
+        remember((await repository.cached(source.id)).items);
+      } catch (_) {}
+    }
+    List<Drama> matching() => [
+      for (final drama in _library.values)
+        if (matchesDramaTag(drama, query)) drama,
+    ];
+    try {
+      final result = await search(query, page: page);
+      remember(result.items);
+      return CatalogPage(
+        matching(),
+        hasMore: result.hasMore,
+        warning: result.warning,
+        page: result.page,
+        fresh: result.fresh,
+      );
+    } catch (_) {
+      final items = matching();
+      if (items.isEmpty) rethrow;
+      return CatalogPage(items, warning: tr('标签检索暂不可用，已显示本地同标签剧集'), page: page);
+    }
   }
 
   String _request(CatalogCategory category) =>

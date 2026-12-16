@@ -16,6 +16,7 @@ import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
 import '../shell/app_shell.dart';
+import '../search/search_page.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
@@ -1363,27 +1364,51 @@ class _DetailPageState extends State<DetailPage> {
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final tag in drama.tags.take(12))
-          DecoratedBox(
-            decoration: BoxDecoration(
+        for (final tag in {
+          for (final value in drama.tags)
+            if (value.trim().isNotEmpty) value.trim(),
+        }.take(12))
+          Tooltip(
+            message: tr('搜索标签「{0}」', [tag]),
+            child: Material(
               color: colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(6),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              child: TranslatedText(
-                tag,
-                builder: (translation) => Text(
-                  '$tag · $translation',
-                  style: TextStyle(fontSize: m.tag),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: _details!.allowed ? () => _searchTag(drama, tag) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  child: TranslatedText(
+                    tag,
+                    builder: (translation) => Text(
+                      '$tag · $translation',
+                      style: TextStyle(fontSize: m.tag),
+                    ),
+                    placeholder: Text(tag, style: TextStyle(fontSize: m.tag)),
+                  ),
                 ),
-                placeholder: Text(tag, style: TextStyle(fontSize: m.tag)),
               ),
             ),
           ),
       ],
     );
   }
+
+  void _searchTag(Drama drama, String tag) => unawaited(
+    openPage<void>(
+      context,
+      (_) => SearchPage(
+        store: widget.store,
+        source: SourceSite.byId(drama.source),
+        query: tag,
+        tag: tag,
+        seed: drama,
+      ),
+    ),
+  );
 
   Widget _description(Drama drama, _Metrics m) {
     final colors = Theme.of(context).colorScheme;
