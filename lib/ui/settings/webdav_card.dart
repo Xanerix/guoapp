@@ -209,7 +209,9 @@ class WebDavCard extends StatelessWidget {
             if (configured) ...[
               SwitchTile(
                 title: tr('自动同步'),
-                subtitle: admin ? tr('启动、切回前台及记录变更时同步') : adminOnly,
+                subtitle: admin
+                    ? tr('连续播放时每 5 分钟同步进度，切到后台时同步未上传的记录')
+                    : adminOnly,
                 value: controller.config.autoSync,
                 onChanged: admin
                     ? (value) =>
@@ -409,7 +411,9 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
                 ),
               ),
               Text(
-                tr('WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。'),
+                tr(
+                  'WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。旧版无法读取压缩文件，请先将所有设备升级到新版。',
+                ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),

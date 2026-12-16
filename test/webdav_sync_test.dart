@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,7 +20,30 @@ class _FakeWebDavServer {
   final String username;
   final String password;
   final Set<String> collections = {'/dav/'};
-  final Map<String, ({String content, String etag})> files = {};
+  final Map<String, ({List<int> bytes, String etag})> files = {};
+  static const path = '/dav/guoapp/sync-default.json';
+  WebDavConfig get config => WebDavConfig(
+    url: baseUrl,
+    directory: 'guoapp',
+    username: username,
+    password: password,
+    autoSync: false,
+  );
+  SyncSnapshot get snapshot {
+    final data = files[path]!.bytes;
+    return SyncSnapshot.decode(
+      utf8.decode(data.first == 0x1f ? gzip.decode(data) : data),
+    );
+  }
+
+  int downloadedBytes = 0;
+  int notModified = 0;
+  int conflicts = 0;
+  bool sendEtag = true;
+  bool rejectWrites = false;
+  Future<void> Function()? beforeGet;
+  Future<void> Function()? beforePut;
+  String? lastMatch;
   int _rev = 0;
   int getRequests = 0;
   int putRequests = 0;
@@ -78,24 +102,29 @@ class _FakeWebDavServer {
         await request.response.close();
       case 'GET':
         getRequests++;
+        final onGet = beforeGet;
+        beforeGet = null;
+        await onGet?.call();
         final entry = files[reqPath];
         if (entry == null) {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
           return;
         }
-        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) == entry.etag) {
-          request.response
-            ..statusCode = HttpStatus.notModified
-            ..headers.set(HttpHeaders.etagHeader, entry.etag);
+        if (sendEtag) {
+          request.response.headers.set(HttpHeaders.etagHeader, entry.etag);
+        }
+        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) ==
+            entry.etag) {
+          notModified++;
+          request.response.statusCode = HttpStatus.notModified;
           await request.response.close();
           return;
         }
+        downloadedBytes += entry.bytes.length;
         request.response
           ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.json
-          ..headers.set(HttpHeaders.etagHeader, entry.etag)
-          ..write(entry.content);
+          ..add(entry.bytes);
         await request.response.close();
       case 'PUT':
         putRequests++;
@@ -106,12 +135,30 @@ class _FakeWebDavServer {
           await request.response.close();
           return;
         }
-        final content = await utf8.decoder.bind(request).join();
+        final bytes = await request.fold<List<int>>(
+          [],
+          (data, chunk) => data..addAll(chunk),
+        );
+        final hook = beforePut;
+        beforePut = null;
+        await hook?.call();
+        lastMatch = request.headers.value(HttpHeaders.ifMatchHeader);
+        final create =
+            request.headers.value(HttpHeaders.ifNoneMatchHeader) == '*';
+        if (rejectWrites ||
+            (create && files.containsKey(reqPath)) ||
+            (lastMatch != null && lastMatch != files[reqPath]?.etag)) {
+          conflicts++;
+          request.response.statusCode = HttpStatus.preconditionFailed;
+          await request.response.close();
+          return;
+        }
         final etag = '"v${++_rev}"';
-        files[reqPath] = (content: content, etag: etag);
-        request.response
-          ..statusCode = HttpStatus.created
-          ..headers.set(HttpHeaders.etagHeader, etag);
+        files[reqPath] = (bytes: bytes, etag: etag);
+        request.response.statusCode = HttpStatus.created;
+        if (sendEtag) {
+          request.response.headers.set(HttpHeaders.etagHeader, etag);
+        }
         await request.response.close();
       default:
         request.response.statusCode = HttpStatus.methodNotAllowed;
@@ -122,9 +169,289 @@ class _FakeWebDavServer {
 
 Future<LocalStore> _newStore() => openStore(const {}, null, temporaryFiles());
 
+Future<_FakeWebDavServer> _server() async {
+  final server = await _FakeWebDavServer.start();
+  addTearDown(server.close);
+  server.collections.add('/dav/guoapp/');
+  return server;
+}
+
+Future<WebDavSyncController> _device(
+  _FakeWebDavServer server, {
+  bool autoSync = false,
+}) async {
+  final controller = WebDavSyncController(
+    await openStore(),
+    debounceDelay: const Duration(milliseconds: 10),
+    progressDelay: const Duration(milliseconds: 500),
+  );
+  addTearDown(controller.dispose);
+  await controller.saveConfig(server.config.copyWith(autoSync: autoSync));
+  return controller;
+}
+
+Future<void> _nextSync(WebDavSyncController controller) {
+  final done = Completer<void>();
+  void listener() {
+    if (!controller.syncing) {
+      controller.removeListener(listener);
+      done.complete();
+    }
+  }
+
+  controller.addListener(listener);
+  return done.future.timeout(const Duration(seconds: 4));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+
+  test('reads legacy JSON and compresses only on the next change', () async {
+    final server = await _server();
+    final device = await _device(server);
+    final history = [
+      for (var i = 0; i < 300; i++)
+        watching(
+          Drama(
+            id: 'hongguo:$i',
+            source: 'hongguo',
+            title: '短剧 $i',
+            episodes: 50,
+            cover: 'https://example.org/covers/$i.webp',
+            description: List.generate(
+              70,
+              (j) => String.fromCharCode(0x4e00 + (i * 71 + j * j) % 6000),
+            ).join(),
+          ),
+        ),
+    ];
+    final old = SyncSnapshot(
+      history: history,
+      favorites: const [],
+      followStates: const {},
+      meta: const SyncMeta(),
+    );
+    server.files[_FakeWebDavServer.path] = (
+      bytes: utf8.encode(old.encode()),
+      etag: '"legacy"',
+    );
+    await device.syncNow();
+    expect(server.putRequests, 0);
+    expect(device.store.watched('hongguo:299'), isNotNull);
+    await device.store.rememberSearch('悬疑');
+    await device.syncNow();
+    final bytes = server.files[_FakeWebDavServer.path]!.bytes;
+    expect(bytes.take(2), [0x1f, 0x8b]);
+    final raw = gzip.decode(bytes);
+    expect(bytes.length, lessThan(raw.length ~/ 2));
+    final other = await _device(server);
+    await other.pullOverwrite();
+    expect(
+      (await other.store.exportSyncSnapshot()).fingerprint,
+      server.snapshot.fingerprint,
+    );
+    expect(other.store.recentSearches, ['悬疑']);
+  });
+
+  test(
+    'invalid or oversized compressed files are never written back',
+    () async {
+      final server = await _server();
+      final device = await _device(server);
+      await device.store.rememberSearch('本地');
+      final valid = gzip.encode(utf8.encode(SyncSnapshot.empty().encode()));
+      for (final bytes in [
+        [0x1f, 0x8b, 0, 0, 0, 0],
+        valid.sublist(0, valid.length - 4),
+        gzip.encode(List.filled(webDavMaxSyncBytes + 1, 32)),
+      ]) {
+        server.files[_FakeWebDavServer.path] = (
+          bytes: bytes,
+          etag: '"invalid"',
+        );
+        await expectLater(device.syncNow(), throwsA(isA<WebDavException>()));
+        expect(device.store.recentSearches, ['本地']);
+        expect(server.putRequests, 0);
+      }
+    },
+  );
+
+  test(
+    'restart reuses validators only with a matching local snapshot',
+    () async {
+      final server = await _server();
+      final store = await openStore();
+      final first = WebDavSyncController(store);
+      await first.saveConfig(server.config);
+      await store.rememberSearch('甲');
+      await first.syncNow();
+      first.dispose();
+      final second = WebDavSyncController(store);
+      expect((await second.syncNow()).skipped, isTrue);
+      await store.rememberSearch('乙');
+      expect((await second.syncNow()).uploaded, isTrue);
+      expect(server.notModified, 2);
+      expect(server.downloadedBytes, 0);
+      expect(server.lastMatch, '"v1"');
+      second.dispose();
+      await store.rememberSearch('丙');
+      final third = WebDavSyncController(store);
+      addTearDown(third.dispose);
+      expect((await third.syncNow()).uploaded, isTrue);
+      expect(server.downloadedBytes, greaterThan(0));
+      expect(server.snapshot.recentSearches, unorderedEquals(['甲', '乙', '丙']));
+    },
+  );
+
+  test('local changes during conditional GET are included on 304', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.syncNow();
+    server.beforeGet = () => device.store.rememberSearch('临时修改');
+    final result = await device.syncNow();
+    expect(result.uploaded, isTrue);
+    expect(server.notModified, 1);
+    expect(server.snapshot.recentSearches, ['临时修改']);
+  });
+
+  test(
+    'another profile cannot inherit a pending progress sync or baseline',
+    () async {
+      final server = await _server();
+      final store = await openStore();
+      await store.saveProfile(
+        id: 'default',
+        name: '管理员',
+        sources: const [],
+        download: true,
+        pin: '123456',
+      );
+      await store.saveProfile(
+        name: '访客',
+        sources: const ['hongguo'],
+        download: false,
+      );
+      final viewer = store.profiles.firstWhere((p) => !p.admin);
+      final device = WebDavSyncController(
+        store,
+        startDelay: const Duration(hours: 1),
+      );
+      addTearDown(device.dispose);
+      await device.saveConfig(server.config.copyWith(autoSync: true));
+      await store.rememberSearch('管理员');
+      await device.syncNow();
+      await store.saveWatch(watching(drama('1')));
+      await store.switchProfile(viewer.id);
+      await device.onPaused();
+      expect(server.putRequests, 1);
+      await device.syncNow();
+      expect(server.files.keys, contains('/dav/guoapp/sync-${viewer.id}.json'));
+      expect(store.recentSearches, isEmpty);
+      expect(store.watched('hongguo:1'), isNull);
+    },
+  );
+
+  test('concurrent create and update re-read and merge after 412', () async {
+    final server = await _server();
+    final a = await _device(server);
+    final b = await _device(server);
+    for (var round = 1; round <= 2; round++) {
+      await a.store.toggleFavorite(drama('a$round'));
+      await b.store.toggleFavorite(drama('b$round'));
+      server.beforePut = () async {
+        await b.syncNow();
+      };
+      await a.syncNow();
+      expect(server.conflicts, round);
+      expect(server.snapshot.favorites, hasLength(2 * round));
+      expect(a.store.favorites, hasLength(2 * round));
+    }
+    await b.syncNow();
+    expect(b.store.favorites, hasLength(4));
+  });
+
+  test(
+    'persistent conflicts stop after one retry without overwriting',
+    () async {
+      final server = await _server();
+      final device = await _device(server);
+      server.rejectWrites = true;
+      await expectLater(
+        device.syncNow(),
+        throwsA(
+          isA<WebDavException>().having((e) => e.statusCode, 'status', 412),
+        ),
+      );
+      expect(server.conflicts, 2);
+      expect(server.files, isEmpty);
+      expect(device.lastSyncAt, isNull);
+    },
+  );
+
+  test(
+    'local edits during a merged PUT survive and sync on the next pass',
+    () async {
+      final server = await _server();
+      final a = await _device(server);
+      final b = await _device(server);
+      await b.store.toggleFavorite(drama('remote'));
+      await b.syncNow();
+      await a.store.toggleFavorite(drama('local'));
+      server.beforePut = () => a.store.rememberSearch('新增');
+      await a.syncNow();
+      expect(a.store.recentSearches, ['新增']);
+      await a.syncNow();
+      expect(a.store.favorites, hasLength(2));
+      expect(server.snapshot.recentSearches, ['新增']);
+    },
+  );
+
+  test('without an ETag sync downloads the full file and merges', () async {
+    final server = await _server();
+    server.sendEtag = false;
+    final device = await _device(server);
+    await device.syncNow();
+    await device.store.rememberSearch('新剧');
+    await device.syncNow();
+    expect(server.downloadedBytes, greaterThan(0));
+    expect(server.lastMatch, isNull);
+    expect(server.snapshot.recentSearches, ['新剧']);
+  });
+
+  test(
+    'progress batches across episodes but edits and pause flush early',
+    () async {
+      final server = await _server();
+      final device = await _device(server, autoSync: true);
+      final item = drama('1');
+      final first = _nextSync(device);
+      for (var i = 1; i <= 5; i++) {
+        await device.store.saveWatch(
+          watching(item, episode: i),
+          quiet: i.isEven,
+        );
+        device.onResumed();
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(server.getRequests, 0);
+      await first;
+      expect(server.putRequests, 1);
+      expect(server.snapshot.history.single.episode, 5);
+      final edit = _nextSync(device);
+      await device.store.saveWatch(watching(item, episode: 6));
+      await device.store.toggleFavorite(item);
+      await edit.timeout(const Duration(milliseconds: 400));
+      expect(server.snapshot.favorites.single.id, item.id);
+      expect(server.snapshot.history.single.episode, 6);
+      final pause = _nextSync(device);
+      await device.store.saveWatch(watching(item, episode: 7), quiet: true);
+      device.onPaused();
+      await pause;
+      expect(server.snapshot.history.single.episode, 7);
+      expect(server.putRequests, 3);
+    },
+  );
 
   test('WebDavClient tests connection, creates nested folder, uploads and handles 304', () async {
     final server = await _FakeWebDavServer.start();
@@ -319,15 +646,11 @@ void main() {
       ),
     );
 
+    final flush = controller.onPaused();
     await store.saveWatch(watching(drama('1'), episode: 2), quiet: true);
-    expect(server.putRequests, 0);
-
-    controller.onPaused();
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await flush;
     expect(server.files.containsKey('/dav/guoapp/sync-default.json'), isTrue);
-    final uploaded = SyncSnapshot.decode(
-      server.files['/dav/guoapp/sync-default.json']!.content,
-    );
+    final uploaded = server.snapshot;
     expect(uploaded.history.single.episode, 2);
   });
 
@@ -431,7 +754,7 @@ void main() {
         ifNoneMatch: '"stale-etag"',
       );
       expect(result.content, '{"from":"cdn"}');
-      expect(result.etag, '"cdn-v1"');
+      expect(result.etag, isNull);
       expect(davAcceptEncoding, 'identity');
       expect(cdnAcceptEncoding, 'identity');
       expect(cdnAuth, isNull);

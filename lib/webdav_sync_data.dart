@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
+
 import 'app_build.dart';
 import 'app_language.dart';
 import 'catalog_sort.dart';
@@ -346,6 +348,9 @@ class SyncSnapshot {
     favorites: [],
     followStates: {},
   );
+
+  String get fingerprint =>
+      sha256.convert(utf8.encode(_canonicalPayload(this))).toString();
 
   String encode() {
     final favoriteIds = {for (final drama in favorites) drama.id};

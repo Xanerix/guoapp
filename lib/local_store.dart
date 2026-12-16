@@ -20,6 +20,8 @@ import 'playback_preferences.dart';
 import 'theme_color.dart';
 import 'webdav_sync_data.dart';
 
+enum SyncChange { deferred, progress, edit }
+
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
@@ -150,7 +152,7 @@ class LocalStore extends ChangeNotifier {
   Map<String, FollowState> _followStates = {};
   Map<String, FollowCheck> _followChecks = {};
   SyncMeta _syncMeta = const SyncMeta();
-  final List<void Function(bool immediate)> _syncListeners = [];
+  final List<void Function(SyncChange change)> _syncListeners = [];
   Map<String, Object?> _settings = {};
   Map<String, Object?> _userSettings = {};
   Future<void> _writes = Future<void>.value();
@@ -492,18 +494,18 @@ class LocalStore extends ChangeNotifier {
     if (configChanged) _appConfig.emit();
   }
 
-  void addSyncListener(void Function(bool immediate) listener) {
+  void addSyncListener(void Function(SyncChange change) listener) {
     _syncListeners.add(listener);
   }
 
-  void removeSyncListener(void Function(bool immediate) listener) {
+  void removeSyncListener(void Function(SyncChange change) listener) {
     _syncListeners.remove(listener);
   }
 
-  void _notifySync({required bool immediate}) {
+  void _notifySync([SyncChange change = SyncChange.edit]) {
     if (_disposed) return;
     for (final listener in List.of(_syncListeners)) {
-      listener(immediate);
+      listener(change);
     }
   }
 
@@ -955,7 +957,7 @@ class LocalStore extends ChangeNotifier {
         ),
       );
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -980,7 +982,7 @@ class LocalStore extends ChangeNotifier {
         ),
       );
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1013,7 +1015,7 @@ class LocalStore extends ChangeNotifier {
         );
       }
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1245,7 +1247,7 @@ class LocalStore extends ChangeNotifier {
         ),
       );
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1372,7 +1374,7 @@ class LocalStore extends ChangeNotifier {
         ),
       );
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1403,7 +1405,7 @@ class LocalStore extends ChangeNotifier {
       if (!changed) return;
       await _saveFavorites(_favorites, states);
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1459,7 +1461,7 @@ class LocalStore extends ChangeNotifier {
       if (!changed) return;
       await _saveFavorites(_favorites, states);
       _notify();
-      _notifySync(immediate: false);
+      _notifySync(SyncChange.deferred);
     });
   }
 
@@ -1529,7 +1531,7 @@ class LocalStore extends ChangeNotifier {
         changed = true;
       }
       if (changed) _notify();
-      _notifySync(immediate: !quiet);
+      _notifySync(SyncChange.progress);
     });
   }
 
@@ -1549,7 +1551,7 @@ class LocalStore extends ChangeNotifier {
         ),
       );
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1574,7 +1576,7 @@ class LocalStore extends ChangeNotifier {
       );
       await _saveSyncMeta(_syncMeta.copyWith(historyDeletedAt: historyDeleted));
       _notify();
-      _notifySync(immediate: true);
+      _notifySync();
     });
   }
 
@@ -1622,12 +1624,14 @@ class LocalStore extends ChangeNotifier {
       }
       if (history != null) await _saveHistory(history.values);
       _notify();
-      _notifySync(immediate: false);
+      _notifySync(SyncChange.deferred);
     });
   }
 
+  Future<void> waitForPendingWrites() => _writes.catchError((Object _) {});
+
   Future<SyncSnapshot> exportSyncSnapshot() async {
-    await _writes.catchError((Object _) {});
+    await waitForPendingWrites();
     if (locked) throw StateError(tr('当前用户已锁定，无法同步'));
     final history = _history.values.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1644,10 +1648,11 @@ class LocalStore extends ChangeNotifier {
   Future<bool> applySyncSnapshot(
     SyncSnapshot snapshot, {
     required int epoch,
+    bool Function()? stillCurrent,
   }) async {
     var applied = false;
     await _queue(() async {
-      if (locked || epoch != _epoch) return;
+      if (locked || epoch != _epoch || stillCurrent?.call() == false) return;
       final favorites = {
         for (final drama in snapshot.favorites) drama.id: drama,
       };

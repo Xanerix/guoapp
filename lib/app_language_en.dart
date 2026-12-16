@@ -1225,8 +1225,8 @@ const englishTexts = <String, String>{
   'WebDAV 云同步': 'WebDAV cloud sync',
   'WebDAV 已配置 · 备份与清理': 'WebDAV configured · Backup and cleanup',
   'WebDAV、备份与缓存清理': 'WebDAV, backup and cache cleanup',
-  'WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。':
-      'WebDAV only syncs the current user\'s follows, history and searches; passwords stay local.',
+  'WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。旧版无法读取压缩文件，请先将所有设备升级到新版。':
+      'WebDAV only syncs the current user\'s follows, history and searches; passwords stay local. Update all devices first, as older versions cannot read compressed files.',
   '已清除 WebDAV 配置': 'WebDAV configuration cleared',
   '配置已保存，但首次同步失败：{0}': 'Configuration saved, but initial sync failed: {0}',
   'WebDAV 配置已保存': 'WebDAV configuration saved',
@@ -1253,7 +1253,8 @@ const englishTexts = <String, String>{
   '局域网扫码配置': 'LAN QR code setup',
   '局域网内用手机或电脑扫码填写': 'Scan with a phone or computer on the same LAN',
   '自动同步': 'Auto sync',
-  '启动、切回前台及记录变更时同步': 'Syncs on launch, resume and when records change',
+  '连续播放时每 5 分钟同步进度，切到后台时同步未上传的记录':
+      'Syncs progress every 5 minutes during playback and pending changes when the app goes into the background.',
   '立即同步': 'Sync now',
   '覆盖同步': 'Overwrite sync',
   '用本机覆盖云端，或用云端覆盖本机': 'Overwrite cloud with local, or local with cloud',
