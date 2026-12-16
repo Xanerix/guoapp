@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,20 +21,18 @@ class NavigationDock extends StatefulWidget {
   });
 
   static double _barHeight(BuildContext context) =>
-      62.0 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 3.6);
+      64.0 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 3.6);
   static const _bottomGap = 10.0;
-  static const _floatingItemWidth = 74.0;
+  static const _floatingItemWidth = 76.5;
   static const _floatingSideGap = 24.0;
-  static const _classicMaxItemWidth = 82.0;
-  static const _classicMinSideGap = 20.0;
+  static const _classicHeight = 72.0;
 
   static double extentOf(
     BuildContext context, {
     DockStyle style = DockStyle.floating,
-  }) =>
-      DockGlass.bleed +
-      _barHeight(context) +
-      (style == DockStyle.floating ? _bottomGap : 0.0);
+  }) => style == DockStyle.classic
+      ? _classicHeight
+      : DockGlass.bleed + _barHeight(context) + _bottomGap;
 
   final Animation<double>? translation;
   final DockPreferences preferences;
@@ -97,10 +93,12 @@ class _NavigationDockState extends State<NavigationDock>
     if (widget.preferences.material != oldWidget.preferences.material) {
       _motion.setLiquid(_isLiquid);
     }
-    if (widget.destinations.length != oldWidget.destinations.length) {
+    if (widget.preferences.style != oldWidget.preferences.style ||
+        widget.destinations.length != oldWidget.destinations.length) {
       _clearTouch();
       _jump(widget.selectedIndex);
-    } else if (_pointer == null &&
+    } else if (widget.preferences.style == DockStyle.floating &&
+        _pointer == null &&
         widget.selectedIndex != oldWidget.selectedIndex) {
       _moveLens(widget.selectedIndex.toDouble());
     }
@@ -190,14 +188,11 @@ class _NavigationDockState extends State<NavigationDock>
     double leftEdge,
     Widget buttons,
   ) {
-    final classic = widget.preferences.style == DockStyle.classic;
     final liquid = _isLiquid;
     final lift = liquid ? _motion.lift.clamp(0.0, 1.05) : 0.0;
     final stretch = liquid ? _motion.stretch.clamp(-.05, .22) : 0.0;
     final drag = (_touch.dx - _downAt.dx) / width;
-    final pull = (classic || !liquid)
-        ? 0.0
-        : (drag * 8).clamp(-2.5, 2.5) * lift;
+    final pull = (drag * 8).clamp(-2.5, 2.5) * lift;
     final center = leftEdge + (_motion.position + .5) * pitch;
     final rest = Rect.fromCenter(
       center: Offset(center, barHeight / 2),
@@ -233,7 +228,6 @@ class _NavigationDockState extends State<NavigationDock>
         lift: lift,
         touch: _touch - Offset(pull, 0),
         leftEdge: leftEdge,
-        style: widget.preferences.style,
         material: widget.preferences.material,
         opacity: widget.preferences.opacity,
         child: buttons,
@@ -241,87 +235,100 @@ class _NavigationDockState extends State<NavigationDock>
     );
   }
 
+  Widget _classicBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final media = MediaQuery.of(context);
+    final padding = widget.preview
+        ? EdgeInsets.zero
+        : media.padding.copyWith(top: 0, bottom: widget.bottomInset);
+    final frosted = widget.preferences.material == DockMaterial.frosted;
+    final opacity =
+        media.highContrast || (frosted && !TickerMode.valuesOf(context).enabled)
+        ? 1.0
+        : widget.preferences.opacity;
+    final bar = Theme(
+      data: theme.copyWith(splashFactory: NoSplash.splashFactory),
+      child: NavigationBar(
+        height: NavigationDock._classicHeight,
+        indicatorColor: Colors.transparent,
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        backgroundColor: colors.surfaceContainer.withValues(alpha: opacity),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return theme.textTheme.labelMedium?.copyWith(
+            fontSize: 12,
+            height: 1.33,
+            letterSpacing: .5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? colors.onSurface : colors.onSurfaceVariant,
+          );
+        }),
+        selectedIndex: widget.selectedIndex,
+        onDestinationSelected: widget.onSelected,
+        destinations: widget.destinations,
+      ),
+    );
+    return ClipRect(
+      child: BackdropFilter(
+        enabled: frosted && opacity < .995,
+        filter: DockGlass.frostedBlur,
+        child: MediaQuery(
+          data: media.copyWith(padding: padding),
+          child: bar,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.preferences.style == DockStyle.classic) {
+      return _classicBar(context);
+    }
     final count = widget.destinations.length;
     assert(count >= 2);
-    final classic = widget.preferences.style == DockStyle.classic;
     final padding = widget.preview
         ? EdgeInsets.zero
         : MediaQuery.paddingOf(context);
     final barHeight = NavigationDock._barHeight(context);
-    final extraBottom = classic && !widget.preview ? widget.bottomInset : 0.0;
-    final dockHeight = barHeight + extraBottom;
-    final watchTranslation =
-        widget.preferences.material == DockMaterial.liquidGlass &&
-        widget.translation != null;
+    final Listenable? translation = widget.preview
+        ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
+        : widget.translation;
 
     final dockBox = RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
-          final double leftEdge;
-          final double rightEdge;
-          final double pitch;
-          if (classic) {
-            final minLeft = NavigationDock._classicMinSideGap + padding.left;
-            final minRight = NavigationDock._classicMinSideGap + padding.right;
-            final available = math.max(0.0, width - minLeft - minRight);
-            pitch = math.min(
-              NavigationDock._classicMaxItemWidth,
-              available / count,
-            );
-            final groupWidth = pitch * count;
-            leftEdge = minLeft + (available - groupWidth) / 2;
-            rightEdge = width - leftEdge - groupWidth;
-          } else {
-            leftEdge = _inset;
-            rightEdge = _inset;
-            pitch = (width - leftEdge - rightEdge) / count;
-          }
+          final pitch = (width - 2 * _inset) / count;
           if (pitch < 12) return const SizedBox.shrink();
           return Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) {
-              final point = event.localPosition;
-              if (classic &&
-                  (point.dx < leftEdge ||
-                      point.dx >= width - rightEdge ||
-                      point.dy >= barHeight)) {
-                return;
-              }
-              _down(event, pitch, leftEdge);
-            },
-            onPointerMove: (event) => _move(event, pitch, leftEdge),
-            onPointerUp: (event) => _release(event, pitch, leftEdge),
-            onPointerCancel: (event) => _release(event, pitch, leftEdge),
+            onPointerDown: (event) => _down(event, pitch, _inset),
+            onPointerMove: (event) => _move(event, pitch, _inset),
+            onPointerUp: (event) => _release(event, pitch, _inset),
+            onPointerCancel: (event) => _release(event, pitch, _inset),
             child: AnimatedBuilder(
-              animation: watchTranslation
-                  ? Listenable.merge([_motion, widget.translation])
+              animation: _isLiquid && translation != null
+                  ? Listenable.merge([_motion, translation])
                   : _motion,
               builder: (context, child) =>
-                  _glass(width, pitch, barHeight, leftEdge, child!),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: SizedBox(
-                  height: barHeight,
-                  child: Padding(
-                    padding: EdgeInsets.only(left: leftEdge, right: rightEdge),
-                    child: Row(
-                      children: [
-                        for (final (index, item) in widget.destinations.indexed)
-                          Expanded(
-                            child: _DockButton(
-                              key: item.key,
-                              item: item,
-                              active: _highlighted == index,
-                              selected: widget.selectedIndex == index,
-                              onTap: () => widget.onSelected(index),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  _glass(width, pitch, barHeight, _inset, child!),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _inset),
+                child: Row(
+                  children: [
+                    for (final (index, item) in widget.destinations.indexed)
+                      Expanded(
+                        child: _DockButton(
+                          key: item.key,
+                          item: item,
+                          active: _highlighted == index,
+                          selected: widget.selectedIndex == index,
+                          onTap: () => widget.onSelected(index),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -332,33 +339,22 @@ class _NavigationDockState extends State<NavigationDock>
 
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
-      child: classic
-          ? Padding(
-              padding: const EdgeInsets.only(top: DockGlass.bleed),
-              child: SizedBox(
-                width: double.infinity,
-                height: dockHeight,
-                child: dockBox,
-              ),
-            )
-          : Padding(
-              padding: EdgeInsets.fromLTRB(
-                NavigationDock._floatingSideGap + padding.left,
-                DockGlass.bleed,
-                NavigationDock._floatingSideGap + padding.right,
-                widget.preview
-                    ? NavigationDock._bottomGap
-                    : NavigationDock._bottomGap + padding.bottom,
-              ),
-              child: Center(
-                heightFactor: 1,
-                child: SizedBox(
-                  width: count * NavigationDock._floatingItemWidth + 2 * _inset,
-                  height: barHeight,
-                  child: dockBox,
-                ),
-              ),
-            ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          NavigationDock._floatingSideGap + padding.left,
+          DockGlass.bleed,
+          NavigationDock._floatingSideGap + padding.right,
+          NavigationDock._bottomGap + padding.bottom,
+        ),
+        child: Center(
+          heightFactor: 1,
+          child: SizedBox(
+            width: count * NavigationDock._floatingItemWidth + 2 * _inset,
+            height: barHeight,
+            child: dockBox,
+          ),
+        ),
+      ),
     );
   }
 }

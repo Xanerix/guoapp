@@ -10,6 +10,7 @@ import '../../theme_color.dart';
 import '../app_scope.dart';
 import '../shell/navigation_dock.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/frosted_header.dart';
 import '../widgets/group_card.dart';
@@ -399,6 +400,55 @@ class _DockSectionState extends State<_DockSection> {
     saveSetting(context, () => widget.store.setDockPreferences(next));
   }
 
+  Widget _materials(DockPreferences prefs) {
+    final floating = prefs.style == DockStyle.floating;
+    Widget option(DockMaterial material, String label) => _MaterialButton(
+      label: label,
+      selected: prefs.material == material,
+      onTap: () {
+        setState(() => _draftOpacity = null);
+        _save(prefs.copyWith(material: material));
+      },
+    );
+
+    const gap = 8.0;
+    return LayoutBuilder(
+      builder: (context, constraints) => TweenAnimationBuilder<double>(
+        tween: Tween(end: floating ? 1.0 : 0.0),
+        duration: Motion.of(context, const Duration(milliseconds: 200)),
+        curve: Curves.easeOutCubic,
+        builder: (context, visibility, child) => Row(
+          children: [
+            Expanded(child: option(DockMaterial.solid, tr('纯色'))),
+            const SizedBox(width: gap),
+            Expanded(child: option(DockMaterial.frosted, tr('磨砂'))),
+            if (visibility > 0)
+              ClipRect(
+                child: Align(
+                  widthFactor: visibility,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Opacity(opacity: visibility, child: child),
+                ),
+              ),
+          ],
+        ),
+        child: IgnorePointer(
+          ignoring: !floating,
+          child: ExcludeFocus(
+            excluding: !floating,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: gap),
+              child: SizedBox(
+                width: (constraints.maxWidth - 2 * gap) / 3,
+                child: option(DockMaterial.liquidGlass, tr('液态玻璃')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = widget.store.dockPreferences;
@@ -468,26 +518,7 @@ class _DockSectionState extends State<_DockSection> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-          child: Row(
-            spacing: 8,
-            children: [
-              for (final option in const [
-                (DockMaterial.solid, '默认'),
-                (DockMaterial.frosted, '磨砂半透明'),
-                (DockMaterial.liquidGlass, '液态玻璃'),
-              ])
-                Expanded(
-                  child: _MaterialButton(
-                    label: tr(option.$2),
-                    selected: prefs.material == option.$1,
-                    onTap: () {
-                      setState(() => _draftOpacity = null);
-                      _save(prefs.copyWith(material: option.$1));
-                    },
-                  ),
-                ),
-            ],
-          ),
+          child: _materials(prefs),
         ),
         SliderTile(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),

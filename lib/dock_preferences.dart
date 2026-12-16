@@ -11,15 +11,19 @@ const dockDefaultLiquidGlassOpacity = 0.70;
 class DockPreferences {
   const DockPreferences({
     this.style = DockStyle.floating,
-    this.material = DockMaterial.liquidGlass,
+    this.floatingMaterial = DockMaterial.liquidGlass,
+    DockMaterial classicMaterial = DockMaterial.frosted,
     this.autoHide = true,
     this.solidOpacity = dockDefaultSolidOpacity,
     this.frostedOpacity = dockDefaultFrostedOpacity,
     this.liquidGlassOpacity = dockDefaultLiquidGlassOpacity,
-  });
+  }) : classicMaterial = classicMaterial == DockMaterial.liquidGlass
+           ? DockMaterial.frosted
+           : classicMaterial;
 
   final DockStyle style;
-  final DockMaterial material;
+  final DockMaterial floatingMaterial;
+  final DockMaterial classicMaterial;
   final bool autoHide;
   final double solidOpacity;
   final double frostedOpacity;
@@ -30,6 +34,9 @@ class DockPreferences {
     DockMaterial.frosted => frostedOpacity,
     DockMaterial.liquidGlass => liquidGlassOpacity,
   };
+
+  DockMaterial get material =>
+      style == DockStyle.floating ? floatingMaterial : classicMaterial;
 
   double get opacity => opacityFor(material);
 
@@ -63,7 +70,12 @@ class DockPreferences {
     double? liquidGlassOpacity,
   }) => DockPreferences(
     style: style ?? this.style,
-    material: material ?? this.material,
+    floatingMaterial: (style ?? this.style) == DockStyle.floating
+        ? material ?? floatingMaterial
+        : floatingMaterial,
+    classicMaterial: (style ?? this.style) == DockStyle.classic
+        ? material ?? classicMaterial
+        : classicMaterial,
     autoHide: autoHide ?? this.autoHide,
     solidOpacity: solidOpacity == null
         ? this.solidOpacity
@@ -76,30 +88,42 @@ class DockPreferences {
         : _clampOpacity(liquidGlassOpacity),
   );
 
-  factory DockPreferences.fromJson(Map<String, dynamic> json) => DockPreferences(
-    style:
-        DockStyle.values.asNameMap()[json['style']] ?? DockStyle.floating,
-    material:
-        DockMaterial.values.asNameMap()[json['material']] ??
-        DockMaterial.liquidGlass,
-    autoHide: switch (json['autoHide']) {
-      final bool value => value,
-      _ => true,
-    },
-    solidOpacity: _readOpacity(json['solidOpacity'], dockDefaultSolidOpacity),
-    frostedOpacity: _readOpacity(
-      json['frostedOpacity'],
-      dockDefaultFrostedOpacity,
-    ),
-    liquidGlassOpacity: _readOpacity(
-      json['liquidGlassOpacity'],
-      dockDefaultLiquidGlassOpacity,
-    ),
-  );
+  factory DockPreferences.fromJson(Map<String, dynamic> json) {
+    final style =
+        DockStyle.values.asNameMap()[json['style']] ?? DockStyle.floating;
+    final materials = DockMaterial.values.asNameMap();
+    final legacy = materials[json['material']];
+    return DockPreferences(
+      style: style,
+      floatingMaterial:
+          materials[json['floatingMaterial']] ??
+          (style == DockStyle.floating ? legacy : null) ??
+          DockMaterial.liquidGlass,
+      classicMaterial:
+          materials[json['classicMaterial']] ??
+          (style == DockStyle.classic ? legacy : null) ??
+          DockMaterial.frosted,
+      autoHide: switch (json['autoHide']) {
+        final bool value => value,
+        _ => true,
+      },
+      solidOpacity: _readOpacity(json['solidOpacity'], dockDefaultSolidOpacity),
+      frostedOpacity: _readOpacity(
+        json['frostedOpacity'],
+        dockDefaultFrostedOpacity,
+      ),
+      liquidGlassOpacity: _readOpacity(
+        json['liquidGlassOpacity'],
+        dockDefaultLiquidGlassOpacity,
+      ),
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'style': style.name,
     'material': material.name,
+    'floatingMaterial': floatingMaterial.name,
+    'classicMaterial': classicMaterial.name,
     'autoHide': autoHide,
     'solidOpacity': solidOpacity,
     'frostedOpacity': frostedOpacity,
@@ -112,10 +136,17 @@ class DockPreferences {
         !DockStyle.values.asNameMap().containsKey(raw['style'])) {
       return false;
     }
-    if (raw.containsKey('material') &&
-        !DockMaterial.values.asNameMap().containsKey(raw['material'])) {
-      return false;
+    final materials = DockMaterial.values.asNameMap();
+    for (final key in const [
+      'material',
+      'floatingMaterial',
+      'classicMaterial',
+    ]) {
+      if (raw.containsKey(key) && !materials.containsKey(raw[key])) {
+        return false;
+      }
     }
+    if (raw['classicMaterial'] == DockMaterial.liquidGlass.name) return false;
     if (raw.containsKey('autoHide') && raw['autoHide'] is! bool) {
       return false;
     }
@@ -136,7 +167,8 @@ class DockPreferences {
       identical(this, other) ||
       other is DockPreferences &&
           style == other.style &&
-          material == other.material &&
+          floatingMaterial == other.floatingMaterial &&
+          classicMaterial == other.classicMaterial &&
           autoHide == other.autoHide &&
           solidOpacity == other.solidOpacity &&
           frostedOpacity == other.frostedOpacity &&
@@ -145,7 +177,8 @@ class DockPreferences {
   @override
   int get hashCode => Object.hash(
     style,
-    material,
+    floatingMaterial,
+    classicMaterial,
     autoHide,
     solidOpacity,
     frostedOpacity,

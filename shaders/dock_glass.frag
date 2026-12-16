@@ -14,7 +14,6 @@ uniform vec2 uLensHalf;
 uniform vec2 uFocusOffset;
 uniform float uPitch;
 uniform float uOpacity;
-uniform float uClassic;
 uniform float uLeftEdge;
 uniform sampler2D uScene;
 out vec4 fragColor;
@@ -63,26 +62,16 @@ void main() {
   vec2 halfSize = uSize * 0.5;
   vec2 local = point - halfSize;
   float radius = min(halfSize.x, halfSize.y);
-  bool classicBase = uClassic > 0.5 && uLens < 0.5;
-  float depth;
-  vec2 outward;
-  float band;
-  if (classicBase) {
-    depth = max(point.y, 0.0);
-    outward = vec2(0.0, -1.0);
-    band = min(halfSize.y, dockBand);
-  } else {
-    vec2 axis = halfSize - radius;
-    vec2 delta = local - clamp(local, -axis, axis);
-    float dist = length(delta);
-    if (dist > radius + 1.0) {
-      fragColor = vec4(0.0);
-      return;
-    }
-    depth = max(radius - dist, 0.0);
-    outward = delta / max(0.001, dist);
-    band = min(radius, mix(dockBand, 9.0, uLens));
+  vec2 axis = halfSize - radius;
+  vec2 delta = local - clamp(local, -axis, axis);
+  float dist = length(delta);
+  if (dist > radius + 1.0) {
+    fragColor = vec4(0.0);
+    return;
   }
+  float depth = max(radius - dist, 0.0);
+  vec2 outward = delta / max(0.001, dist);
+  float band = min(radius, mix(dockBand, 9.0, uLens));
   vec2 contact = (point - uTouch) / vec2(58.0, 46.0);
   float glow = uLift * exp(-dot(contact, contact));
   if (uLens < 0.5 && depth >= dockBand) {

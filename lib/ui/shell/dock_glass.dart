@@ -16,20 +16,24 @@ class DockGlass extends StatefulWidget {
     required this.lift,
     required this.touch,
     this.leftEdge = 4.0,
-    this.style = DockStyle.floating,
     this.material = DockMaterial.liquidGlass,
     this.opacity = dockDefaultLiquidGlassOpacity,
     required this.child,
   });
 
   static const bleed = 8.0;
+  static final frostedBlur = ui.ImageFilter.blur(
+    sigmaX: 14,
+    sigmaY: 14,
+    tileMode: ui.TileMode.clamp,
+  );
+
   final Rect selection;
   final Offset focusOffset;
   final Rect lens;
   final double lift;
   final Offset touch;
   final double leftEdge;
-  final DockStyle style;
   final DockMaterial material;
   final double opacity;
   final Widget child;
@@ -43,11 +47,6 @@ class _DockGlassState extends State<DockGlass> {
   static Future<ui.FragmentProgram> _loadProgram() =>
       _programCache ??= ui.FragmentProgram.fromAsset('shaders/dock_glass.frag');
   static final _frost = ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6);
-  static final _frostedBlur = ui.ImageFilter.blur(
-    sigmaX: 14,
-    sigmaY: 14,
-    tileMode: ui.TileMode.clamp,
-  );
   static final _diffusion = ui.ImageFilter.blur(sigmaX: 1.1, sigmaY: 1.1);
   static final _tilt = const EventChannel('duanju/dock_tilt')
       .receiveBroadcastStream()
@@ -132,7 +131,6 @@ class _DockGlassState extends State<DockGlass> {
     required double lift,
     required double ratio,
   }) {
-    final classic = widget.style == DockStyle.classic;
     final radius = BorderRadius.circular(999);
     final tint = dark ? const Color(0xff1c1e23) : Colors.white;
     final solidColor = dark
@@ -154,7 +152,6 @@ class _DockGlassState extends State<DockGlass> {
           dark: dark,
           lens: lens,
           opacity: opacity,
-          classic: classic,
           leftEdge: widget.leftEdge,
         ),
         child: const SizedBox.expand(),
@@ -163,11 +160,13 @@ class _DockGlassState extends State<DockGlass> {
 
     final background = switch (widget.material) {
       DockMaterial.solid => ColoredBox(
-        color: contrast ? colors.surface : solidColor.withValues(alpha: opacity),
+        color: contrast
+            ? colors.surface
+            : solidColor.withValues(alpha: opacity),
       ),
       DockMaterial.frosted => BackdropFilter(
         enabled: active && !contrast && opacity < .995,
-        filter: _frostedBlur,
+        filter: DockGlass.frostedBlur,
         child: ColoredBox(
           color: contrast || !active
               ? colors.surface
@@ -214,7 +213,7 @@ class _DockGlassState extends State<DockGlass> {
           ),
         ),
         RepaintBoundary(child: widget.child),
-        if (!classic && !glass)
+        if (!glass)
           IgnorePointer(
             child: DecoratedBox(
               decoration: ShapeDecoration(
@@ -227,38 +226,19 @@ class _DockGlassState extends State<DockGlass> {
       ],
     );
 
-    final shell = classic
-        ? DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: glass
-                  ? null
-                  : Border(
-                      top: BorderSide(
-                        color: contrast
-                            ? colors.onSurface
-                            : colors.outlineVariant.withValues(
-                                alpha: dark ? .35 : .60,
-                              ),
-                        width: contrast ? 1 : .5,
-                      ),
-                    ),
-            ),
-            child: ClipRect(child: innerContent),
-          )
-        : DecoratedBox(
-            decoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              shadows: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? .32 : .14),
-                  blurRadius: 12,
-                  blurStyle: BlurStyle.outer,
-                ),
-              ],
-            ),
-            child: ClipRRect(borderRadius: radius, child: innerContent),
-          );
+    final shell = DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? .32 : .14),
+            blurRadius: 12,
+            blurStyle: BlurStyle.outer,
+          ),
+        ],
+      ),
+      child: ClipRRect(borderRadius: radius, child: innerContent),
+    );
 
     return Stack(
       clipBehavior: Clip.none,
@@ -393,7 +373,6 @@ class _Refraction implements ImageFilterConfig {
     required this.dark,
     required this.lens,
     required this.opacity,
-    required this.classic,
     required this.leftEdge,
   });
 
@@ -409,7 +388,6 @@ class _Refraction implements ImageFilterConfig {
   final bool dark;
   final bool lens;
   final double opacity;
-  final bool classic;
   final double leftEdge;
 
   @override
@@ -444,8 +422,7 @@ class _Refraction implements ImageFilterConfig {
       ..setFloat(19, focusOffset.dy)
       ..setFloat(20, pitch)
       ..setFloat(21, opacity)
-      ..setFloat(22, classic && !lens ? 1 : 0)
-      ..setFloat(23, leftEdge);
+      ..setFloat(22, leftEdge);
     final refraction = ui.ImageFilter.shader(shader);
     if (lens) return refraction;
     return ui.ImageFilter.compose(
