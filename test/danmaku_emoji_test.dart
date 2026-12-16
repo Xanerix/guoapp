@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,7 +62,7 @@ void main() {
   });
 
   testWidgets('表情资源都能被打包加载', (tester) async {
-    for (final codepoint in danmakuEmojiCodepoints.values) {
+    for (final codepoint in danmakuEmojiCodepoints.values.toSet()) {
       final data = await rootBundle.load('assets/danmaku_emoji/$codepoint.png');
       expect(data.lengthInBytes, greaterThan(0), reason: '缺少 $codepoint.png');
     }
@@ -75,5 +77,27 @@ void main() {
         reason: '表情 ${entry.key} 未正确映射',
       );
     }
+  });
+
+  test('新增红果高频表情可解析且资源无冗余', () {
+    final segments = parseDanmakuSegments('小伙子国家需要你[懂了][石化][送心][舔屏][你细品]');
+    expect(segments.length, 6);
+    expect(segments.first.text, '小伙子国家需要你');
+    expect(segments.skip(1).map((segment) => segment.asset).toList(), [
+      'assets/danmaku_emoji/1f913.png',
+      'assets/danmaku_emoji/1f5ff.png',
+      'assets/danmaku_emoji/1faf6.png',
+      'assets/danmaku_emoji/1f60b.png',
+      'assets/danmaku_emoji/1f375.png',
+    ]);
+
+    final mapped = danmakuEmojiCodepoints.values.toSet();
+    final files = Directory('assets/danmaku_emoji')
+        .listSync()
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.png'))
+        .map((file) => file.uri.pathSegments.last.replaceAll('.png', ''))
+        .toSet();
+    expect(files, equals(mapped));
   });
 }
