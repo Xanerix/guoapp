@@ -24,6 +24,9 @@ const float dockBand = 12.0;
 
 vec3 sampleScene(vec2 point) {
   vec2 uv = (point + uOrigin) * uRatio / uTextureSize;
+#ifdef IMPELLER_TARGET_OPENGLES
+  uv.y = 1.0 - uv.y;
+#endif
   return texture(uScene, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
 }
 
@@ -35,26 +38,23 @@ vec3 substrate(vec2 p, vec2 bend, float depth, float glow) {
   float legibility = interior * (0.34 + 0.66 * nearTab);
   float curve = 1.0 - min(1.0, depth / dockBand);
   vec2 q = p - local * vec2(0.028 + 0.068 * curve * curve, 0.075) + bend * 9.5;
+  float low = clamp((uOpacity - 0.20) / 0.50, 0.0, 1.0);
   vec3 scene = sampleScene(q);
   if (legibility > 0.0) {
     vec2 a = vec2(1.6, 1.6);
     vec2 b = vec2(-1.6, 1.6);
     vec3 soft = sampleScene(q - a) + sampleScene(q + a)
               + sampleScene(q - b) + sampleScene(q + b);
-    scene = mix(scene, soft * 0.25, mix(0.30, 0.72, clamp((uOpacity - 0.20) / 0.50, 0.0, 1.0)) * legibility);
+    scene = mix(scene, soft * 0.25, mix(0.30, 0.72, low) * legibility);
   }
-  float low = clamp((uOpacity - 0.20) / 0.50, 0.0, 1.0);
   float high = clamp((uOpacity - 0.70) / 0.30, 0.0, 1.0);
   float brightness = dot(scene, luma);
   vec3 color = mix(vec3(brightness), scene, 1.12);
-  if (uDark > 0.5) {
-    float density = mix(0.06, 0.30 + 0.48 * brightness, legibility) * mix(0.25, 1.0, low);
-    color = mix(color, vec3(0.105, 0.115, 0.135), density);
-  }
-  if (high > 0.0) {
-    vec3 solidTint = mix(vec3(0.97, 0.98, 0.99), vec3(0.105, 0.115, 0.135), uDark);
-    color = mix(color, solidTint, high * 0.92);
-  }
+  vec3 tint = mix(vec3(0.97, 0.98, 0.99), vec3(0.105, 0.115, 0.135), uDark);
+  float density = uDark > 0.5
+      ? mix(0.06, 0.30 + 0.48 * brightness, legibility)
+      : mix(0.02, 0.16, legibility);
+  color = mix(color, tint, mix(density * mix(0.25, 1.0, low), 1.0, high));
   return mix(color, vec3(1.0), glow * 0.09);
 }
 

@@ -232,14 +232,7 @@ class AppearanceSettings extends StatelessWidget {
         if (box.maxWidth < 920) {
           return Column(
             spacing: gap,
-            children: [
-              theme,
-              palette,
-              ?dock,
-              ?header,
-              interface,
-              content,
-            ],
+            children: [theme, palette, ?dock, ?header, interface, content],
           );
         }
         return Row(
@@ -499,16 +492,13 @@ class _DockSectionState extends State<_DockSection> {
         SliderTile(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
           title: tr('不透明度'),
-          value: previewPrefs.opacity,
+          value: prefs.opacity,
           min: dockOpacityMin,
           max: dockOpacityMax,
-          divisions: 16,
+          divisions: 80,
           label: (value) => '${(value * 100).round()}%',
           onPreview: (value) => setState(() => _draftOpacity = value),
-          onChanged: (value) {
-            setState(() => _draftOpacity = null);
-            _save(prefs.withOpacity(value));
-          },
+          onChanged: (value) => _save(prefs.withOpacity(value)),
         ),
         SwitchTile(
           title: tr('滚动时自动收起底栏'),
@@ -773,16 +763,13 @@ class _HeaderSectionState extends State<_HeaderSection> {
           SliderTile(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
             title: tr('不透明度'),
-            value: previewPrefs.opacity,
+            value: prefs.opacity,
             min: headerOpacityMin,
             max: headerOpacityMax,
-            divisions: 16,
+            divisions: 80,
             label: (value) => '${(value * 100).round()}%',
             onPreview: (value) => setState(() => _draftOpacity = value),
-            onChanged: (value) {
-              setState(() => _draftOpacity = null);
-              _save(prefs.copyWith(opacity: value));
-            },
+            onChanged: (value) => _save(prefs.copyWith(opacity: value)),
           ),
       ],
     );

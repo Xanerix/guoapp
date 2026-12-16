@@ -43,9 +43,7 @@ class _FrostedPageHeaderState extends State<FrostedPageHeader> {
   }
 
   void _ensureShaderLoaded() {
-    if (_pass != null ||
-        _loading ||
-        !ui.ImageFilter.isShaderFilterSupported) {
+    if (_pass != null || _loading || !ui.ImageFilter.isShaderFilterSupported) {
       return;
     }
     _loading = true;
@@ -165,7 +163,7 @@ class _FrostedPageHeaderState extends State<FrostedPageHeader> {
           right: 0,
           top: 0,
           bottom: contrast ? 0 : -widget.feather,
-          child: IgnorePointer(child: ClipRect(child: background)),
+          child: AbsorbPointer(child: ClipRect(child: background)),
         ),
         Padding(
           padding: EdgeInsets.only(top: widget.topInset),

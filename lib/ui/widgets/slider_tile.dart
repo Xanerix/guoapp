@@ -25,7 +25,7 @@ class SliderTile extends StatefulWidget {
   final int? divisions;
   final String Function(double value)? label;
   final ValueChanged<double> onChanged;
-  final ValueChanged<double>? onPreview;
+  final ValueChanged<double?>? onPreview;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -108,9 +108,9 @@ class _SliderTileState extends State<SliderTile> {
                     },
                     onChangeEnd: (next) {
                       _dragging = false;
+                      widget.onPreview?.call(null);
                       if (next == widget.value) {
                         setState(() => _draft = null);
-                        widget.onPreview?.call(next);
                       } else {
                         widget.onChanged(next);
                       }

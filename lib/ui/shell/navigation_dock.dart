@@ -54,11 +54,8 @@ class _NavigationDockState extends State<NavigationDock>
     with SingleTickerProviderStateMixin {
   static const _inset = 4.0;
   bool get _isLiquid => widget.preferences.material == DockMaterial.liquidGlass;
-  late final _motion = DockMotion(
-    this,
-    widget.selectedIndex,
-    liquid: _isLiquid,
-  )..addListener(_syncHighlight);
+  late final _motion = DockMotion(this, widget.selectedIndex, liquid: _isLiquid)
+    ..addListener(_syncHighlight);
   late int _highlighted = widget.selectedIndex;
   int? _pointer;
   Offset _downAt = Offset.zero;
@@ -198,7 +195,9 @@ class _NavigationDockState extends State<NavigationDock>
     final lift = liquid ? _motion.lift.clamp(0.0, 1.05) : 0.0;
     final stretch = liquid ? _motion.stretch.clamp(-.05, .22) : 0.0;
     final drag = (_touch.dx - _downAt.dx) / width;
-    final pull = (classic || !liquid) ? 0.0 : (drag * 8).clamp(-2.5, 2.5) * lift;
+    final pull = (classic || !liquid)
+        ? 0.0
+        : (drag * 8).clamp(-2.5, 2.5) * lift;
     final center = leftEdge + (_motion.position + .5) * pitch;
     final rest = Rect.fromCenter(
       center: Offset(center, barHeight / 2),
@@ -283,7 +282,16 @@ class _NavigationDockState extends State<NavigationDock>
           if (pitch < 12) return const SizedBox.shrink();
           return Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) => _down(event, pitch, leftEdge),
+            onPointerDown: (event) {
+              final point = event.localPosition;
+              if (classic &&
+                  (point.dx < leftEdge ||
+                      point.dx >= width - rightEdge ||
+                      point.dy >= barHeight)) {
+                return;
+              }
+              _down(event, pitch, leftEdge);
+            },
             onPointerMove: (event) => _move(event, pitch, leftEdge),
             onPointerUp: (event) => _release(event, pitch, leftEdge),
             onPointerCancel: (event) => _release(event, pitch, leftEdge),
@@ -345,8 +353,7 @@ class _NavigationDockState extends State<NavigationDock>
               child: Center(
                 heightFactor: 1,
                 child: SizedBox(
-                  width:
-                      count * NavigationDock._floatingItemWidth + 2 * _inset,
+                  width: count * NavigationDock._floatingItemWidth + 2 * _inset,
                   height: barHeight,
                   child: dockBox,
                 ),

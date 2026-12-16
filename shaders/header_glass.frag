@@ -17,6 +17,9 @@ const float twoPi = 6.2831853;
 
 vec3 sampleScene(vec2 point) {
   vec2 uv = (point + uOrigin) * uRatio / uTextureSize;
+#ifdef IMPELLER_TARGET_OPENGLES
+  uv.y = 1.0 - uv.y;
+#endif
   return texture(uScene, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
 }
 
@@ -51,7 +54,8 @@ void main() {
   }
 
   float brightness = dot(blurred, luma);
-  vec3 color = mix(vec3(brightness), blurred, uDark > 0.5 ? 1.12 : 1.08);
+  float saturation = mix(1.0, uDark > 0.5 ? 1.12 : 1.08, tail);
+  vec3 color = mix(vec3(brightness), blurred, saturation);
   float alpha = clamp(uOpacity, 0.0, 1.0) * tintWeight;
   color = mix(color, uTint, alpha);
   fragColor = vec4(clamp(color, vec3(0.0), vec3(1.0)), 1.0);
