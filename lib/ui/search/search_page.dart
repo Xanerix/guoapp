@@ -28,17 +28,23 @@ class SearchPage extends StatefulWidget {
     required this.store,
     required this.source,
     this.query = '',
+    this.tag = '',
+    this.seed,
   });
   final LocalStore store;
   final SourceSite source;
   final String query;
+  final String tag;
+  final Drama? seed;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends State<SearchPage> {
-  late final _controller = TextEditingController(text: widget.query);
+  late final _controller = TextEditingController(
+    text: widget.tag.trim().isEmpty ? widget.query : widget.tag.trim(),
+  );
   final _focus = FocusNode();
   late final _translationListenable = Listenable.merge([
     contentTranslation.active,
@@ -52,6 +58,7 @@ class _SearchPageState extends State<SearchPage> {
   late SourceCatalog _catalog;
   DramaFeed? _results;
   String _submitted = '';
+  late String _tag = widget.tag.trim();
   String _category = CatalogCategory.all.id;
   List<String> _suggestions = const [];
   Timer? _debounce;
@@ -66,7 +73,9 @@ class _SearchPageState extends State<SearchPage> {
     _ready = true;
     _repository = AppScope.of(context).repository;
     _catalog = SourceCatalog(_repository, widget.source);
-    if (widget.query.trim().isNotEmpty) _submit(widget.query);
+    if (widget.seed case final seed?) _catalog.remember([seed]);
+    final query = _tag.isEmpty ? widget.query : _tag;
+    if (query.trim().isNotEmpty) _submit(query);
   }
 
   @override
@@ -87,9 +96,11 @@ class _SearchPageState extends State<SearchPage> {
 
   void _loadResults(String query, String category) {
     _results?.dispose();
+    final tag = _tag;
     final results = _results = DramaFeed(
-      load: (page, _) =>
-          _catalog.search(query, page: page, category: category),
+      load: (page, _) => tag.isEmpty
+          ? _catalog.search(query, page: page, category: category)
+          : _catalog.searchTag(tag, page: page),
     )..addListener(() => setState(() {}));
     unawaited(results.reload());
   }
@@ -97,15 +108,18 @@ class _SearchPageState extends State<SearchPage> {
   void _submit(String text) {
     final query = text.trim();
     if (query.isEmpty) return;
+    if (_tag.isNotEmpty && query != _tag) _tag = '';
     _controller.text = query;
     _focus.unfocus();
     _debounce?.cancel();
     _suggestion++;
-    unawaited(
-      widget.store
-          .rememberSearch(query, source: widget.source.id)
-          .catchError((Object _) {}),
-    );
+    if (_tag.isEmpty) {
+      unawaited(
+        widget.store
+            .rememberSearch(query, source: widget.source.id)
+            .catchError((Object _) {}),
+      );
+    }
     _loadResults(query, _category);
     setState(() {
       _submitted = query;
@@ -121,6 +135,51 @@ class _SearchPageState extends State<SearchPage> {
     }
     setState(() {});
   }
+
+  void _clearTag() {
+    setState(() => _tag = '');
+    if (_controller.text.trim().isNotEmpty) {
+      _submit(_controller.text);
+    } else {
+      _results?.dispose();
+      setState(() {
+        _results = null;
+        _submitted = '';
+      });
+    }
+  }
+
+  Widget _tagFilter(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(
+      horizontal: AppScope.of(context).television ? televisionInset : 16,
+      vertical: 8,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            InputChip(
+              label: Text(tr('标签：{0}', [_tag])),
+              onDeleted: _clearTag,
+              deleteButtonTooltipMessage: tr('移除标签筛选'),
+            ),
+            Text(tr('在 {0} 中查找相同标签', [widget.source.name])),
+          ],
+        ),
+        if (_catalog.tagSearchLimited)
+          Text(
+            tr('当前显示已加载内容中的同标签剧集'),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+      ],
+    ),
+  );
 
   String _categoryName(CatalogCategory tab) =>
       tab.id == CatalogCategory.all.id ? tr(tab.name) : tab.name;
@@ -182,7 +241,7 @@ class _SearchPageState extends State<SearchPage> {
     _debounce?.cancel();
     final query = text.trim();
     final generation = ++_suggestion;
-    if (!widget.source.searchSuggestions || query.isEmpty) {
+    if (!widget.source.searchSuggestions || query.isEmpty || query == _tag) {
       setState(() => _suggestions = const []);
       return;
     }
@@ -204,7 +263,7 @@ class _SearchPageState extends State<SearchPage> {
       hint: tr('在 {0} 中搜索', [widget.source.name]),
       controller: _controller,
       focusNode: _focus,
-      autofocus: widget.query.isEmpty,
+      autofocus: _tag.isEmpty && widget.query.isEmpty,
       onChanged: _changed,
       onSubmitted: _submit,
       letterKeyboard: widget.store.televisionKeyboard,
@@ -212,7 +271,7 @@ class _SearchPageState extends State<SearchPage> {
           ? (query) => _repository.suggestions(widget.source.id, query)
           : null,
     );
-    final tabs = _categoryTabs(context);
+    final tabs = _tag.isEmpty ? _categoryTabs(context) : _tagFilter(context);
     if (AppScope.of(context).television) {
       return Scaffold(
         body: Column(
@@ -303,9 +362,13 @@ class _SearchPageState extends State<SearchPage> {
       }
       return StatusView(
         key: const ValueKey('empty'),
-        title: tr('没有找到「{0}」', [_submitted]),
-        message: tr('换个关键词试试'),
+        title: _tag.isEmpty
+            ? tr('没有找到「{0}」', [_submitted])
+            : tr('没有找到标签为「{0}」的剧集', [_tag]),
+        message: _tag.isEmpty ? tr('换个关键词试试') : tr('尝试其他标签或移除标签筛选'),
         icon: Icons.search_off_rounded,
+        action: _tag.isNotEmpty && results.hasMore ? tr('继续查找') : null,
+        onAction: _tag.isNotEmpty && results.hasMore ? results.loadMore : null,
       );
     }
     final inset = television
@@ -314,7 +377,7 @@ class _SearchPageState extends State<SearchPage> {
         ? 16.0
         : 24.0;
     return ListenableBuilder(
-      key: ValueKey(('results', _submitted, _category)),
+      key: ValueKey(('results', _submitted, _category, _tag)),
       listenable: widget.store,
       builder: (context, _) => AutoLoadMore(
         feed: results,
