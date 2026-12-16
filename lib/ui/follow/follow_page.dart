@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../app_language.dart';
 import '../../follow_list.dart';
 import '../../follow_updater.dart';
+import '../../header_preferences.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
@@ -13,6 +14,7 @@ import '../settings/settings_rows.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/frosted_header.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pull_refresh.dart';
@@ -407,33 +409,73 @@ class _FollowPageState extends State<FollowPage> {
 
   Widget _phone(BuildContext context, _View view) {
     final selection = view.selection;
-    return Scaffold(
-      body: SafeArea(
+    final headerPrefs = widget.store.headerPreferences;
+    final frosted = headerPrefs.style == HeaderStyle.frostedGradient;
+    final titleHeader = FadeSwitcher(
+      child: selection == null
+          ? PageHeader(
+              key: const ValueKey(false),
+              title: tr('追剧'),
+              actions: [
+                ?_refreshButtonFor(view, icon: false),
+                _editButtonFor(view, icon: false),
+              ],
+            )
+          : PageHeader(
+              key: const ValueKey(true),
+              title: tr('已选择 {0} 部', [selection.length]),
+              actions: [
+                _selectAll(view),
+                _textButton(tr('完成'), _finishEditing),
+              ],
+            ),
+    );
+    final Widget body;
+    if (frosted) {
+      final topInset = MediaQuery.paddingOf(context).top;
+      final headerExtent = topInset + PageHeader.phoneHeight;
+      body = SafeArea(
+        top: false,
+        bottom: false,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _content(
+              context,
+              view,
+              inset: 16,
+              top: headerExtent,
+              pullEdgeOffset: headerExtent,
+              header: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: _search(),
+                ),
+                ?_sources(view, inset: 16, scroll: true),
+              ],
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: FrostedPageHeader(
+                topInset: topInset,
+                opacity: headerPrefs.opacity,
+                child: titleHeader,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      body = SafeArea(
         bottom: false,
         child: _content(
           context,
           view,
           inset: 16,
           header: [
-            FadeSwitcher(
-              child: selection == null
-                  ? PageHeader(
-                      key: const ValueKey(false),
-                      title: tr('追剧'),
-                      actions: [
-                        ?_refreshButtonFor(view, icon: false),
-                        _editButtonFor(view, icon: false),
-                      ],
-                    )
-                  : PageHeader(
-                      key: const ValueKey(true),
-                      title: tr('已选择 {0} 部', [selection.length]),
-                      actions: [
-                        _selectAll(view),
-                        _textButton(tr('完成'), _finishEditing),
-                      ],
-                    ),
-            ),
+            titleHeader,
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: _search(),
@@ -441,7 +483,10 @@ class _FollowPageState extends State<FollowPage> {
             ?_sources(view, inset: 16, scroll: true),
           ],
         ),
-      ),
+      );
+    }
+    return Scaffold(
+      body: body,
       bottomNavigationBar: selection == null
           ? null
           : Padding(
@@ -598,6 +643,7 @@ class _FollowPageState extends State<FollowPage> {
     _View view, {
     required double inset,
     double top = 0,
+    double pullEdgeOffset = 0,
     required List<Widget> header,
   }) {
     final updated = [
@@ -736,7 +782,11 @@ class _FollowPageState extends State<FollowPage> {
       ],
     );
     return pullable
-        ? PullRefresh(onRefresh: () => _refresh(view.source), child: scroll)
+        ? PullRefresh(
+            edgeOffset: pullEdgeOffset,
+            onRefresh: () => _refresh(view.source),
+            child: scroll,
+          )
         : scroll;
   }
 

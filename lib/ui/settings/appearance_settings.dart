@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
 import '../../content_translation.dart';
+import '../../dock_preferences.dart';
+import '../../header_preferences.dart';
 import '../../local_store.dart';
 import '../../page_animation.dart';
 import '../../theme_color.dart';
 import '../app_scope.dart';
+import '../shell/navigation_dock.dart';
 import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/frosted_header.dart';
 import '../widgets/group_card.dart';
+import '../widgets/slider_tile.dart';
 import 'settings_rows.dart';
 import 'translation_tile.dart';
 
@@ -215,13 +220,26 @@ class AppearanceSettings extends StatelessWidget {
           ),
       ],
     );
+    final dock = AppScope.formFactorOf(context) == FormFactor.phone
+        ? _DockSection(store: store)
+        : null;
+    final header = AppScope.formFactorOf(context) == FormFactor.phone
+        ? _HeaderSection(store: store)
+        : null;
     return LayoutBuilder(
       builder: (context, box) {
         final gap = (box.maxWidth * .016).clamp(12.0, 32.0);
         if (box.maxWidth < 920) {
           return Column(
             spacing: gap,
-            children: [theme, palette, interface, content],
+            children: [
+              theme,
+              palette,
+              ?dock,
+              ?header,
+              interface,
+              content,
+            ],
           );
         }
         return Row(
@@ -230,7 +248,10 @@ class AppearanceSettings extends StatelessWidget {
           children: [
             Expanded(
               flex: 6,
-              child: Column(spacing: gap, children: [theme, palette]),
+              child: Column(
+                spacing: gap,
+                children: [theme, palette, ?dock, ?header],
+              ),
             ),
             Expanded(
               flex: 5,
@@ -364,6 +385,560 @@ class _ModePreview extends StatelessWidget {
           }, size: 22),
         ),
       ),
+    );
+  }
+}
+
+class _DockSection extends StatefulWidget {
+  const _DockSection({required this.store});
+
+  final LocalStore store;
+
+  @override
+  State<_DockSection> createState() => _DockSectionState();
+}
+
+class _DockSectionState extends State<_DockSection> {
+  int _previewIndex = 0;
+  double? _draftOpacity;
+
+  void _save(DockPreferences next) {
+    saveSetting(context, () => widget.store.setDockPreferences(next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = widget.store.dockPreferences;
+    final previewPrefs = _draftOpacity == null
+        ? prefs
+        : prefs.withOpacity(_draftOpacity!);
+    final destinations = [
+      NavigationDestination(
+        icon: const Icon(Icons.explore_outlined),
+        selectedIcon: const Icon(Icons.explore),
+        label: tr('发现'),
+      ),
+      NavigationDestination(
+        icon: const Icon(Icons.bookmark_border_rounded),
+        selectedIcon: const Icon(Icons.bookmark_rounded),
+        label: tr('追剧'),
+      ),
+      if (widget.store.historyTab)
+        NavigationDestination(
+          icon: const Icon(Icons.history_rounded),
+          selectedIcon: const Icon(Icons.history_rounded),
+          label: tr('历史'),
+        ),
+      NavigationDestination(
+        icon: const Icon(Icons.person_outline_rounded),
+        selectedIcon: const Icon(Icons.person_rounded),
+        label: tr('我的'),
+      ),
+    ];
+    final selectedIndex = _previewIndex.clamp(0, destinations.length - 1);
+
+    return _Section(
+      title: tr('底栏'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: _DockPreview(
+            preferences: previewPrefs,
+            destinations: destinations,
+            selectedIndex: selectedIndex,
+            onSelected: (index) => setState(() => _previewIndex = index),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: _Choice(
+                  label: tr('悬浮'),
+                  selected: prefs.style == DockStyle.floating,
+                  onTap: () => _save(prefs.copyWith(style: DockStyle.floating)),
+                  preview: const _DockStylePreview(DockStyle.floating),
+                ),
+              ),
+              Expanded(
+                child: _Choice(
+                  label: tr('传统'),
+                  selected: prefs.style == DockStyle.classic,
+                  onTap: () => _save(prefs.copyWith(style: DockStyle.classic)),
+                  preview: const _DockStylePreview(DockStyle.classic),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+          child: Row(
+            spacing: 8,
+            children: [
+              for (final option in const [
+                (DockMaterial.solid, '默认'),
+                (DockMaterial.frosted, '磨砂半透明'),
+                (DockMaterial.liquidGlass, '液态玻璃'),
+              ])
+                Expanded(
+                  child: _MaterialButton(
+                    label: tr(option.$2),
+                    selected: prefs.material == option.$1,
+                    onTap: () {
+                      setState(() => _draftOpacity = null);
+                      _save(prefs.copyWith(material: option.$1));
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        SliderTile(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          title: tr('不透明度'),
+          value: previewPrefs.opacity,
+          min: dockOpacityMin,
+          max: dockOpacityMax,
+          divisions: 16,
+          label: (value) => '${(value * 100).round()}%',
+          onPreview: (value) => setState(() => _draftOpacity = value),
+          onChanged: (value) {
+            setState(() => _draftOpacity = null);
+            _save(prefs.withOpacity(value));
+          },
+        ),
+        SwitchTile(
+          title: tr('滚动时自动收起底栏'),
+          subtitle: tr('向下浏览列表时自动隐藏底栏，关闭后始终固定'),
+          value: prefs.autoHide,
+          onChanged: (value) => _save(prefs.copyWith(autoHide: value)),
+        ),
+      ],
+    );
+  }
+}
+
+class _DockPreview extends StatelessWidget {
+  const _DockPreview({
+    required this.preferences,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final DockPreferences preferences;
+  final List<NavigationDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final cards = [
+      (
+        const [Color(0xFFFF7A59), Color(0xFFFFB26B)],
+        const [Color(0xFF8E3B2E), Color(0xFFB85B3F)],
+      ),
+      (
+        const [Color(0xFF4E89FF), Color(0xFF7FD6FF)],
+        const [Color(0xFF284980), Color(0xFF3E6BA3)],
+      ),
+      (
+        const [Color(0xFF56C596), Color(0xFFA7E9AF)],
+        const [Color(0xFF29664E), Color(0xFF3B8568)],
+      ),
+      (
+        const [Color(0xFFB36BFF), Color(0xFFFF8EC7)],
+        const [Color(0xFF5C338A), Color(0xFF85446C)],
+      ),
+    ];
+
+    return Container(
+      height: 116,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                for (final palette in cards)
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(10),
+                        ),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: dark ? palette.$2 : palette.$1,
+                        ),
+                      ),
+                      child: Align(
+                        alignment: const Alignment(0, .25),
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 10),
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .35),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: NavigationDock(
+              preview: true,
+              preferences: preferences,
+              selectedIndex: selectedIndex,
+              onSelected: onSelected,
+              destinations: destinations,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DockStylePreview extends StatelessWidget {
+  const _DockStylePreview(this.style);
+
+  final DockStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final classic = style == DockStyle.classic;
+    return Container(
+      height: 54,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: classic
+              ? EdgeInsets.zero
+              : const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Container(
+            height: 14,
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .28),
+              borderRadius: classic ? null : BorderRadius.circular(999),
+              border: classic
+                  ? Border(
+                      top: BorderSide(
+                        color: colors.primary.withValues(alpha: .55),
+                        width: 1,
+                      ),
+                    )
+                  : Border.all(color: colors.primary.withValues(alpha: .55)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MaterialButton extends StatelessWidget {
+  const _MaterialButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: FocusRing(
+        radius: AppRadius.item,
+        child: Material(
+          color: selected
+              ? colors.accentOn(colors.surfaceContainer)
+              : colors.surfaceContainerLow,
+          animationDuration: Duration.zero,
+          shape: smoothShape(
+            AppRadius.item,
+            side: BorderSide(
+              color: selected ? colors.primary : colors.outlineVariant,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderSection extends StatefulWidget {
+  const _HeaderSection({required this.store});
+
+  final LocalStore store;
+
+  @override
+  State<_HeaderSection> createState() => _HeaderSectionState();
+}
+
+class _HeaderSectionState extends State<_HeaderSection> {
+  double? _draftOpacity;
+
+  void _save(HeaderPreferences next) {
+    saveSetting(context, () => widget.store.setHeaderPreferences(next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = widget.store.headerPreferences;
+    final previewPrefs = _draftOpacity == null
+        ? prefs
+        : prefs.copyWith(opacity: _draftOpacity);
+
+    return _Section(
+      title: tr('顶栏'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: _HeaderPreview(preferences: previewPrefs),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          child: Row(
+            spacing: 8,
+            children: [
+              for (final option in const [
+                (HeaderStyle.solid, '默认'),
+                (HeaderStyle.frostedGradient, '渐变磨砂'),
+              ])
+                Expanded(
+                  child: _MaterialButton(
+                    label: tr(option.$2),
+                    selected: prefs.style == option.$1,
+                    onTap: () {
+                      setState(() => _draftOpacity = null);
+                      _save(prefs.copyWith(style: option.$1));
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (prefs.style == HeaderStyle.frostedGradient)
+          SliderTile(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            title: tr('不透明度'),
+            value: previewPrefs.opacity,
+            min: headerOpacityMin,
+            max: headerOpacityMax,
+            divisions: 16,
+            label: (value) => '${(value * 100).round()}%',
+            onPreview: (value) => setState(() => _draftOpacity = value),
+            onChanged: (value) {
+              setState(() => _draftOpacity = null);
+              _save(prefs.copyWith(opacity: value));
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _HeaderPreview extends StatelessWidget {
+  const _HeaderPreview({required this.preferences});
+
+  final HeaderPreferences preferences;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final surface = theme.scaffoldBackgroundColor;
+    final dark = colors.brightness == Brightness.dark;
+    final frosted = preferences.style == HeaderStyle.frostedGradient;
+    final cards = [
+      (
+        const [Color(0xFFFF7A59), Color(0xFFFFB26B)],
+        const [Color(0xFF8E3B2E), Color(0xFFB85B3F)],
+      ),
+      (
+        const [Color(0xFF4E89FF), Color(0xFF7FD6FF)],
+        const [Color(0xFF284980), Color(0xFF3E6BA3)],
+      ),
+      (
+        const [Color(0xFF56C596), Color(0xFFA7E9AF)],
+        const [Color(0xFF29664E), Color(0xFF3B8568)],
+      ),
+      (
+        const [Color(0xFFB36BFF), Color(0xFFFF8EC7)],
+        const [Color(0xFF5C338A), Color(0xFF85446C)],
+      ),
+    ];
+
+    final bar = SizedBox(
+      height: 46,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('追剧'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              tr('刷新'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: colors.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              tr('编辑'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: colors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final grid = Padding(
+      padding: EdgeInsets.fromLTRB(10, frosted ? 0 : 8, 10, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          for (final palette in cards)
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: frosted
+                      ? const BorderRadius.vertical(bottom: Radius.circular(10))
+                      : BorderRadius.circular(10),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: dark ? palette.$2 : palette.$1,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      Container(
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .38),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      Container(
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .28),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    return Container(
+      height: 124,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: frosted
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                grid,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: FrostedPageHeader(
+                    topInset: 0,
+                    opacity: preferences.opacity,
+                    feather: 18,
+                    child: bar,
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                ColoredBox(color: surface, child: bar),
+                Expanded(child: grid),
+              ],
+            ),
     );
   }
 }

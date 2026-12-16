@@ -13,6 +13,9 @@ uniform vec2 uLensCenter;
 uniform vec2 uLensHalf;
 uniform vec2 uFocusOffset;
 uniform float uPitch;
+uniform float uOpacity;
+uniform float uClassic;
+uniform float uLeftEdge;
 uniform sampler2D uScene;
 out vec4 fragColor;
 
@@ -26,8 +29,7 @@ vec3 sampleScene(vec2 point) {
 
 vec3 substrate(vec2 p, vec2 bend, float depth, float glow) {
   vec2 local = p - 0.5 * uSize;
-  float inset = 0.5 * mod(uSize.x, uPitch);
-  float tab = abs(mod(p.x - inset, uPitch) - 0.5 * uPitch);
+  float tab = abs(mod(p.x - uLeftEdge, uPitch) - 0.5 * uPitch);
   float interior = smoothstep(1.0, 10.0, depth);
   float nearTab = 1.0 - smoothstep(min(14.0, 0.24 * uPitch), 0.5 * uPitch, tab);
   float legibility = interior * (0.34 + 0.66 * nearTab);
@@ -39,13 +41,19 @@ vec3 substrate(vec2 p, vec2 bend, float depth, float glow) {
     vec2 b = vec2(-1.6, 1.6);
     vec3 soft = sampleScene(q - a) + sampleScene(q + a)
               + sampleScene(q - b) + sampleScene(q + b);
-    scene = mix(scene, soft * 0.25, 0.72 * legibility);
+    scene = mix(scene, soft * 0.25, mix(0.30, 0.72, clamp((uOpacity - 0.20) / 0.50, 0.0, 1.0)) * legibility);
   }
+  float low = clamp((uOpacity - 0.20) / 0.50, 0.0, 1.0);
+  float high = clamp((uOpacity - 0.70) / 0.30, 0.0, 1.0);
   float brightness = dot(scene, luma);
   vec3 color = mix(vec3(brightness), scene, 1.12);
   if (uDark > 0.5) {
-    float density = mix(0.06, 0.30 + 0.48 * brightness, legibility);
+    float density = mix(0.06, 0.30 + 0.48 * brightness, legibility) * mix(0.25, 1.0, low);
     color = mix(color, vec3(0.105, 0.115, 0.135), density);
+  }
+  if (high > 0.0) {
+    vec3 solidTint = mix(vec3(0.97, 0.98, 0.99), vec3(0.105, 0.115, 0.135), uDark);
+    color = mix(color, solidTint, high * 0.92);
   }
   return mix(color, vec3(1.0), glow * 0.09);
 }
@@ -55,14 +63,26 @@ void main() {
   vec2 halfSize = uSize * 0.5;
   vec2 local = point - halfSize;
   float radius = min(halfSize.x, halfSize.y);
-  vec2 axis = halfSize - radius;
-  vec2 delta = local - clamp(local, -axis, axis);
-  float dist = length(delta);
-  if (dist > radius + 1.0) {
-    fragColor = vec4(0.0);
-    return;
+  bool classicBase = uClassic > 0.5 && uLens < 0.5;
+  float depth;
+  vec2 outward;
+  float band;
+  if (classicBase) {
+    depth = max(point.y, 0.0);
+    outward = vec2(0.0, -1.0);
+    band = min(halfSize.y, dockBand);
+  } else {
+    vec2 axis = halfSize - radius;
+    vec2 delta = local - clamp(local, -axis, axis);
+    float dist = length(delta);
+    if (dist > radius + 1.0) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    depth = max(radius - dist, 0.0);
+    outward = delta / max(0.001, dist);
+    band = min(radius, mix(dockBand, 9.0, uLens));
   }
-  float depth = max(radius - dist, 0.0);
   vec2 contact = (point - uTouch) / vec2(58.0, 46.0);
   float glow = uLift * exp(-dot(contact, contact));
   if (uLens < 0.5 && depth >= dockBand) {
@@ -70,8 +90,6 @@ void main() {
     fragColor = vec4(clamp(center, vec3(0.0), vec3(1.0)), 1.0);
     return;
   }
-  vec2 outward = delta / max(0.001, dist);
-  float band = min(radius, mix(dockBand, 9.0, uLens));
   float x = 1.0 - min(1.0, depth / band);
   float x3 = x * x * x;
   float slope = x3 / pow(max(0.001, 1.0 - x3 * x), 0.75);

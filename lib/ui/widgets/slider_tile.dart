@@ -10,6 +10,7 @@ class SliderTile extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.onPreview,
     this.subtitle,
     this.divisions,
     this.label,
@@ -24,6 +25,7 @@ class SliderTile extends StatefulWidget {
   final int? divisions;
   final String Function(double value)? label;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onPreview;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -100,11 +102,15 @@ class _SliderTileState extends State<SliderTile> {
                     label: widget.label?.call(value),
                     semanticFormatterCallback: widget.label,
                     onChangeStart: (_) => _dragging = true,
-                    onChanged: (next) => setState(() => _draft = next),
+                    onChanged: (next) {
+                      setState(() => _draft = next);
+                      widget.onPreview?.call(next);
+                    },
                     onChangeEnd: (next) {
                       _dragging = false;
                       if (next == widget.value) {
                         setState(() => _draft = null);
+                        widget.onPreview?.call(next);
                       } else {
                         widget.onChanged(next);
                       }
