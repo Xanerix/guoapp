@@ -10,6 +10,7 @@ import '../../page_animation.dart';
 import '../theme/app_theme.dart';
 import 'page_transition.dart';
 import '../../app_language.dart';
+import '../../dock_preferences.dart';
 import '../settings/settings_page.dart';
 import '../../download_converter.dart';
 import '../../merge_queue.dart';
@@ -441,35 +442,41 @@ class AppShellState extends State<AppShell>
         if (!didPop) _back();
       },
       child: switch (AppScope.formFactorOf(context)) {
-        FormFactor.phone => ShellBars(
-          hidden: _bars,
-          child: Scaffold(
-            extendBody: true,
-            body: NotificationListener<ScrollNotification>(
-              onNotification: foreground && !covered ? _scrolled : null,
-              child: pages,
-            ),
-            bottomNavigationBar: _PhoneBottomBar(
-              foreground: foreground,
-              covered: covered,
-              store: widget.store,
-              dock: NavigationDock(
-                translation: _bars,
-                selectedIndex: tabs.indexOf(_tab),
-                onSelected: (index) => _tap(tabs[index]),
-                destinations: [
-                  for (final tab in tabs)
-                    NavigationDestination(
-                      key: ValueKey('nav-${tab.name}'),
-                      icon: _badged(tab, Icon(tab.icon)),
-                      selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
-                      label: tab.label,
-                    ),
-                ],
+        FormFactor.phone => () {
+          final dockPrefs = widget.store.dockPreferences;
+          return ShellBars(
+            hidden: _bars,
+            child: Scaffold(
+              extendBody: true,
+              body: NotificationListener<ScrollNotification>(
+                onNotification: foreground && !covered ? _scrolled : null,
+                child: pages,
+              ),
+              bottomNavigationBar: _PhoneBottomBar(
+                foreground: foreground,
+                covered: covered,
+                store: widget.store,
+                preferences: dockPrefs,
+                dockBuilder: (bottomInset) => NavigationDock(
+                  translation: dockPrefs.autoHide ? _bars : null,
+                  preferences: dockPrefs,
+                  bottomInset: bottomInset,
+                  selectedIndex: tabs.indexOf(_tab),
+                  onSelected: (index) => _tap(tabs[index]),
+                  destinations: [
+                    for (final tab in tabs)
+                      NavigationDestination(
+                        key: ValueKey('nav-${tab.name}'),
+                        icon: _badged(tab, Icon(tab.icon)),
+                        selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
+                        label: tab.label,
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        }(),
         FormFactor.window when !widget.store.desktopSidebar => _desktop(pages),
         FormFactor.pad || FormFactor.window => _wide(pages),
         FormFactor.television => Scaffold(
@@ -796,20 +803,23 @@ class _PhoneBottomBar extends StatelessWidget {
     required this.foreground,
     required this.covered,
     required this.store,
-    required this.dock,
+    required this.preferences,
+    required this.dockBuilder,
   });
 
   final bool foreground;
   final bool covered;
   final LocalStore store;
-  final NavigationDock dock;
+  final DockPreferences preferences;
+  final Widget Function(double bottomInset) dockBuilder;
 
   @override
   Widget build(BuildContext context) {
-    final hidden = context
-        .dependOnInheritedWidgetOfExactType<ShellBars>()!
-        .hidden;
-    final extent = NavigationDock.extentOf(context);
+    final classic = preferences.style == DockStyle.classic;
+    final hidden = preferences.autoHide
+        ? context.dependOnInheritedWidgetOfExactType<ShellBars>()!.hidden
+        : const AlwaysStoppedAnimation<double>(0.0);
+    final extent = NavigationDock.extentOf(context, style: preferences.style);
     final animate = PageAnimationScope.of(context) != PageAnimation.none;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final reserveDock = !covered && !keyboardOpen;
@@ -818,57 +828,60 @@ class _PhoneBottomBar extends StatelessWidget {
     final bottomInset = keyboardOpen
         ? MediaQuery.paddingOf(context).bottom
         : MediaQuery.viewPaddingOf(context).bottom;
-    return ClipRect(
-      child: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        maintainBottomViewPadding: !keyboardOpen,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: visible ? 1 : 0),
-          duration: animate
-              ? Motion.of(context, visible ? Motion.long : Motion.short)
-              : Duration.zero,
-          curve: Motion.standard,
-          child: dock,
-          builder: (context, shown, child) => AnimatedBuilder(
-            animation: hidden,
-            child: child,
-            builder: (context, child) {
-              final active = visible && hidden.value < 1;
-              final scrolled = shown * hidden.value;
-              final dockHidden = (1 - shown) + scrolled;
-              final shift = extent * (reserveDock ? dockHidden : scrolled);
-              return Transform.translate(
-                offset: Offset(0, shift),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    playback,
-                    Align(
-                      alignment: Alignment.topCenter,
-                      heightFactor: reserveDock ? 1 : shown,
-                      child: Transform.translate(
-                        offset: Offset(0, bottomInset * dockHidden),
-                        child: TickerMode(
-                          enabled: active && shown == 1,
-                          child: ExcludeFocus(
-                            excluding: !active,
-                            child: IgnorePointer(
-                              ignoring: !active,
-                              child: child,
-                            ),
-                          ),
-                        ),
+    final dock = dockBuilder(classic ? bottomInset : 0.0);
+    final content = TweenAnimationBuilder<double>(
+      tween: Tween(end: visible ? 1 : 0),
+      duration: animate
+          ? Motion.of(context, visible ? Motion.long : Motion.short)
+          : Duration.zero,
+      curve: Motion.standard,
+      child: dock,
+      builder: (context, shown, child) => AnimatedBuilder(
+        animation: hidden,
+        child: child,
+        builder: (context, child) {
+          final active = visible && hidden.value < 1;
+          final scrolled = shown * hidden.value;
+          final dockHidden = (1 - shown) + scrolled;
+          final shift = extent * (reserveDock ? dockHidden : scrolled);
+          return Transform.translate(
+            offset: Offset(0, shift),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                playback,
+                Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: reserveDock ? 1 : shown,
+                  child: Transform.translate(
+                    offset: Offset(0, bottomInset * dockHidden),
+                    child: TickerMode(
+                      enabled: active && shown == 1,
+                      child: ExcludeFocus(
+                        excluding: !active,
+                        child: IgnorePointer(ignoring: !active, child: child),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              );
-            },
-          ),
-        ),
+                if (classic && !reserveDock && bottomInset > 0)
+                  SizedBox(height: bottomInset * (1 - shown)),
+              ],
+            ),
+          );
+        },
       ),
+    );
+    return ClipRect(
+      child: classic
+          ? content
+          : SafeArea(
+              top: false,
+              left: false,
+              right: false,
+              maintainBottomViewPadding: !keyboardOpen,
+              child: content,
+            ),
     );
   }
 }

@@ -55,5 +55,6 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/dock_glass.frag
+    - shaders/header_glass.frag
   assets:
     - assets/danmaku_emoji/

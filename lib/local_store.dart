@@ -6,9 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
 import 'diary_service.dart';
+import 'dock_preferences.dart';
 import 'download_preferences.dart';
 import 'drama_skip_range.dart';
 import 'follow_state.dart';
+import 'header_preferences.dart';
 import 'local_files.dart';
 import 'local_profiles.dart';
 import 'local_snapshot.dart';
@@ -168,6 +170,8 @@ class LocalStore extends ChangeNotifier {
   List<Drama>? _cachedFavorites;
   PlaybackPreferences? _cachedPlayback;
   DownloadPreferences? _cachedDownload;
+  DockPreferences? _cachedDock;
+  HeaderPreferences? _cachedHeader;
   LocalProfile? _cachedProfile;
   List<SourceSite>? _cachedSources;
   List<SourceSite>? _cachedSourceValues;
@@ -183,6 +187,8 @@ class LocalStore extends ChangeNotifier {
     _cachedFavorites = null;
     _cachedPlayback = null;
     _cachedDownload = null;
+    _cachedDock = null;
+    _cachedHeader = null;
     _cachedProfile = null;
     _cachedSources = null;
     _cachedSourceValues = null;
@@ -208,6 +214,8 @@ class LocalStore extends ChangeNotifier {
     sideBarExpanded,
     desktopSidebar,
     pageAnimation,
+    dockPreferences,
+    headerPreferences,
     source,
     SourceSite.values,
   );
@@ -746,6 +754,10 @@ class LocalStore extends ChangeNotifier {
   bool get historyTab => _backupFlag('historyTab');
   bool get exploreBanner => _backupFlag('exploreBanner');
   bool get pureBlack => _backupFlag('pureBlack');
+  DockPreferences get dockPreferences =>
+      _cachedDock ??= DockPreferences.fromJson(_map(_settings['dock']));
+  HeaderPreferences get headerPreferences =>
+      _cachedHeader ??= HeaderPreferences.fromJson(_map(_settings['header']));
   bool get translateContent => _backupFlag('translateContent');
   bool get blurCoversButton => _backupFlag('blurCoversButton');
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
@@ -1119,6 +1131,10 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setExploreBanner(bool value) => _setting('exploreBanner', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setDockPreferences(DockPreferences value) =>
+      _setting('dock', value.toJson());
+  Future<void> setHeaderPreferences(HeaderPreferences value) =>
+      _setting('header', value.toJson());
   Future<void> setTranslateContent(bool value) =>
       _setting('translateContent', value);
   Future<void> setBlurCoversButton(bool value) =>
@@ -1851,6 +1867,8 @@ class LocalStore extends ChangeNotifier {
       'language': language,
       'themeColor': themeColor.name,
       'blurCoversLaunch': blurCoversLaunch,
+      'dock': dockPreferences.toJson(),
+      'header': headerPreferences.toJson(),
       'forceLogin': forceLogin,
       'sourceSwitches': _map(_settings['sourceSwitches']),
       'sourceOrder': sourceOrder,
@@ -1890,6 +1908,14 @@ class LocalStore extends ChangeNotifier {
     if (data.containsKey('blurCoversLaunch') &&
         !coverBlurLaunchModes.containsKey(data['blurCoversLaunch'])) {
       throw FormatException(tr('备份封面模糊设置无效'));
+    }
+    if (data.containsKey('dock') &&
+        !DockPreferences.isValidBackupJson(data['dock'])) {
+      throw FormatException(tr('备份底栏设置无效'));
+    }
+    if (data.containsKey('header') &&
+        !HeaderPreferences.isValidBackupJson(data['header'])) {
+      throw FormatException(tr('备份顶栏设置无效'));
     }
     if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
       throw FormatException(tr('备份登录设置无效'));
@@ -2020,6 +2046,14 @@ class LocalStore extends ChangeNotifier {
           'blurCoversLaunch': mode
         else if (data['blurCoversOnLaunch'] case final bool launch)
           'blurCoversLaunch': launch ? 'all' : 'off',
+        if (data['dock'] case final Map dock)
+          'dock': DockPreferences.fromJson(
+            Map<String, dynamic>.from(dock),
+          ).toJson(),
+        if (data['header'] case final Map header)
+          'header': HeaderPreferences.fromJson(
+            Map<String, dynamic>.from(header),
+          ).toJson(),
       },
       _usersFile: {
         'profiles': [for (final profile in profiles) profile.toJson()],
