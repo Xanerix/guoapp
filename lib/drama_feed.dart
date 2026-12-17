@@ -87,7 +87,7 @@ class DramaFeed extends ChangeNotifier {
   }
 
   void _accept(CatalogPage page, {required bool more, required int requested}) {
-    if (cumulative || !more) {
+    if (cumulative || page.cumulative || !more || requested == 1) {
       _items = page.items;
     } else {
       final known = {for (final item in _items) item.id};

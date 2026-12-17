@@ -407,12 +407,14 @@ class DramaSeason {
 class CatalogPage {
   CatalogPage(
     this.items, {
+    this.cumulative = false,
     this.hasMore = false,
     this.warning = '',
     this.page = 1,
     this.fresh = false,
   });
   final List<Drama> items;
+  final bool cumulative;
   final bool hasMore;
   final String warning;
   final int page;

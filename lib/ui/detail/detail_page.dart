@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../catalog_sort.dart';
 import '../../drama_details.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
@@ -1358,24 +1359,26 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Widget? _tags(Drama drama, _Metrics m) {
-    if (drama.tags.isEmpty) return null;
+    final tags = {
+      for (final value in drama.tags)
+        if (normalizedSearchText(value).isNotEmpty) value.trim(),
+    };
+    if (tags.isEmpty) return null;
+    final canSearch = _details!.allowed && widget.store.canBrowse;
     final colors = Theme.of(context).colorScheme;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final tag in {
-          for (final value in drama.tags)
-            if (value.trim().isNotEmpty) value.trim(),
-        }.take(12))
+        for (final tag in tags.take(12))
           Tooltip(
-            message: tr('搜索标签「{0}」', [tag]),
+            message: canSearch ? tr('搜索标签「{0}」', [tag]) : '',
             child: Material(
               color: colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(6),
               child: InkWell(
                 borderRadius: BorderRadius.circular(6),
-                onTap: _details!.allowed ? () => _searchTag(drama, tag) : null,
+                onTap: canSearch ? () => _searchTag(drama, tag) : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 9,

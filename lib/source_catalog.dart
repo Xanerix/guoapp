@@ -1,6 +1,6 @@
-import 'core_bridge.dart';
-import 'catalog_sort.dart';
 import 'app_language.dart';
+import 'catalog_sort.dart';
+import 'core_bridge.dart';
 import 'models.dart';
 import 'ranking_models.dart';
 
@@ -9,8 +9,17 @@ final _spacePattern = RegExp(r'\s+');
 bool matchesDramaTag(Drama drama, String tag) {
   final key = normalizedSearchText(tag);
   if (key.isEmpty) return false;
-  return drama.tags.any((value) => normalizedSearchText(value) == key) ||
-      drama.tags.isEmpty && normalizedSearchText(drama.category) == key;
+  return _matchesTagKey(drama, key);
+}
+
+bool _matchesTagKey(Drama drama, String key) {
+  var hasTags = false;
+  for (final tag in drama.tags) {
+    final value = normalizedSearchText(tag);
+    if (value == key) return true;
+    if (value.isNotEmpty) hasTags = true;
+  }
+  return !hasTags && normalizedSearchText(drama.category) == key;
 }
 
 String categoryName(String name) {
@@ -33,7 +42,7 @@ class SourceCatalog {
   List<CatalogCategory> _remote = const [];
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
-  final _tagCategories = <String, CatalogCategory>{};
+  final _tagCategories = <String, CatalogCategory?>{};
   bool tagSearchLimited = false;
   int _revision = 0;
 
@@ -174,55 +183,70 @@ class SourceCatalog {
     );
   }
 
-  Future<CatalogPage> searchTag(String tag, {int page = 1}) async {
+  Future<CatalogPage> searchTag(
+    String tag, {
+    int page = 1,
+    bool Function()? isCurrent,
+  }) async {
     final query = tag.trim();
     final key = normalizedSearchText(query);
-    if (key.isEmpty) return CatalogPage(const [], page: page);
-    var category = _tagCategories[key];
-    if (category == null) {
+    bool stale() => isCurrent?.call() == false;
+    if (key.isEmpty || stale()) return CatalogPage(const [], page: page);
+    if (page == 1 || !_tagCategories.containsKey(key)) {
+      CatalogCategory? topic;
       try {
-        for (final option in await repository.categories(source.id)) {
-          if (option.id.isEmpty ||
-              option.local ||
-              normalizedSearchText(option.name) != key) {
-            continue;
-          }
-          if (category == null ||
-              !category.id.startsWith(topicPrefix) &&
-                  option.id.startsWith(topicPrefix)) {
-            category = option;
-          }
-        }
+        final options = await repository.categories(source.id);
+        topic = options
+            .where(
+              (option) =>
+                  !option.local &&
+                  option.id.startsWith(topicPrefix) &&
+                  normalizedSearchText(option.name) == key,
+            )
+            .firstOrNull;
       } catch (_) {}
-      if (category != null) _tagCategories[key] = category;
+      if (stale()) return CatalogPage(const [], page: page);
+      _tagCategories[key] = topic;
     }
-    tagSearchLimited = category == null;
-    if (category != null) return fetch(category, page: page);
-
-    if (page == 1) {
-      try {
-        remember((await repository.cached(source.id)).items);
-      } catch (_) {}
-    }
+    final topic = _tagCategories[key];
+    tagSearchLimited = topic == null;
     List<Drama> matching() => [
       for (final drama in _library.values)
-        if (matchesDramaTag(drama, query)) drama,
+        if (_matchesTagKey(drama, key)) drama,
     ];
     try {
+      if (topic != null) return await fetch(topic, page: page);
+      if (page == 1) await _rememberCached();
+      if (stale()) return CatalogPage(const [], page: page);
       final result = await search(query, page: page);
+      if (stale()) return CatalogPage(const [], page: page);
       remember(result.items);
       return CatalogPage(
         matching(),
+        cumulative: true,
         hasMore: result.hasMore,
         warning: result.warning,
         page: result.page,
         fresh: result.fresh,
       );
     } catch (_) {
+      if (stale() || topic != null && page > 1) rethrow;
+      if (topic != null) await _rememberCached();
       final items = matching();
       if (items.isEmpty) rethrow;
-      return CatalogPage(items, warning: tr('标签检索暂不可用，已显示本地同标签剧集'), page: page);
+      return CatalogPage(
+        items,
+        cumulative: true,
+        warning: tr('标签检索暂不可用，已显示本地同标签剧集'),
+        page: page,
+      );
     }
+  }
+
+  Future<void> _rememberCached() async {
+    try {
+      remember((await repository.cached(source.id)).items);
+    } catch (_) {}
   }
 
   String _request(CatalogCategory category) =>

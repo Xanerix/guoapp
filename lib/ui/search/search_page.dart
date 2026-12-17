@@ -97,11 +97,18 @@ class _SearchPageState extends State<SearchPage> {
   void _loadResults(String query, String category) {
     _results?.dispose();
     final tag = _tag;
-    final results = _results = DramaFeed(
+    late final DramaFeed results;
+    results = DramaFeed(
       load: (page, _) => tag.isEmpty
           ? _catalog.search(query, page: page, category: category)
-          : _catalog.searchTag(tag, page: page),
+          : _catalog.searchTag(
+              tag,
+              page: page,
+              isCurrent: () =>
+                  mounted && _results == results && widget.store.canBrowse,
+            ),
     )..addListener(() => setState(() {}));
+    _results = results;
     unawaited(results.reload());
   }
 
@@ -379,9 +386,9 @@ class _SearchPageState extends State<SearchPage> {
     return ListenableBuilder(
       key: ValueKey(('results', _submitted, _category, _tag)),
       listenable: widget.store,
-      builder: (context, _) => AutoLoadMore(
-        feed: results,
-        child: CustomScrollView(
+      builder: (context, _) {
+        final manual = _tag.isNotEmpty && _catalog.tagSearchLimited;
+        final grid = CustomScrollView(
           dragStartBehavior: AppScope.dragStartOf(context),
           slivers: [
             SliverPadding(
@@ -406,11 +413,21 @@ class _SearchPageState extends State<SearchPage> {
                 inset,
                 television ? 27 : 16,
               ),
-              sliver: SliverToBoxAdapter(child: FeedFooter(feed: results)),
+              sliver: SliverToBoxAdapter(
+                child: manual && results.canLoadMore
+                    ? Center(
+                        child: TextButton(
+                          onPressed: results.loadMore,
+                          child: Text(tr('继续查找')),
+                        ),
+                      )
+                    : FeedFooter(feed: results),
+              ),
             ),
           ],
-        ),
-      ),
+        );
+        return manual ? grid : AutoLoadMore(feed: results, child: grid);
+      },
     );
   }
 

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:duanju_app/drama_feed.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/source_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +25,15 @@ Drama _show(
 class _TagRepository extends FakeRepository {
   int categoryCalls = 0;
   bool categoryFailure = false;
+  Completer<void>? categoryGate;
+  Completer<void>? cacheGate;
+
+  @override
+  Future<CatalogPage> cached(String source, {String category = ''}) async {
+    await cacheGate?.future;
+    return super.cached(source, category: category);
+  }
+
   CatalogPage result = CatalogPage(const []);
 
   @override
@@ -30,6 +42,7 @@ class _TagRepository extends FakeRepository {
     bool force = false,
   }) async {
     categoryCalls++;
+    await categoryGate?.future;
     if (categoryFailure) throw StateError('categories unavailable');
     return categoryList;
   }
@@ -154,6 +167,99 @@ void main() {
       );
     },
   );
+
+  test('empty tag values allow category matching', () {
+    final drama = _show('a', tags: ['', '  ', '---'], category: '玄幻');
+    expect(matchesDramaTag(drama, '玄幻'), isTrue);
+  });
+
+  test('a channel with the same name is not a tag', () async {
+    final repository = _TagRepository()
+      ..categoryList = const [CatalogCategory('novel', '小说')]
+      ..result = CatalogPage([
+        _show('other', tags: ['都市']),
+      ]);
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    expect((await catalog.searchTag('小说')).items, isEmpty);
+    expect(repository.catalogRequests, ['hongguo||小说|1']);
+  });
+
+  test(
+    'fallback pagination keeps its mode and drops outdated matches',
+    () async {
+      final repository = _TagRepository()
+        ..categoryFailure = true
+        ..categoryList = const [CatalogCategory('tag:cate_1', '玄幻')]
+        ..result = CatalogPage([
+          _show('one', tags: ['玄幻']),
+        ], hasMore: true);
+      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+      final feed = DramaFeed(
+        load: (page, _) => catalog.searchTag('玄幻', page: page),
+      );
+      addTearDown(feed.dispose);
+      await feed.reload();
+      expect(feed.items.single.id, 'hongguo:one');
+      repository
+        ..categoryFailure = false
+        ..result = CatalogPage([
+          _show('one', tags: ['都市']),
+          _show('two', tags: ['玄幻']),
+        ]);
+      await feed.loadMore();
+      expect(repository.catalogRequests, ['hongguo||玄幻|1', 'hongguo||玄幻|2']);
+      expect(feed.items.single.id, 'hongguo:two');
+      await feed.reload();
+      expect(repository.catalogRequests.last, 'hongguo|tag:cate_1||1');
+    },
+  );
+
+  test('failed topic uses local matches until a successful retry', () async {
+    final repository = _TagRepository()
+      ..categoryList = const [CatalogCategory('tag:cate_1', '玄幻')]
+      ..cachedPages['hongguo|'] = CatalogPage([
+        _show('cached', tags: ['玄幻']),
+        _show('other'),
+      ])
+      ..failure = 'offline';
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    final feed = DramaFeed(
+      load: (page, _) => catalog.searchTag('玄幻', page: page),
+    );
+    addTearDown(feed.dispose);
+    await feed.reload();
+    expect(feed.error, isNotEmpty);
+    expect(feed.items.single.id, 'hongguo:cached');
+    repository
+      ..failure = ''
+      ..result = CatalogPage([_show('one')], hasMore: true);
+    await feed.loadMore();
+    expect(feed.items.single.id, 'hongguo:one');
+    repository.result = CatalogPage([_show('two')]);
+    await feed.loadMore();
+    expect(feed.items.map((show) => show.id), ['hongguo:one', 'hongguo:two']);
+  });
+
+  for (final stage in ['categories', 'cache']) {
+    test('obsolete tag search stops after waiting for $stage', () async {
+      final gate = Completer<void>();
+      final repository = _TagRepository();
+      if (stage == 'categories') {
+        repository.categoryGate = gate;
+      } else {
+        repository.cacheGate = gate;
+      }
+      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+      var current = true;
+      final old = catalog.searchTag('玄幻', isCurrent: () => current);
+      await pumpEventQueue();
+      current = false;
+      await catalog.search('都市');
+      gate.complete();
+      await old;
+      expect(repository.catalogRequests, ['hongguo||都市|1']);
+    });
+  }
 
   test('blank tags make no requests', () async {
     final repository = _TagRepository();
