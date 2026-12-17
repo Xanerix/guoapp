@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:duanju_app/core_bridge.dart';
+import 'package:duanju_app/diary_service.dart';
 import 'package:duanju_app/drama_skip_range.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
@@ -986,6 +987,63 @@ void main() {
       expect(session.audio, isFalse);
     },
   );
+
+  test('open failure records the stage and stack without secrets', () async {
+    final store = await openStore();
+    final repository = _PlaybackRepository(
+      planBuilder: (_, _, _) => const PlaybackPlan(
+        url: 'http://127.0.0.1:63054/private?token=hidden',
+        decryptionKey: 'secret-key',
+        headers: {'X-Auth': 'secret-header'},
+      ),
+    );
+    final player = FakePlayer()
+      ..openError = StateError(
+        'loadlist failed http://127.0.0.1:63054/private?token=hidden '
+        'secret-key secret-header\nAuthorization: Bearer private-token',
+      );
+    final before = DiaryService.entries.length;
+    final session = PlaybackSession(
+      repository: repository,
+      store: store,
+      detail: dramaDetail(_show),
+      player: player,
+      index: 0,
+    );
+    addTearDown(session.dispose);
+    await pumpEventQueue();
+    if (Platform.isWindows) {
+      for (var i = 0; i < 100; i++) {
+        if (DiaryService.entries.last.contains('Windows 临时目录')) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(DiaryService.entries.last, contains('Windows 临时目录读写正常'));
+    }
+    final log = DiaryService.entries.skip(before).join('\n');
+    expect(log, contains('stage=player.open target=loopback port=63054'));
+    expect(log, contains('StateError: Bad state: loadlist failed'));
+    expect(log, contains('FakePlayer.open'));
+    expect(log, isNot(matches('private|hidden|secret|127.0.0.1')));
+  });
+
+  test('open failure omits file paths and respects incognito mode', () async {
+    final store = await openStore();
+    final (session, player) = await _open(_PlaybackRepository(), store);
+    player.openError = const FileSystemException(
+      'Cannot create file',
+      r'C:\Users\private-user\Temp\playlist',
+      OSError('Access denied', 5),
+    );
+    await session.play(0);
+    final log = DiaryService.entries.last;
+    expect(log, contains('FileSystemException: Cannot create file'));
+    expect(log, contains('Access denied'));
+    expect(log, isNot(contains('private-user')));
+    await store.setIncognitoBrowse('all');
+    final before = DiaryService.fullText;
+    await session.play(0);
+    expect(DiaryService.fullText, before);
+  });
 
   test(
     'open exception on seamless queue player falls back and clears loading',
