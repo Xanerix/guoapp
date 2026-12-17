@@ -79,7 +79,7 @@ void main() {
     }
   });
 
-  test('新增红果高频表情可解析且资源无冗余', () {
+  test('连续的红果高频表情按顺序解析', () {
     final segments = parseDanmakuSegments('小伙子国家需要你[懂了][石化][送心][舔屏][你细品]');
     expect(segments.length, 6);
     expect(segments.first.text, '小伙子国家需要你');
@@ -90,13 +90,17 @@ void main() {
       'assets/danmaku_emoji/1f60b.png',
       'assets/danmaku_emoji/1f375.png',
     ]);
+  });
 
-    final mapped = danmakuEmojiCodepoints.values.toSet();
+  test('表情资源目录与映射表中的 PNG 文件一致', () {
+    final mapped = danmakuEmojiCodepoints.values
+        .map((code) => '$code.png')
+        .toSet();
     final files = Directory('assets/danmaku_emoji')
         .listSync()
         .whereType<File>()
-        .where((file) => file.path.endsWith('.png'))
-        .map((file) => file.uri.pathSegments.last.replaceAll('.png', ''))
+        .map((file) => file.uri.pathSegments.last)
+        .where((name) => name.endsWith('.png'))
         .toSet();
     expect(files, equals(mapped));
   });
