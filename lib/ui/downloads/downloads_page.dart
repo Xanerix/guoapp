@@ -12,6 +12,7 @@ import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
@@ -227,24 +228,41 @@ class _DownloadsPageState extends State<DownloadsPage>
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) setState(() => _selection = null);
         },
-        child: AppScope.formFactorOf(context) == FormFactor.phone
-            ? _phone(context, view, swiped)
-            : _wide(context, view, swiped),
+        child: switch (AppScope.formFactorOf(context)) {
+          FormFactor.window => _desktop(context, view, body),
+          FormFactor.phone => _phone(context, view, swiped),
+          FormFactor.pad ||
+          FormFactor.television => _wide(context, view, swiped),
+        },
       );
     },
   );
 
-  Widget _textButton(String label, VoidCallback? onPressed, {IconData? icon}) =>
-      FocusRing(
-        radius: 20,
-        child: icon == null
-            ? TextButton(onPressed: onPressed, child: Text(label))
-            : TextButton.icon(
-                onPressed: onPressed,
-                icon: Icon(icon, size: 18),
-                label: Text(label),
-              ),
-      );
+  Widget _textButton(String label, VoidCallback? onPressed, {IconData? icon}) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      if (icon != null) {
+        return Tooltip(
+          message: label,
+          child: DesktopToolbarButton(
+            onPressed: onPressed,
+            horizontalPadding: 0,
+            child: Icon(icon, size: 20),
+          ),
+        );
+      }
+      return DesktopToolbarButton(onPressed: onPressed, child: Text(label));
+    }
+    return FocusRing(
+      radius: 20,
+      child: icon == null
+          ? TextButton(onPressed: onPressed, child: Text(label))
+          : TextButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            ),
+    );
+  }
 
   Widget _pauseAll(_View view, {bool icon = true}) {
     final active = [
@@ -333,38 +351,53 @@ class _DownloadsPageState extends State<DownloadsPage>
       ? [_mergeSelectedButton(view), _removeSelectedButton(view)]
       : [_cancelButton(view)];
 
-  Widget _removeSelectedButton(_View view) {
+  Widget _selectionButton({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    bool destructive = false,
+  }) {
     final colors = Theme.of(context).colorScheme;
-    final selection = view.selection!;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return DesktopToolbarButton(
+        color: destructive ? colors.error : null,
+        onPressed: onPressed,
+        child: Text(label),
+      );
+    }
     return FocusRing(
       radius: 20,
       child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: colors.error,
-          foregroundColor: colors.onError,
-        ),
-        onPressed: selection.isEmpty || _busy
-            ? null
-            : () => _removeSelected(view),
-        icon: const Icon(Icons.delete_outline_rounded, size: 18),
-        label: Text(tr('删除')),
+        style: destructive
+            ? FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              )
+            : null,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        label: Text(label),
       ),
     );
   }
 
+  Widget _removeSelectedButton(_View view) => _selectionButton(
+    label: tr('删除'),
+    icon: Icons.delete_outline_rounded,
+    destructive: true,
+    onPressed: view.selection!.isEmpty || _busy
+        ? null
+        : () => _removeSelected(view),
+  );
+
   Widget _mergeSelectedButton(_View view) {
     final selection = view.selection!;
-    return FocusRing(
-      radius: 20,
-      child: FilledButton.icon(
-        onPressed: selection.isEmpty || _busy
-            ? null
-            : () => _mergeSelected(view),
-        icon: const Icon(Icons.merge_rounded, size: 18),
-        label: Text(
-          selection.isEmpty ? tr('合并') : tr('各自合并 {0} 部', [selection.length]),
-        ),
-      ),
+    return _selectionButton(
+      label: selection.isEmpty
+          ? tr('合并')
+          : tr('各自合并 {0} 部', [selection.length]),
+      icon: Icons.merge_rounded,
+      onPressed: selection.isEmpty || _busy ? null : () => _mergeSelected(view),
     );
   }
 
@@ -380,25 +413,28 @@ class _DownloadsPageState extends State<DownloadsPage>
   }
 
   Widget _cancelButton(_View view) {
-    final colors = Theme.of(context).colorScheme;
     final selection = view.selection!;
-    return FocusRing(
-      radius: 20,
-      child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: colors.error,
-          foregroundColor: colors.onError,
-        ),
-        onPressed: selection.isEmpty || _busy ? null : () => _cancel(selection),
-        icon: const Icon(Icons.close_rounded, size: 18),
-        label: Text(tr('取消下载')),
-      ),
+    return _selectionButton(
+      label: tr('取消下载'),
+      icon: Icons.close_rounded,
+      destructive: true,
+      onPressed: selection.isEmpty || _busy ? null : () => _cancel(selection),
     );
   }
 
-  Widget _tabBar(double inset) {
+  List<String> _tabLabels() {
     final pending = pendingDownloads(widget.downloads.jobs).length;
     final downloaded = downloadedDramas(widget.downloads.jobs).length;
+    return [
+      pending == 0 ? tr('下载中') : tr('下载中 {0}', [pending]),
+      downloaded == 0 ? tr('已下载') : tr('已下载 {0}', [downloaded]),
+      widget.merges.active == 0
+          ? tr('合并')
+          : tr('合并 {0}', [widget.merges.active]),
+    ];
+  }
+
+  Widget _tabBar(double inset) {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: inset),
       child: TabBar(
@@ -410,15 +446,7 @@ class _DownloadsPageState extends State<DownloadsPage>
           fontSize: 15,
           fontWeight: FontWeight.w500,
         ),
-        tabs: [
-          Tab(text: pending == 0 ? tr('下载中') : tr('下载中 {0}', [pending])),
-          Tab(text: downloaded == 0 ? tr('已下载') : tr('已下载 {0}', [downloaded])),
-          Tab(
-            text: widget.merges.active == 0
-                ? tr('合并')
-                : tr('合并 {0}', [widget.merges.active]),
-          ),
-        ],
+        tabs: [for (final label in _tabLabels()) Tab(text: label)],
       ),
     );
   }
@@ -502,6 +530,110 @@ class _DownloadsPageState extends State<DownloadsPage>
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _desktopSourceMenu(_View view) {
+    final index = _tabs.index;
+    final labels = {
+      '': tr('全部站源'),
+      for (final source in view.sources) source.id: source.name,
+    };
+    return MenuAnchor(
+      menuChildren: [
+        for (final entry in labels.entries)
+          MenuItemButton(
+            key: ValueKey('download-source-${entry.key}'),
+            leadingIcon: entry.key == view.source
+                ? const Icon(Icons.check_rounded, size: 18)
+                : const SizedBox.square(dimension: 18),
+            onPressed: () => setState(() => _sources[index] = entry.key),
+            child: Text(entry.value),
+          ),
+      ],
+      builder: (context, controller, _) => DesktopToolbarButton(
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
+              child: Text(
+                labels[view.source]!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _desktop(BuildContext context, _View view, Widget body) {
+    final selection = view.selection;
+    final labels = _tabLabels();
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DesktopPageHeader(
+              title: selection == null ? tr('下载') : _selectedTitle(selection),
+              actions: selection != null
+                  ? [
+                      _selectAll(view),
+                      ..._selectionActions(view),
+                      DesktopToolbarButton(
+                        color: Theme.of(context).colorScheme.primary,
+                        onPressed: () => setState(() => _selection = null),
+                        child: Text(tr('完成')),
+                      ),
+                    ]
+                  : [
+                      if (_pendingTab && view.pending.isNotEmpty) ...[
+                        _pauseAll(view),
+                        _resumeAll(view),
+                      ],
+                      if (_mergeTab)
+                        _clearMerges(icon: false)
+                      else
+                        _editButton(view, icon: false),
+                    ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesktopPageHeader.inset,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: DesktopSegmentedControl(
+                      keyPrefix: 'download-tab',
+                      inset: 0,
+                      selected: _tabs.index.toString(),
+                      options: {
+                        for (final (index, label) in labels.indexed)
+                          '$index': label,
+                      },
+                      onSelected: (id) => _tabs.index = int.parse(id),
+                    ),
+                  ),
+                  if (view.sources.length >= 2) _desktopSourceMenu(view),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Expanded(child: body),
+          ],
+        ),
+      ),
     );
   }
 
@@ -643,6 +775,13 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
+  double _contentInset(BuildContext context) =>
+      switch (AppScope.formFactorOf(context)) {
+        FormFactor.phone => 16,
+        FormFactor.window => DesktopPageHeader.inset,
+        FormFactor.pad || FormFactor.television => 24,
+      };
+
   Widget _pendingList(BuildContext context, _View view) => FadeSwitcher(
     scale: true,
     child: KeyedSubtree(
@@ -659,8 +798,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         icon: Icons.download_rounded,
       );
     }
-    final phone = AppScope.formFactorOf(context) == FormFactor.phone;
-    final inset = phone ? 16.0 : 24.0;
+    final inset = _contentInset(context);
     final counts = <String, int>{};
     for (final job in view.pending) {
       counts[job.state] = (counts[job.state] ?? 0) + 1;
@@ -726,9 +864,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         icon: Icons.merge_rounded,
       );
     }
-    final inset = AppScope.formFactorOf(context) == FormFactor.phone
-        ? 16.0
-        : 24.0;
+    final inset = _contentInset(context);
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
       itemCount: tasks.length,
@@ -757,9 +893,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         icon: Icons.download_done_rounded,
       );
     }
-    final inset = AppScope.formFactorOf(context) == FormFactor.phone
-        ? 16.0
-        : 24.0;
+    final inset = _contentInset(context);
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
       gridDelegate: AdaptivePosterGridDelegate.progress(
