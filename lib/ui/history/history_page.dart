@@ -10,6 +10,7 @@ import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_rows.dart';
 import '../theme/motion.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
@@ -170,7 +171,8 @@ class _HistoryPageState extends State<HistoryPage> {
         },
         child: switch (AppScope.formFactorOf(context)) {
           FormFactor.phone => _phone(context, view),
-          FormFactor.pad || FormFactor.window => _wide(context, view),
+          FormFactor.pad => _wide(context, view),
+          FormFactor.window => _desktop(context, view),
           FormFactor.television => _television(context, view),
         },
       );
@@ -229,13 +231,18 @@ class _HistoryPageState extends State<HistoryPage> {
     ),
   ];
 
-  Widget _selectAll(_View view) {
+  Widget _selectAll(_View view, {bool desktop = false}) {
     final all = _ids(view);
     final everything = view.selection!.length == all.length;
-    return _textButton(
-      everything ? tr('取消全选') : tr('全选'),
-      () => setState(() => _selection = everything ? {} : all),
-    );
+    final label = everything ? tr('取消全选') : tr('全选');
+    void toggle() => setState(() => _selection = everything ? {} : all);
+    if (desktop) {
+      return DesktopToolbarButton(
+        onPressed: all.isEmpty ? null : toggle,
+        child: Text(all.isEmpty ? tr('全选') : label),
+      );
+    }
+    return _textButton(label, toggle);
   }
 
   Widget _deleteButton(_View view) {
@@ -466,6 +473,83 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
+  Widget _desktop(BuildContext context, _View view) {
+    final selection = view.selection;
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: _content(
+          context,
+          view,
+          inset: DesktopPageHeader.inset,
+          header: [
+            DesktopPageHeader(
+              leading: !widget.root && selection == null
+                  ? const BackButton()
+                  : null,
+              title: selection == null
+                  ? tr('历史')
+                  : tr('已选择 {0} 部', [selection.length]),
+              search: selection == null
+                  ? DesktopSearchField(
+                      controller: _query,
+                      focusNode: _searchField,
+                      hint: tr('搜索观看记录'),
+                    )
+                  : null,
+              actions: selection == null
+                  ? [
+                      Tooltip(
+                        message: tr('清空'),
+                        child: DesktopToolbarButton(
+                          onPressed: view.shown.isEmpty
+                              ? null
+                              : () => _remove(_ids(view), clear: true),
+                          horizontalPadding: 0,
+                          child: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      DesktopToolbarButton(
+                        focusNode: _editButton,
+                        onPressed: view.shown.isEmpty ? null : _startEditing,
+                        child: Text(tr('编辑')),
+                      ),
+                    ]
+                  : [
+                      _selectAll(view, desktop: true),
+                      DesktopToolbarButton(
+                        color: Theme.of(context).colorScheme.error,
+                        onPressed: selection.isEmpty
+                            ? null
+                            : () => _remove(selection, clear: false),
+                        child: Text(tr('删除')),
+                      ),
+                      DesktopToolbarButton(
+                        color: Theme.of(context).colorScheme.primary,
+                        onPressed: _finishEditing,
+                        child: Text(tr('完成')),
+                      ),
+                    ],
+            ),
+            if (view.sources.length >= 2)
+              DesktopSegmentedControl(
+                keyPrefix: 'history-source',
+                selected: view.source,
+                onSelected: (id) => setState(() => _source = id),
+                options: {
+                  '': tr('全部'),
+                  for (final site in view.sources) site.id: site.name,
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _wide(BuildContext context, _View view) {
     final leading = ToggleIconSwitcher(
       child: view.selection == null
@@ -618,10 +702,15 @@ class _HistoryPageState extends State<HistoryPage> {
             ),
           )
         else ...[
-          for (final MapEntry(key: period, value: entries)
-              in periods.entries) ...[
+          for (final (section, MapEntry(key: period, value: entries))
+              in periods.entries.indexed) ...[
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
+              padding: AppScope.formFactorOf(context) == FormFactor.window
+                  ? DesktopPageHeader.sectionPadding(
+                      first: section == 0,
+                      hasFilters: view.sources.length >= 2,
+                    )
+                  : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
               sliver: SliverToBoxAdapter(
                 child: Semantics(
                   header: true,
