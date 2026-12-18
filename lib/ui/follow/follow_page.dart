@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,6 +12,7 @@ import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../settings/settings_rows.dart';
+import '../theme/app_theme.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
@@ -48,6 +50,7 @@ class FollowPage extends StatefulWidget {
 
 class _FollowPageState extends State<FollowPage> {
   final _query = TextEditingController();
+  final _searchFocus = FocusNode();
   final _refreshButton = FocusNode();
   final _editButton = FocusNode();
   final _entered = <Object>{};
@@ -75,6 +78,7 @@ class _FollowPageState extends State<FollowPage> {
   @override
   void dispose() {
     _query.dispose();
+    _searchFocus.dispose();
     _refreshButton.dispose();
     _editButton.dispose();
     super.dispose();
@@ -247,6 +251,63 @@ class _FollowPageState extends State<FollowPage> {
 
   Set<String> _ids(_View view) => {for (final entry in view.shown) entry.key};
 
+  Color _desktopControlFill(ColorScheme colors) => colors.onSurface.withValues(
+    alpha: colors.brightness == Brightness.dark ? .09 : .07,
+  );
+
+  Widget _desktopSearch() {
+    final colors = Theme.of(context).colorScheme;
+    const border = SmoothInputBorder(radius: 9, borderSide: BorderSide.none);
+    final hasQuery = _query.text.isNotEmpty;
+    return SizedBox(
+      height: 34,
+      child: TextField(
+        controller: _query,
+        focusNode: _searchFocus,
+        textInputAction: TextInputAction.search,
+        textAlignVertical: TextAlignVertical.center,
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: tr('搜索追剧'),
+          hintStyle: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+          isDense: true,
+          filled: true,
+          fillColor: _desktopControlFill(colors),
+          hoverColor: colors.onSurface.withValues(alpha: .04),
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: BorderSide(color: colors.primary.withValues(alpha: .7)),
+          ),
+          contentPadding: EdgeInsetsDirectional.only(end: hasQuery ? 0 : 10),
+          prefixIconConstraints: const BoxConstraints.tightFor(
+            width: 32,
+            height: 34,
+          ),
+          prefixIcon: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10, end: 6),
+            child: Icon(Icons.search, size: 16, color: colors.onSurfaceVariant),
+          ),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: 32,
+            height: 32,
+          ),
+          suffixIcon: hasQuery
+              ? IconButton(
+                  tooltip: tr('清除'),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.cancel_rounded, size: 16),
+                  color: colors.onSurfaceVariant,
+                  onPressed: () {
+                    _query.clear();
+                    _searchFocus.requestFocus();
+                  },
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
   Widget _search({FocusNode? focusNode}) => SearchField(
     hint: tr('搜索追剧'),
     controller: _query,
@@ -291,6 +352,32 @@ class _FollowPageState extends State<FollowPage> {
       ? view.follows.isNotEmpty
       : view.follows.any((drama) => drama.source == view.source);
 
+  Widget _desktopAction({
+    required Widget child,
+    required VoidCallback? onPressed,
+    FocusNode? focusNode,
+    Color? color,
+    double horizontalPadding = 10,
+  }) {
+    final foreground = color ?? Theme.of(context).colorScheme.onSurface;
+    return TextButton(
+      focusNode: focusNode,
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: foreground,
+        iconColor: foreground,
+        minimumSize: const Size.square(34),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: foreground,
+      ),
+      child: child,
+    );
+  }
+
   Widget? _refreshButtonFor(_View view, {bool icon = true}) {
     final updater = widget.updater;
     if (updater == null || !updater.supportsRefresh) return null;
@@ -312,9 +399,23 @@ class _FollowPageState extends State<FollowPage> {
         ),
       );
     }
+    final refresh = _hasRefreshTargets(view)
+        ? () => _refresh(view.source)
+        : null;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return Tooltip(
+        message: tr('刷新'),
+        child: _desktopAction(
+          focusNode: _refreshButton,
+          onPressed: refresh,
+          horizontalPadding: 0,
+          child: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+      );
+    }
     return _textButton(
       tr('刷新'),
-      _hasRefreshTargets(view) ? () => _refresh(view.source) : null,
+      refresh,
       icon: icon ? Icons.refresh_rounded : null,
       focusNode: _refreshButton,
     );
@@ -327,22 +428,35 @@ class _FollowPageState extends State<FollowPage> {
     focusNode: _editButton,
   );
 
-  Widget _selectAll(_View view) {
+  Widget _selectAll(_View view, {bool desktop = false}) {
     final all = _ids(view);
     final everything = view.selection!.length == all.length;
-    return _textButton(
-      everything ? tr('取消全选') : tr('全选'),
-      () => setState(() => _selection = everything ? {} : all),
-    );
+    final label = everything ? tr('取消全选') : tr('全选');
+    void toggle() => setState(() => _selection = everything ? {} : all);
+    if (desktop) {
+      return _desktopAction(
+        onPressed: all.isEmpty ? null : toggle,
+        child: Text(all.isEmpty ? tr('全选') : label),
+      );
+    }
+    return _textButton(label, toggle);
   }
 
-  Widget _unfollowButton(_View view) {
+  Widget _unfollowButton(_View view, {bool desktop = false}) {
     final colors = Theme.of(context).colorScheme;
     final selection = view.selection!;
     final selected = [
       for (final entry in view.shown)
         if (selection.contains(entry.key)) entry,
     ];
+    final onPressed = selected.isEmpty ? null : () => _unfollow(selected);
+    if (desktop) {
+      return _desktopAction(
+        color: colors.error,
+        onPressed: onPressed,
+        child: Text(tr('取消追剧')),
+      );
+    }
     return FocusRing(
       radius: 20,
       child: FilledButton.icon(
@@ -350,17 +464,24 @@ class _FollowPageState extends State<FollowPage> {
           backgroundColor: colors.error,
           foregroundColor: colors.onError,
         ),
-        onPressed: selected.isEmpty ? null : () => _unfollow(selected),
+        onPressed: onPressed,
         icon: const Icon(Icons.bookmark_remove_outlined, size: 18),
         label: Text(tr('取消追剧')),
       ),
     );
   }
 
-  List<Widget> _editActions(_View view) => [
-    _selectAll(view),
-    _unfollowButton(view),
-    _textButton(tr('完成'), _finishEditing),
+  List<Widget> _editActions(_View view, {bool desktop = false}) => [
+    _selectAll(view, desktop: desktop),
+    _unfollowButton(view, desktop: desktop),
+    if (desktop)
+      _desktopAction(
+        color: Theme.of(context).colorScheme.primary,
+        onPressed: _finishEditing,
+        child: Text(tr('完成')),
+      )
+    else
+      _textButton(tr('完成'), _finishEditing),
   ];
 
   Widget _title(String text, double size) => Semantics(
@@ -388,8 +509,52 @@ class _FollowPageState extends State<FollowPage> {
     ),
   );
 
+  Widget _sourceSegments(_View view, double inset) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    Widget segment(String id, String label) => Padding(
+      key: ValueKey('follow-source-$id'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: view.source == id ? colors.onSurface : colors.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.fromLTRB(inset, 9, inset, 0),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: CupertinoSlidingSegmentedControl<String>(
+          groupValue: view.source,
+          proportionalWidth: true,
+          padding: const EdgeInsets.all(3),
+          backgroundColor: _desktopControlFill(colors),
+          thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
+          onValueChanged: (id) {
+            if (id != null) setState(() => _source = id);
+          },
+          children: {
+            '': segment('', tr('全部')),
+            for (final site in view.sources)
+              site.id: segment(site.id, site.name),
+          },
+        ),
+      ),
+    );
+  }
+
   Widget? _sources(_View view, {required double inset, bool scroll = false}) {
     if (view.sources.length < 2) return null;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return _sourceSegments(view, inset);
+    }
     final chips = [
       _sourceChip('', tr('全部'), view),
       for (final site in view.sources) _sourceChip(site.id, site.name, view),
@@ -502,10 +667,17 @@ class _FollowPageState extends State<FollowPage> {
   }
 
   Widget _wide(BuildContext context, _View view) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final title = _title(tr('追剧'), 28);
-    final search = _search();
+    final search = desktop ? _desktopSearch() : _search();
     final refresh = _refreshButtonFor(view);
-    final edit = _editButtonFor(view);
+    final edit = desktop
+        ? _desktopAction(
+            focusNode: _editButton,
+            onPressed: view.shown.isEmpty ? null : _startEditing,
+            child: Text(tr('编辑')),
+          )
+        : _editButtonFor(view);
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -515,14 +687,18 @@ class _FollowPageState extends State<FollowPage> {
           inset: 32,
           header: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 32, 16),
+              padding: desktop
+                  ? const EdgeInsets.fromLTRB(32, 18, 32, 0)
+                  : const EdgeInsets.fromLTRB(20, 16, 32, 16),
               child: SizedBox(
                 height: 48,
                 child: FadeSwitcher(
                   child: view.selection == null
                       ? Padding(
                           key: const ValueKey(false),
-                          padding: const EdgeInsets.only(left: 12),
+                          padding: desktop
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.only(left: 12),
                           child: LayoutBuilder(
                             builder: (context, constraints) => Row(
                               spacing: 8,
@@ -543,18 +719,19 @@ class _FollowPageState extends State<FollowPage> {
                           key: const ValueKey(true),
                           spacing: 8,
                           children: [
-                            IconButton(
-                              tooltip: tr('退出编辑'),
-                              onPressed: _finishEditing,
-                              icon: const Icon(Icons.close_rounded),
-                            ),
+                            if (!desktop)
+                              IconButton(
+                                tooltip: tr('退出编辑'),
+                                onPressed: _finishEditing,
+                                icon: const Icon(Icons.close_rounded),
+                              ),
                             Expanded(
                               child: _title(
                                 tr('已选择 {0} 部', [view.selection!.length]),
                                 28,
                               ),
                             ),
-                            ..._editActions(view),
+                            ..._editActions(view, desktop: desktop),
                           ],
                         ),
                 ),
@@ -670,6 +847,8 @@ class _FollowPageState extends State<FollowPage> {
       context,
       columnsRef: _gridColumns,
     );
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final headerGap = view.sources.length < 2 ? 9.0 : 16.0;
     final scroll = CustomScrollView(
       dragStartBehavior: AppScope.dragStartOf(context),
       physics: pullable ? const AlwaysScrollableScrollPhysics() : null,
@@ -702,10 +881,17 @@ class _FollowPageState extends State<FollowPage> {
             ),
           )
         else ...[
-          for (final (label, dramas) in sections) ...[
+          for (final (section, (label, dramas)) in sections.indexed) ...[
             if (label != null)
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
+                padding: desktop
+                    ? EdgeInsets.fromLTRB(
+                        inset,
+                        section == 0 ? headerGap - 3 : 12,
+                        inset,
+                        13,
+                      )
+                    : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
                 sliver: SliverToBoxAdapter(
                   child: Semantics(
                     header: true,
@@ -736,7 +922,7 @@ class _FollowPageState extends State<FollowPage> {
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 inset,
-                label == null ? 12 : 0,
+                label != null ? 0 : (desktop ? headerGap : 12),
                 inset,
                 0,
               ),
