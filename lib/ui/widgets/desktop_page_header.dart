@@ -83,11 +83,17 @@ class DesktopSearchField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hint,
+    this.autofocus = false,
+    this.onChanged,
+    this.onSubmitted,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +105,9 @@ class DesktopSearchField extends StatelessWidget {
       child: TextField(
         controller: controller,
         focusNode: focusNode,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
         textInputAction: TextInputAction.search,
         textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(fontSize: 14),
@@ -134,6 +143,7 @@ class DesktopSearchField extends StatelessWidget {
                   color: colors.onSurfaceVariant,
                   onPressed: () {
                     controller.clear();
+                    onChanged?.call('');
                     focusNode.requestFocus();
                   },
                 )
@@ -190,6 +200,7 @@ class DesktopSegmentedControl extends StatelessWidget {
     required this.onSelected,
     required this.keyPrefix,
     this.inset = DesktopPageHeader.inset,
+    this.top = 9,
   });
 
   final Map<String, String> options;
@@ -197,6 +208,7 @@ class DesktopSegmentedControl extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final String keyPrefix;
   final double inset;
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -218,7 +230,7 @@ class DesktopSegmentedControl extends StatelessWidget {
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.fromLTRB(inset, 9, inset, 0),
+      padding: EdgeInsets.fromLTRB(inset, top, inset, 0),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: CupertinoSlidingSegmentedControl<String>(

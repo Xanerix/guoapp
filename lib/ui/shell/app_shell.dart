@@ -24,6 +24,7 @@ import '../modules/modules_page.dart';
 import '../search/search_page.dart';
 import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
+import '../explore/source_switch_page.dart';
 import '../follow/follow_page.dart';
 import '../history/history_page.dart';
 import '../mine/mine_page.dart';
@@ -597,6 +598,18 @@ class AppShellState extends State<AppShell>
     if (mounted) setState(() => routes.remove(route));
   }
 
+  void _showSourceHome() {
+    if (!mounted || _emptyPane != null || !widget.store.canBrowse) return;
+    if (_railRoutes[_tab]?.lastOrNull?.settings.name != 'sources') return;
+    _navigator?.popUntil((route) => route.isFirst);
+    if (_tab != AppTab.explore) {
+      _navigators[AppTab.explore.index].currentState?.popUntil(
+        (route) => route.isFirst,
+      );
+      _select(AppTab.explore);
+    }
+  }
+
   List<_RailDestination> _destinations(bool window) {
     final store = widget.store;
     final source = store.source;
@@ -679,10 +692,11 @@ class AppShellState extends State<AppShell>
           badge: _downloads,
         ),
       if (store.canBrowse)
-        empty(
+        page(
           'sources',
           source.isEmpty ? tr('切换站源') : SourceSite.byId(source).name,
           Icons.swap_horiz_rounded,
+          (_) => SourceSwitchPage(store: store, onSelected: _showSourceHome),
         ),
       if (store.profile.admin)
         page(

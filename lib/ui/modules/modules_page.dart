@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
@@ -18,7 +20,10 @@ import '../settings/settings_rows.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
 import '../settings/source_account_view.dart';
+import '../theme/app_theme.dart';
 import '../widgets/bar_button.dart';
+import '../widgets/desktop_page_header.dart';
+import '../widgets/destructive_confirmation.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
@@ -71,6 +76,7 @@ class _ModulesPageState extends State<ModulesPage>
     ..addListener(_tabChanged);
   List<SourceModule>? _modules;
   List<String>? _moving;
+  EdgeDraggingAutoScroller? _dragScroll;
   String? _error;
   ModuleStore? _index;
   String? _indexError;
@@ -104,6 +110,7 @@ class _ModulesPageState extends State<ModulesPage>
 
   @override
   void dispose() {
+    _dragScroll?.stopAutoScroll();
     _tabs.dispose();
     _groupsScope.dispose();
     _detailScope.dispose();
@@ -282,11 +289,22 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<bool> _confirmUninstall(SourceModule module) async {
+    final title = tr('卸载 {0}？', [module.name]);
+    final message = tr('该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。');
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return await showDestructiveConfirmation(
+            context,
+            title: title,
+            message: message,
+            action: tr('卸载'),
+          ) ==
+          true;
+    }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(tr('卸载 {0}？', [module.name])),
-        content: Text(tr('该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。')),
+        title: Text(title),
+        content: Text(message),
         actions: [
           FocusRing(
             radius: 20,
@@ -372,10 +390,22 @@ class _ModulesPageState extends State<ModulesPage>
         ),
       );
 
+  EdgeInsets _listPadding({bool reorderable = false}) {
+    if (AppScope.of(context).television) {
+      return const EdgeInsets.fromLTRB(24, 8, televisionInset, 27);
+    }
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final inset = desktop ? DesktopPageHeader.inset : 16.0;
+    return EdgeInsets.fromLTRB(
+      inset,
+      desktop ? 16 : 8,
+      inset,
+      reorderable ? 12 : 24,
+    );
+  }
+
   Widget _list(List<Widget> children) => ListView.separated(
-    padding: AppScope.of(context).television
-        ? const EdgeInsets.fromLTRB(24, 8, televisionInset, 27)
-        : const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    padding: _listPadding(),
     itemCount: children.length,
     itemBuilder: (_, index) => children[index],
     separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -394,7 +424,7 @@ class _ModulesPageState extends State<ModulesPage>
     List<Widget> header,
     Widget Function(SourceModule) card,
   ) => ReorderableListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+    padding: _listPadding(reorderable: true),
     buildDefaultDragHandles: false,
     header: header.isEmpty
         ? null
@@ -418,6 +448,110 @@ class _ModulesPageState extends State<ModulesPage>
           ),
         ),
     ],
+  );
+
+  Widget _installedGrid(
+    List<SourceModule> modules,
+    List<Widget> header,
+    Widget Function(SourceModule) card,
+  ) => SingleChildScrollView(
+    padding: _listPadding(),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 12.0;
+        final columns = math.max(
+          1,
+          (constraints.maxWidth + gap) ~/ (340 + gap),
+        );
+        final canMove =
+            modules.length > 1 && _store.profile.admin && !_store.locked;
+        Widget tile(int index) {
+          final module = modules[index];
+          final child = card(module);
+          if (!canMove) return child;
+          return DragTarget<SourceModule>(
+            key: ValueKey(module.id),
+            onWillAcceptWithDetails: (details) => details.data.id != module.id,
+            onAcceptWithDetails: (details) {
+              final from = modules.indexWhere(
+                (item) => item.id == details.data.id,
+              );
+              if (from >= 0 && _canInstall) _reorder(modules, from, index);
+            },
+            builder: (context, candidates, _) => DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: ShapeDecoration(
+                shape: smoothShape(
+                  AppRadius.item,
+                  side: candidates.isEmpty
+                      ? BorderSide.none
+                      : BorderSide(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 2,
+                        ),
+                ),
+              ),
+              child: LongPressDraggable<SourceModule>(
+                data: module,
+                maxSimultaneousDrags: _canInstall && _moving == null ? 1 : 0,
+                dragAnchorStrategy: pointerDragAnchorStrategy,
+                feedback: Material(
+                  elevation: 4,
+                  shape: smoothShape(AppRadius.item),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(module.name),
+                  ),
+                ),
+                onDragStarted: () => _dragScroll = EdgeDraggingAutoScroller(
+                  Scrollable.of(context),
+                  velocityScalar: 12,
+                ),
+                onDragUpdate: (details) =>
+                    _dragScroll?.startAutoScrollIfNecessary(
+                      Rect.fromCenter(
+                        center: details.globalPosition,
+                        width: 1,
+                        height: 64,
+                      ),
+                    ),
+                onDragEnd: (_) {
+                  _dragScroll?.stopAutoScroll();
+                  _dragScroll = null;
+                },
+                child: child,
+              ),
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: gap,
+          children: [
+            ...header,
+            for (var first = 0; first < modules.length; first += columns)
+              IntrinsicHeight(
+                child: Row(
+                  spacing: gap,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var offset = 0; offset < columns; offset++)
+                      Expanded(
+                        child: first + offset < modules.length
+                            ? tile(first + offset)
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    ),
   );
 
   Widget _installedTab() {
@@ -452,6 +586,11 @@ class _ModulesPageState extends State<ModulesPage>
       onUninstall: enabled ? () => _uninstall(module) : null,
     );
     final header = [if (_error case final error?) _Note(error)];
+    if (modules != null &&
+        modules.isNotEmpty &&
+        AppScope.formFactorOf(context) == FormFactor.window) {
+      return _installedGrid(modules, header, card);
+    }
     if (modules != null &&
         modules.length > 1 &&
         _store.profile.admin &&
@@ -554,13 +693,25 @@ class _ModulesPageState extends State<ModulesPage>
     ]);
   }
 
-  Widget? _refreshButton() => _tabs.index == 1
-      ? BarButton(
-          icon: Icons.refresh_rounded,
-          tooltip: tr('刷新'),
-          onPressed: _index == null && _indexError == null ? null : _loadIndex,
-        )
-      : null;
+  Widget? _refreshButton() {
+    if (_tabs.index != 1) return null;
+    final refresh = _index == null && _indexError == null ? null : _loadIndex;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return Tooltip(
+        message: tr('刷新'),
+        child: DesktopToolbarButton(
+          onPressed: refresh,
+          horizontalPadding: 0,
+          child: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+      );
+    }
+    return BarButton(
+      icon: Icons.refresh_rounded,
+      tooltip: tr('刷新'),
+      onPressed: refresh,
+    );
+  }
 
   Widget _tabBar() => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -753,22 +904,59 @@ class _ModulesPageState extends State<ModulesPage>
     ),
   );
 
+  Widget _desktop() {
+    final root = ModalRoute.settingsOf(context)?.name == 'modules';
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DesktopPageHeader(
+              title: tr('模块'),
+              leading: root ? null : const BackButton(),
+              actions: [?_refreshButton()],
+            ),
+            DesktopSegmentedControl(
+              keyPrefix: 'modules-tab',
+              selected: _tabs.index.toString(),
+              options: {
+                for (final (index, label) in _tabLabels.indexed)
+                  '$index': label,
+              },
+              onSelected: (id) => _select(int.parse(id)),
+            ),
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: KeyedSubtree(
+                key: ValueKey(_tabs.index),
+                child: _content(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _store,
-    builder: (context, _) => AppScope.of(context).television
-        ? _television()
-        : Scaffold(
-            appBar: AppBar(
-              title: Text(tr('模块')),
-              actions: [?_refreshButton(), const SizedBox(width: 8)],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: _tabBar(),
-              ),
-            ),
-            body: _body(),
+    builder: (context, _) => switch (AppScope.formFactorOf(context)) {
+      FormFactor.window => _desktop(),
+      FormFactor.television => _television(),
+      FormFactor.phone || FormFactor.pad => Scaffold(
+        appBar: AppBar(
+          title: Text(tr('模块')),
+          actions: [?_refreshButton(), const SizedBox(width: 8)],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(48),
+            child: _tabBar(),
           ),
+        ),
+        body: _body(),
+      ),
+    },
   );
 }
 
@@ -783,7 +971,9 @@ class _ModuleCard extends StatelessWidget {
     this.leading = const [],
     this.actions = const [],
     this.onTap,
+    this.installed = false,
   });
+  final bool installed;
   final String name;
   final bool adult;
   final String version;
@@ -801,8 +991,75 @@ class _ModuleCard extends StatelessWidget {
     }
   }
 
+  Widget _desktopCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DefaultTextStyle.merge(
+          style: theme.textTheme.titleMedium,
+          child: _ModuleTitle(name, adult: adult),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            tr('版本：{0}', [version.isEmpty ? tr('未标注') : version]),
+            tr('标识：{0}', [id]),
+          ].join('  ·  '),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        if (body.isNotEmpty) ...[const SizedBox(height: 6), ...body],
+      ],
+    );
+    final controls = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
+      children: [...leading, ...actions, ?trailing],
+    );
+    return Material(
+      color: colors.surfaceContainer,
+      shape: smoothShape(AppRadius.item),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: AppTheme.overlay(colors.onSurface),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          child: LayoutBuilder(
+            builder: (context, constraints) => constraints.maxWidth >= 640
+                ? Row(
+                    spacing: 16,
+                    children: [
+                      Expanded(child: details),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth * .5,
+                        ),
+                        child: controls,
+                      ),
+                    ],
+                  )
+                : Column(
+                    spacing: 10,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [details, controls],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    if (desktop && !installed) return _desktopCard(context);
     final theme = Theme.of(context);
     final television = AppScope.of(context).television;
     final meta = theme.textTheme.bodySmall?.copyWith(
@@ -849,41 +1106,62 @@ class _ModuleCard extends StatelessWidget {
               ],
             ),
           );
+    final content = InkWell(
+      onTap: television ? null : onTap,
+      splashFactory: desktop ? NoSplash.splashFactory : null,
+      child: Column(
+        children: [
+          header,
+          if (desktop) const Spacer(),
+          if (footer) ...[
+            Divider(
+              height: 1,
+              indent: 18,
+              endIndent: 18,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: desktop
+                  ? SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: leading.isEmpty
+                            ? WrapAlignment.end
+                            : WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          ...leading,
+                          Wrap(spacing: 8, children: actions),
+                        ],
+                      ),
+                    )
+                  : Row(
+                      spacing: 8,
+                      children: [...leading, const Spacer(), ...actions],
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (desktop) {
+      return Material(
+        color: theme.colorScheme.surfaceContainer,
+        shape: smoothShape(AppRadius.item),
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      );
+    }
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: (focused) {
         if (focused && television) _reveal(context);
       },
-      child: GroupCard(
-        children: [
-          InkWell(
-            onTap: television ? null : onTap,
-            child: Column(
-              children: [
-                header,
-                if (footer) ...[
-                  Divider(
-                    height: 1,
-                    indent: 18,
-                    endIndent: 18,
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.6,
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                    child: Row(
-                      spacing: 8,
-                      children: [...leading, const Spacer(), ...actions],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+      child: GroupCard(children: [content]),
     );
   }
 
@@ -936,7 +1214,9 @@ class _InstalledCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final card = _ModuleCard(
+      installed: true,
       name: module.name,
       adult: module.adult,
       version: module.version,
@@ -955,6 +1235,15 @@ class _InstalledCard extends StatelessWidget {
       ],
       trailing: television
           ? null
+          : desktop
+          ? Semantics(
+              label: module.name,
+              child: CupertinoSwitch(
+                value: enabled,
+                activeTrackColor: colors.primary,
+                onChanged: onToggle,
+              ),
+            )
           : FocusRing(
               radius: 20,
               child: Switch(value: enabled, onChanged: onToggle),
@@ -968,11 +1257,36 @@ class _InstalledCard extends StatelessWidget {
             sourceName: module.name,
             admin: admin,
             revision: revision,
-            style: _cardButton(colors),
+            style: desktop
+                ? FilledButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    shape: smoothShape(9),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: colors.onSurface,
+                    splashFactory: NoSplash.splashFactory,
+                  )
+                : _cardButton(colors),
           ),
       ],
       actions: television
           ? const []
+          : desktop
+          ? [
+              if (update != null)
+                DesktopToolbarButton(
+                  color: colors.primary,
+                  onPressed: onUpdate,
+                  child: Text(tr('更新')),
+                ),
+              DesktopToolbarButton(
+                color: colors.error,
+                onPressed: onUninstall,
+                child: Text(tr('卸载')),
+              ),
+            ]
           : [
               if (update != null) ...[
                 FocusRing(
@@ -1035,15 +1349,21 @@ class _IndexCard extends StatelessWidget {
             style: TextStyle(color: colors.primary),
           ),
       ],
-      trailing: FocusRing(
-        radius: 20,
-        child: FilledButton.tonalIcon(
-          style: _cardButton(colors, primary: true),
-          onPressed: onInstall,
-          icon: const Icon(Icons.download_rounded),
-          label: Text(tr('安装')),
-        ),
-      ),
+      trailing: AppScope.formFactorOf(context) == FormFactor.window
+          ? DesktopToolbarButton(
+              color: colors.primary,
+              onPressed: onInstall,
+              child: Text(tr('安装')),
+            )
+          : FocusRing(
+              radius: 20,
+              child: FilledButton.tonalIcon(
+                style: _cardButton(colors, primary: true),
+                onPressed: onInstall,
+                icon: const Icon(Icons.download_rounded),
+                label: Text(tr('安装')),
+              ),
+            ),
     );
   }
 }
@@ -1064,9 +1384,13 @@ class _ModuleTitle extends StatelessWidget {
         Flexible(child: Text(text)),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: colors.errorContainer,
-            borderRadius: BorderRadius.circular(6),
+            shape: AppScope.formFactorOf(context) == FormFactor.window
+                ? smoothShape(AppRadius.tag)
+                : RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
           ),
           child: Text(
             tr('限制级'),

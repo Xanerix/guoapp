@@ -12,7 +12,9 @@ import '../../models.dart';
 import '../../source_catalog.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/category_tabs.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/drama_grid.dart';
@@ -57,6 +59,8 @@ class _SearchPageState extends State<SearchPage> {
   late AppRepository _repository;
   late SourceCatalog _catalog;
   DramaFeed? _results;
+  bool _allSources = false;
+  final _sourceFeeds = <String, DramaFeed>{};
   String _submitted = '';
   late String _tag = widget.tag.trim();
   String _category = CatalogCategory.all.id;
@@ -69,7 +73,12 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_ready) return;
+    if (_ready) {
+      if (_allSources && AppScope.formFactorOf(context) != FormFactor.window) {
+        _setScope(false);
+      }
+      return;
+    }
     _ready = true;
     _repository = AppScope.of(context).repository;
     _catalog = SourceCatalog(_repository, widget.source);
@@ -83,7 +92,7 @@ class _SearchPageState extends State<SearchPage> {
     _debounce?.cancel();
     _suggestion++;
     unawaited(_repository.cancelSuggestions());
-    _results?.dispose();
+    _disposeResults();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -94,8 +103,48 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(widget.store.forgetSearch(query).catchError((Object _) {}));
   }
 
-  void _loadResults(String query, String category) {
+  void _disposeResults() {
     _results?.dispose();
+    _results = null;
+    for (final feed in _sourceFeeds.values) {
+      feed.dispose();
+    }
+    _sourceFeeds.clear();
+  }
+
+  void _setScope(bool all) {
+    if (_allSources == all) return;
+    setState(() => _allSources = all);
+    final query = _controller.text.trim();
+    if (query.isNotEmpty && query == _submitted) {
+      _loadResults(query, _category);
+    } else {
+      _disposeResults();
+      _submitted = '';
+    }
+  }
+
+  void _loadResults(String query, String category) {
+    _disposeResults();
+    if (_allSources) {
+      if (!widget.store.canBrowse) return;
+      for (final site in widget.store.sources) {
+        final catalog = SourceCatalog(_repository, site);
+        final feed = DramaFeed(
+          load: (page, _) {
+            if (!widget.store.canBrowse ||
+                !widget.store.allowsSource(site.id)) {
+              return Future.value(CatalogPage(const []));
+            }
+            return catalog.search(query, page: page);
+          },
+        );
+        _sourceFeeds[site.id] = feed;
+        unawaited(feed.reload());
+        feed.addListener(_sourceChanged);
+      }
+      return;
+    }
     final tag = _tag;
     late final DramaFeed results;
     results = DramaFeed(
@@ -112,6 +161,8 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(results.reload());
   }
 
+  void _sourceChanged() => setState(() {});
+
   void _submit(String text) {
     final query = text.trim();
     if (query.isEmpty) return;
@@ -120,7 +171,10 @@ class _SearchPageState extends State<SearchPage> {
     _focus.unfocus();
     _debounce?.cancel();
     _suggestion++;
-    if (_tag.isEmpty) {
+    final privateSearch =
+        _allSources &&
+        widget.store.sources.any((site) => widget.store.isIncognito(site.id));
+    if (_tag.isEmpty && !privateSearch) {
       unawaited(
         widget.store
             .rememberSearch(query, source: widget.source.id)
@@ -158,7 +212,11 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _tagFilter(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(
-      horizontal: AppScope.of(context).television ? televisionInset : 16,
+      horizontal: switch (AppScope.formFactorOf(context)) {
+        FormFactor.window => DesktopPageHeader.inset,
+        FormFactor.television => televisionInset,
+        _ => 16,
+      },
       vertical: 8,
     ),
     child: Column(
@@ -224,7 +282,8 @@ class _SearchPageState extends State<SearchPage> {
     final form = AppScope.formFactorOf(context);
     final inset = switch (form) {
       FormFactor.phone => 0.0,
-      FormFactor.pad || FormFactor.window => 24.0,
+      FormFactor.pad => 24.0,
+      FormFactor.window => DesktopPageHeader.inset,
       FormFactor.television => televisionInset,
     };
     return ListenableBuilder(
@@ -248,6 +307,16 @@ class _SearchPageState extends State<SearchPage> {
     _debounce?.cancel();
     final query = text.trim();
     final generation = ++_suggestion;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      if (query.isEmpty) _disposeResults();
+      setState(() {
+        _suggestions = const [];
+        if (query.isEmpty) {
+          _submitted = '';
+          _tag = '';
+        }
+      });
+    }
     if (!widget.source.searchSuggestions || query.isEmpty || query == _tag) {
       setState(() => _suggestions = const []);
       return;
@@ -264,8 +333,72 @@ class _SearchPageState extends State<SearchPage> {
 
   void _open(Drama drama) => openDramaDetail(context, widget.store, drama);
 
+  Widget _desktop(BuildContext context) {
+    final root = ModalRoute.settingsOf(context)?.name == 'search';
+    final tabs = _allSources
+        ? null
+        : _tag.isEmpty
+        ? _categoryTabs(context)
+        : _tagFilter(context);
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(32, 18, 32, 8),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    if (!root) const BackButton(),
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: DesktopSearchField(
+                            controller: _controller,
+                            focusNode: _focus,
+                            autofocus:
+                                widget.tag.isEmpty && widget.query.isEmpty,
+                            hint: tr('在 {0} 中搜索', [
+                              _allSources ? tr('全部站源') : widget.source.name,
+                            ]),
+                            onChanged: _changed,
+                            onSubmitted: _submit,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_tag.isEmpty)
+                      DesktopSegmentedControl(
+                        inset: 0,
+                        top: 0,
+                        keyPrefix: 'search-scope',
+                        options: {'current': tr('当前站源'), 'all': tr('全部站源')},
+                        selected: _allSources ? 'all' : 'current',
+                        onSelected: (id) => _setScope(id == 'all'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            ?tabs,
+            Expanded(child: FadeSwitcher(child: _body(context))),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return _desktop(context);
+    }
     final field = SearchField(
       hint: tr('在 {0} 中搜索', [widget.source.name]),
       controller: _controller,
@@ -318,15 +451,109 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  Widget _allResults() => ListenableBuilder(
+    key: ValueKey(('all', _submitted)),
+    listenable: widget.store,
+    builder: (context, _) {
+      final feeds = [
+        if (widget.store.canBrowse)
+          for (final site in widget.store.sources)
+            if (_sourceFeeds[site.id] case final feed?) (site, feed),
+      ];
+      if (feeds.isEmpty) {
+        return StatusView(title: tr('暂无可用站源'), icon: Icons.public_off_rounded);
+      }
+      if (feeds.every(
+        (entry) =>
+            entry.$2.items.isEmpty &&
+            !entry.$2.loading &&
+            entry.$2.error.isEmpty &&
+            !entry.$2.hasMore,
+      )) {
+        return StatusView(
+          title: tr('没有找到「{0}」', [_submitted]),
+          message: tr('换个关键词试试'),
+          icon: Icons.search_off_rounded,
+        );
+      }
+      const inset = DesktopPageHeader.inset;
+      return CustomScrollView(
+        slivers: [
+          for (final (site, feed) in feeds)
+            if (feed.items.isNotEmpty ||
+                feed.loading ||
+                feed.error.isNotEmpty ||
+                feed.hasMore) ...[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(inset, 8, inset, 12),
+                sliver: SliverToBoxAdapter(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          site.name,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (feed.loading)
+                        const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (feed.items.isNotEmpty)
+                SliverPadding(
+                  key: ValueKey(site.id),
+                  padding: const EdgeInsets.symmetric(horizontal: inset),
+                  sliver: DramaSliverGrid(
+                    items: feed.items,
+                    watchedOf: (drama) =>
+                        widget.store.watched(drama.id) != null,
+                    onOpen: _open,
+                    onMore: (drama) =>
+                        quickFollow(context, widget.store, drama),
+                  ),
+                ),
+              if (feed.hasMore || feed.error.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: inset,
+                    vertical: 8,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: feed.canLoadMore
+                        ? Center(
+                            child: DesktopToolbarButton(
+                              onPressed: feed.loadMore,
+                              child: Text(tr('加载更多结果')),
+                            ),
+                          )
+                        : FeedFooter(feed: feed),
+                  ),
+                ),
+            ],
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      );
+    },
+  );
+
   Widget _body(BuildContext context) {
     final television = AppScope.of(context).television;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     if (_suggestions.isNotEmpty && _controller.text.trim() != _submitted) {
       return ListView(
         dragStartBehavior: AppScope.dragStartOf(context),
         key: const ValueKey('suggest'),
         padding: television
             ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)
-            : const EdgeInsets.symmetric(vertical: 8),
+            : EdgeInsets.symmetric(
+                horizontal: desktop ? DesktopPageHeader.inset : 0,
+                vertical: 8,
+              ),
         children: [
           for (final (index, item) in _suggestions.indexed)
             EnterOnce(
@@ -337,7 +564,15 @@ class _SearchPageState extends State<SearchPage> {
               child: TileFocus(
                 builder: (focusNode) => ListTile(
                   focusNode: focusNode,
-                  leading: const Icon(Icons.search_rounded),
+                  dense: desktop,
+                  shape: desktop ? smoothShape(9) : null,
+                  contentPadding: desktop
+                      ? const EdgeInsets.symmetric(horizontal: 10)
+                      : null,
+                  leading: Icon(
+                    Icons.search_rounded,
+                    size: desktop ? 18 : null,
+                  ),
                   title: Text(item),
                   onTap: () => _submit(item),
                 ),
@@ -346,6 +581,7 @@ class _SearchPageState extends State<SearchPage> {
         ],
       );
     }
+    if (_allSources && _submitted.isNotEmpty) return _allResults();
     final results = _results;
     if (results == null) {
       return KeyedSubtree(
@@ -378,11 +614,12 @@ class _SearchPageState extends State<SearchPage> {
         onAction: _tag.isNotEmpty && results.hasMore ? results.loadMore : null,
       );
     }
-    final inset = television
-        ? televisionInset
-        : AppScope.formFactorOf(context) == FormFactor.phone
-        ? 16.0
-        : 24.0;
+    final inset = switch (AppScope.formFactorOf(context)) {
+      FormFactor.window => DesktopPageHeader.inset,
+      FormFactor.television => televisionInset,
+      FormFactor.phone => 16.0,
+      FormFactor.pad => 24.0,
+    };
     return ListenableBuilder(
       key: ValueKey(('results', _submitted, _category, _tag)),
       listenable: widget.store,
@@ -443,17 +680,22 @@ class _SearchPageState extends State<SearchPage> {
     if (recent.isEmpty) {
       return StatusView(
         key: const ValueKey('empty'),
-        title: tr('在 {0} 中搜索', [widget.source.name]),
+        title: tr('在 {0} 中搜索', [_allSources ? tr('全部站源') : widget.source.name]),
         message: tr('输入剧名或关键词'),
         icon: Icons.search_rounded,
       );
     }
     final theme = Theme.of(context);
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    void clear() =>
+        unawaited(widget.store.clearRecentSearches().catchError((Object _) {}));
     return ListView(
       dragStartBehavior: AppScope.dragStartOf(context),
       key: const ValueKey('recent'),
       padding: AppScope.of(context).television
           ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)
+          : desktop
+          ? const EdgeInsets.fromLTRB(32, 8, 32, 24)
           : const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Row(
@@ -466,15 +708,13 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               ),
             ),
-            FocusRing(
-              radius: 999,
-              child: TextButton(
-                onPressed: () => widget.store.clearRecentSearches().catchError(
-                  (Object _) {},
-                ),
-                child: Text(tr('清空')),
+            if (desktop)
+              DesktopToolbarButton(onPressed: clear, child: Text(tr('清空')))
+            else
+              FocusRing(
+                radius: 999,
+                child: TextButton(onPressed: clear, child: Text(tr('清空'))),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -493,6 +733,11 @@ class _SearchPageState extends State<SearchPage> {
                     onLongPress: () => _forget(query),
                     onSecondaryTap: () => _forget(query),
                     child: ActionChip(
+                      shape: desktop ? smoothShape(9) : null,
+                      side: desktop ? BorderSide.none : null,
+                      backgroundColor: desktop
+                          ? theme.colorScheme.surfaceContainer
+                          : null,
                       avatar: const Icon(Icons.history_rounded, size: 16),
                       label: Text(query),
                       onPressed: () => _submit(query),
