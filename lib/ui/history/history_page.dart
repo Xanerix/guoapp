@@ -11,6 +11,7 @@ import '../detail/detail_page.dart';
 import '../settings/settings_rows.dart';
 import '../theme/motion.dart';
 import '../widgets/desktop_page_header.dart';
+import '../widgets/destructive_confirmation.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
@@ -102,38 +103,16 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _remove(Set<String> ids, {required bool clear}) async {
     if (ids.isEmpty) return;
-    final colors = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(clear ? tr('清空观看记录？') : tr('删除 {0} 条观看记录？', [ids.length])),
-        content: Text(
-          clear
-              ? tr('将删除当前列出的 {0} 条观看记录，追剧不受影响。', [ids.length])
-              : tr('追剧不受影响。'),
-        ),
-        actions: [
-          FocusRing(
-            radius: 20,
-            child: TextButton(
-              autofocus: true,
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr('取消')),
-            ),
-          ),
-          FocusRing(
-            radius: 20,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.error,
-                foregroundColor: colors.onError,
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(clear ? tr('清空') : tr('删除')),
-            ),
-          ),
-        ],
-      ),
+    final title = clear ? tr('清空观看记录？') : tr('删除 {0} 条观看记录？', [ids.length]);
+    final message = clear
+        ? tr('将删除当前列出的 {0} 条观看记录，追剧不受影响。', [ids.length])
+        : tr('追剧不受影响。');
+    final action = clear ? tr('清空') : tr('删除');
+    final confirmed = await showDestructiveConfirmation(
+      context,
+      title: title,
+      message: message,
+      action: action,
     );
     if (confirmed != true || !mounted) return;
     await saveSetting(context, () => widget.store.removeHistory(ids));
@@ -359,9 +338,7 @@ class _HistoryPageState extends State<HistoryPage> {
         alignment: AlignmentDirectional.centerStart,
         child: Text(
           key: ValueKey(selection == null),
-          selection == null
-              ? tr('观看记录')
-              : tr('已选择 {0} 部', [selection.length]),
+          selection == null ? tr('观看记录') : tr('已选择 {0} 部', [selection.length]),
         ),
       ),
       actions: [

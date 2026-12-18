@@ -171,7 +171,7 @@ class DesktopToolbarButton extends StatelessWidget {
         iconColor: foreground,
         minimumSize: const Size.square(34),
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        shape: smoothShape(9),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashFactory: NoSplash.splashFactory,
