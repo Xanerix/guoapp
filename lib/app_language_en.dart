@@ -1101,7 +1101,8 @@ const englishTexts = <String, String>{
   '「{0}」{1}': '"{0}" {1}',
   '「{0}」合并失败：{1}': 'Merging "{0}" failed: {1}',
   '再按一次返回退出应用': 'Press back again to quit',
-  '窗口使用侧栏导航': 'Use sidebar in window mode',
+  '分类': 'Categories',
+  '排行榜': 'Rankings',
   '收起侧栏': 'Collapse sidebar',
   '展开侧栏': 'Expand sidebar',
   '{0} 是开源软件，框架与模块商店中的站源模块代码公开，仅供个人学习与技术研究，**不收费，不提供任何付费服务**。':

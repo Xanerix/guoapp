@@ -19,6 +19,9 @@ import '../../follow_updater.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../downloads/downloads_page.dart';
+import '../modules/modules_page.dart';
+import '../search/search_page.dart';
 import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
 import '../follow/follow_page.dart';
@@ -143,9 +146,16 @@ class AppShellState extends State<AppShell>
 
   NavigatorState? get _navigator => _navigators[_tab.index].currentState;
 
-  bool get canPopCurrentTab => _navigator?.canPop() ?? false;
+  String? _emptyPane;
+
+  bool get canPopCurrentTab =>
+      _emptyPane != null || (_navigator?.canPop() ?? false);
 
   Future<bool> popCurrentTab() async {
+    if (_emptyPane != null) {
+      setState(() => _emptyPane = null);
+      return true;
+    }
     final navigator = _navigator;
     if (navigator == null || !navigator.canPop()) return false;
     return navigator.maybePop();
@@ -238,7 +248,8 @@ class AppShellState extends State<AppShell>
         AppTab.explore => widget.store.canBrowse,
         AppTab.history =>
           widget.store.historyTab && !AppScope.of(context).television,
-        AppTab.follow || AppTab.mine => true,
+        AppTab.mine => AppScope.formFactorOf(context) != FormFactor.window,
+        AppTab.follow => true,
       })
         tab,
   ];
@@ -335,6 +346,10 @@ class AppShellState extends State<AppShell>
   }
 
   Future<void> _back() async {
+    if (_emptyPane != null) {
+      setState(() => _emptyPane = null);
+      return;
+    }
     final navigator = _navigator;
     if (navigator != null && await navigator.maybePop()) return;
     if (!mounted) return;
@@ -383,6 +398,8 @@ class AppShellState extends State<AppShell>
   @override
   Widget build(BuildContext context) {
     final television = AppScope.of(context).television;
+    final form = AppScope.formFactorOf(context);
+    if (form != FormFactor.window || !widget.store.canBrowse) _emptyPane = null;
     final tabs = _tabs;
     final home = tabs.first;
     if (!tabs.contains(_tab)) _tab = home;
@@ -402,7 +419,7 @@ class AppShellState extends State<AppShell>
           FormFactor.window || FormFactor.pad => true,
           _ => false,
         },
-        index: _tab.index,
+        index: _emptyPane == null ? _tab.index : AppTab.values.length,
         children: [
           for (final tab in AppTab.values)
             if ((tab == AppTab.explore && !widget.store.canBrowse) ||
@@ -426,12 +443,13 @@ class AppShellState extends State<AppShell>
                   ],
                 ),
               ),
+          const SizedBox.shrink(),
         ],
       ),
     );
     final foreground = ModalRoute.isCurrentOf(context) ?? true;
     final pages = ShellForeground(foreground: foreground, child: stack);
-    final covered = _navigator?.canPop() ?? false;
+    final covered = canPopCurrentTab;
     return PopScope(
       canPop:
           _exitWindow != null &&
@@ -441,7 +459,7 @@ class AppShellState extends State<AppShell>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: switch (AppScope.formFactorOf(context)) {
+      child: switch (form) {
         FormFactor.phone => () {
           final dockPrefs = widget.store.dockPreferences;
           return ShellBars(
@@ -477,7 +495,6 @@ class AppShellState extends State<AppShell>
             ),
           );
         }(),
-        FormFactor.window when !widget.store.desktopSidebar => _desktop(pages),
         FormFactor.pad || FormFactor.window => _wide(pages),
         FormFactor.television => Scaffold(
           body: SafeArea(
@@ -558,101 +575,142 @@ class AppShellState extends State<AppShell>
     );
   }
 
-  Widget _desktop(Widget pages) {
-    final line = Theme.of(context).colorScheme.onSurface;
-    final edge = line.withValues(alpha: 0);
-    final middle = line.withValues(alpha: .16);
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Material(
-              key: const ValueKey('desktop-navigation'),
-              type: MaterialType.transparency,
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final roomy = box.maxWidth >= 840;
-                  final tabs = _tabs;
-                  return Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: roomy ? 32 : 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        const Spacer(),
-                        for (final tab in tabs)
-                          SizedBox(
-                            width: roomy
-                                ? (box.maxWidth * .09).clamp(112.0, 156.0)
-                                : ((box.maxWidth - 112) / tabs.length).clamp(
-                                    44.0,
-                                    96.0,
-                                  ),
-                            child: _DesktopTab(
-                              tab: tab,
-                              selected: tab == _tab,
-                              icon: _badged(
-                                tab,
-                                Icon(
-                                  tab == _tab ? tab.selectedIcon : tab.icon,
-                                  size: 21,
-                                ),
-                              ),
-                              onTap: () => _tap(tab),
-                              showIcon: box.maxWidth >= 540,
-                            ),
-                          ),
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: IconButton(
-                              key: const ValueKey('desktop-settings'),
-                              tooltip: tr('设置'),
-                              icon: const Icon(Icons.settings_outlined),
-                              onPressed: () =>
-                                  openSettings(context, widget.store),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            FractionallySizedBox(
-              widthFactor: .56,
-              child: Container(
-                height: 1,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [edge, middle, middle, edge],
-                    stops: const [0, .18, .82, 1],
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: RepaintBoundary(
-                  key: const ValueKey('wide-layout'),
-                  child: pages,
-                ),
-              ),
-            ),
-            DockedPlaybackBar(store: widget.store, bottomInset: true),
-          ],
-        ),
-      ),
+  final _railRoutes = <AppTab, List<MaterialPageRoute<void>>>{};
+
+  Future<void> _openRailPage(String name, WidgetBuilder builder) async {
+    final navigator = _navigator;
+    if (navigator == null) return;
+    final routes = _railRoutes.putIfAbsent(_tab, () => []);
+    final existing = routes
+        .where((route) => route.settings.name == name && route.isActive)
+        .firstOrNull;
+    if (existing != null) {
+      navigator.popUntil((route) => route == existing);
+      return;
+    }
+    final route = MaterialPageRoute<void>(
+      settings: RouteSettings(name: name),
+      builder: builder,
     );
+    setState(() => routes.add(route));
+    await navigator.push(route);
+    if (mounted) setState(() => routes.remove(route));
+  }
+
+  List<_RailDestination> _destinations(bool window) {
+    final store = widget.store;
+    final source = store.source;
+    final active = window
+        ? _emptyPane ?? _railRoutes[_tab]?.lastOrNull?.settings.name
+        : null;
+    _RailDestination tab(AppTab tab) => _RailDestination(
+      tab.name,
+      tab.label,
+      tab.icon,
+      () {
+        if (_emptyPane != null) {
+          setState(() => _emptyPane = null);
+          if (tab == _tab && !(_navigator?.canPop() ?? false)) return;
+        }
+        if (window && tab != _tab && (_railRoutes[tab]?.isNotEmpty ?? false)) {
+          _navigators[tab.index].currentState?.popUntil(
+            (route) => route.isFirst,
+          );
+        }
+        _tap(tab);
+      },
+      selected: active == null && _tab == tab,
+      selectedIcon: tab.selectedIcon,
+      badge: !window && tab == AppTab.mine ? _downloads : null,
+    );
+    if (!window) return _tabs.map(tab).toList();
+    _RailDestination page(
+      String name,
+      String label,
+      IconData icon,
+      WidgetBuilder builder, {
+      DownloadOverview? badge,
+    }) => _RailDestination(
+      name,
+      label,
+      icon,
+      () {
+        if (_emptyPane != null) setState(() => _emptyPane = null);
+        _openRailPage(name, builder);
+      },
+      selected: active == name,
+      badge: badge,
+    );
+    _RailDestination empty(String name, String label, IconData icon) =>
+        _RailDestination(
+          name,
+          label,
+          icon,
+          () => setState(() => _emptyPane = name),
+          selected: active == name,
+        );
+    return [
+      if (store.canBrowse) ...[
+        tab(AppTab.explore),
+        if (source.isNotEmpty) ...[
+          page(
+            'search',
+            tr('搜索'),
+            Icons.search_rounded,
+            (_) => SearchPage(store: store, source: SourceSite.byId(source)),
+          ),
+        ],
+        empty('categories', tr('分类'), Icons.grid_view_outlined),
+        empty('ranking', tr('排行榜'), Icons.leaderboard_outlined),
+      ],
+      tab(AppTab.follow),
+      if (store.historyTab) tab(AppTab.history),
+      if (store.canDownload)
+        page(
+          'downloads',
+          tr('下载'),
+          Icons.download_outlined,
+          (_) => DownloadsPage(
+            store: store,
+            downloads: _downloads!,
+            converter: _converter!,
+            merges: _merges!,
+          ),
+          badge: _downloads,
+        ),
+      if (store.canBrowse)
+        empty(
+          'sources',
+          source.isEmpty ? tr('切换站源') : SourceSite.byId(source).name,
+          Icons.swap_horiz_rounded,
+        ),
+      if (store.profile.admin)
+        page(
+          'modules',
+          tr('模块'),
+          Icons.extension_outlined,
+          (_) => ModulesPage(store: store),
+        ),
+      page(
+        'settings',
+        tr('设置'),
+        Icons.settings_outlined,
+        (_) => SettingsPage(store: store),
+      ),
+      page(
+        'users',
+        store.profile.name,
+        Icons.switch_account_outlined,
+        (context) => usersPage(context, store),
+      ),
+    ];
   }
 
   Widget _wide(Widget pages) {
+    final window = AppScope.formFactorOf(context) == FormFactor.window;
+    final destinations = _destinations(window);
     final roomy = AppScope.roomyOf(context);
-    final expanded = roomy && widget.store.sideBarExpanded;
+    final expanded = roomy && (window || widget.store.sideBarExpanded);
     final bodyContent = Column(
       children: [
         Expanded(child: pages),
@@ -714,13 +772,11 @@ class AppShellState extends State<AppShell>
                     bottom: 0,
                     width: edge,
                     child: _SideBar(
-                      tabs: _tabs,
-                      selected: _tab,
+                      destinations: destinations,
+                      pinUser: window,
                       expanded: expanded,
                       progress: progress,
-                      badged: _badged,
-                      onSelect: _tap,
-                      onToggle: roomy
+                      onToggle: !window && roomy
                           ? () => widget.store.setSideBarExpanded(!expanded)
                           : null,
                     ),
@@ -730,69 +786,6 @@ class AppShellState extends State<AppShell>
             },
           );
         },
-      ),
-    );
-  }
-}
-
-class _DesktopTab extends StatelessWidget {
-  const _DesktopTab({
-    required this.tab,
-    required this.selected,
-    required this.icon,
-    required this.showIcon,
-    required this.onTap,
-  });
-  final AppTab tab;
-  final bool selected;
-  final Widget icon;
-  final bool showIcon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final ink = selected ? colors.onPrimary : colors.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: Material(
-          color: selected ? colors.primary : Colors.transparent,
-          animationDuration: Duration.zero,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('nav-${tab.name}'),
-            overlayColor: AppTheme.overlay(ink),
-            onTap: onTap,
-            child: SizedBox(
-              height: 44,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 7,
-                children: [
-                  if (showIcon)
-                    IconTheme.merge(
-                      data: IconThemeData(color: ink),
-                      child: icon,
-                    ),
-                  Flexible(
-                    child: Text(
-                      tab.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleSmall?.copyWith(color: ink),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1066,29 +1059,66 @@ class _RenderFreezeLayoutOffstage extends RenderProxyBox {
 }
 
 // Adapted from LimbusCalc's lib/shell/navigation.dart (GPL-3.0).
+class _RailDestination {
+  const _RailDestination(
+    this.name,
+    this.label,
+    this.icon,
+    this.onTap, {
+    this.selected = false,
+    this.selectedIcon,
+    this.badge,
+  });
+
+  final String name;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool selected;
+  final IconData? selectedIcon;
+  final DownloadOverview? badge;
+}
+
 class _SideBar extends StatelessWidget {
   const _SideBar({
-    required this.tabs,
-    required this.badged,
-    required this.selected,
-    required this.onSelect,
+    required this.destinations,
+    required this.pinUser,
     required this.expanded,
     required this.progress,
     this.onToggle,
   });
 
   final double progress;
-
-  final List<AppTab> tabs;
-  final Widget Function(AppTab tab, Widget icon) badged;
-  final AppTab selected;
-  final ValueChanged<AppTab> onSelect;
+  final List<_RailDestination> destinations;
+  final bool pinUser;
   final bool expanded;
-
   final VoidCallback? onToggle;
+
+  Widget _items(BuildContext context, List<_RailDestination> items) {
+    final selected = items.indexWhere((d) => d.selected);
+    return Stack(
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final d in items)
+              _RailItem(destination: d, progress: progress),
+          ],
+        ),
+        if (selected >= 0)
+          _RailIndicator(
+            index: selected,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final items = pinUser
+        ? destinations.sublist(0, destinations.length - 1)
+        : destinations;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: ColoredBox(
@@ -1102,34 +1132,22 @@ class _SideBar extends StatelessWidget {
               children: [
                 if (onToggle != null)
                   _RailHeader(expanded: expanded, onToggle: onToggle!)
-                else
+                else if (!pinUser)
                   const SizedBox(height: 12),
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Stack(
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final d in tabs)
-                              _RailItem(
-                                destination: d,
-                                progress: progress,
-                                badged: badged,
-                                selected: d == selected,
-                                onTap: () => onSelect(d),
-                              ),
-                          ],
-                        ),
-                        _RailIndicator(
-                          index: tabs.indexOf(selected),
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
+                    padding: EdgeInsets.only(
+                      top: pinUser ? 16 - _RailMetrics.itemGap : 4,
+                      bottom: 4,
                     ),
+                    child: _items(context, items),
                   ),
                 ),
+                if (pinUser)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _items(context, [destinations.last]),
+                  ),
               ],
             ),
           ),
@@ -1189,24 +1207,17 @@ abstract final class _RailMetrics {
 }
 
 class _RailItem extends StatelessWidget {
-  const _RailItem({
-    required this.destination,
-    required this.progress,
-    required this.badged,
-    required this.selected,
-    required this.onTap,
-  });
+  const _RailItem({required this.destination, required this.progress});
 
-  final AppTab destination;
+  final _RailDestination destination;
   final double progress;
-  final Widget Function(AppTab tab, Widget icon) badged;
-  final bool selected;
-  final VoidCallback onTap;
 
   static const _fade = Duration(milliseconds: 220);
 
   @override
   Widget build(BuildContext context) {
+    final selected = destination.selected;
+    final onTap = destination.onTap;
     final palette = Theme.of(context).colorScheme;
     final color = selected ? palette.primary : palette.onSurfaceVariant;
     final shape = smoothShape(AppRadius.item);
@@ -1261,16 +1272,23 @@ class _RailItem extends StatelessWidget {
                             child: TweenAnimationBuilder<Color?>(
                               tween: ColorTween(end: color),
                               duration: duration,
-                              builder: (context, c, _) => badged(
-                                destination,
-                                Icon(
+                              builder: (context, c, _) {
+                                final icon = Icon(
                                   selected
-                                      ? destination.selectedIcon
+                                      ? destination.selectedIcon ??
+                                            destination.icon
                                       : destination.icon,
                                   color: c,
                                   size: 24,
-                                ),
-                              ),
+                                );
+                                final badge = destination.badge;
+                                return badge == null
+                                    ? icon
+                                    : _DownloadBadge(
+                                        downloads: badge,
+                                        child: icon,
+                                      );
+                              },
                             ),
                           ),
                         ),

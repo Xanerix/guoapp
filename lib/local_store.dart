@@ -214,7 +214,6 @@ class LocalStore extends ChangeNotifier {
     canBrowse,
     historyTab,
     sideBarExpanded,
-    desktopSidebar,
     pageAnimation,
     dockPreferences,
     headerPreferences,
@@ -731,7 +730,6 @@ class LocalStore extends ChangeNotifier {
   bool get followSystemColor => _backupFlag('followSystemColor');
   ThemeColor get themeColor =>
       ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
-  bool get desktopSidebar => preferences.getBool('desktopSidebar') ?? false;
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
   PageAnimation get pageAnimation =>
       PageAnimation.values.asNameMap()[preferences.getString(
@@ -1102,10 +1100,6 @@ class LocalStore extends ChangeNotifier {
           if (usePreset) 'followSystemColor': false,
         }),
       );
-  Future<void> setDesktopSidebar(bool value) => _queue(() async {
-    await preferences.setBool('desktopSidebar', value);
-    _notify();
-  });
   Future<void> setSideBarExpanded(bool value) => _queue(() async {
     await preferences.setBool('sideBarExpanded', value);
     _notify();

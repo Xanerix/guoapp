@@ -196,13 +196,6 @@ class AppearanceSettings extends StatelessWidget {
           onChanged: (value) =>
               saveSetting(context, () => store.setExploreBanner(value)),
         ),
-        if (AppScope.formFactorOf(context) == FormFactor.window)
-          SwitchTile(
-            title: tr('窗口使用侧栏导航'),
-            value: store.desktopSidebar,
-            onChanged: (value) =>
-                saveSetting(context, () => store.setDesktopSidebar(value)),
-          ),
         if (!scope.television)
           SwitchTile(
             title: tr('底栏显示历史'),

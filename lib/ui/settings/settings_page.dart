@@ -27,24 +27,25 @@ Future<void> openSettings(BuildContext context, LocalStore store) =>
 
 typedef _Subpage = ({String title, WidgetBuilder body});
 
-void openUsers(BuildContext context, LocalStore store) => openPage<void>(
-  context,
-  (context) => settingsSplit(context)
-      ? SettingsPage(store: store, initialGroup: SettingsGroup.users)
-      : Scaffold(
-          appBar: AppBar(title: Text(SettingsGroup.users.label)),
-          body: ListView(
-            dragStartBehavior: AppScope.dragStartOf(context),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              UsersView(
-                store: store,
-                open: (title, body) => _openFullPage(context, title, body),
-              ),
-            ],
-          ),
+void openUsers(BuildContext context, LocalStore store) =>
+    openPage<void>(context, (context) => usersPage(context, store));
+
+Widget usersPage(BuildContext context, LocalStore store) =>
+    settingsSplit(context)
+    ? SettingsPage(store: store, initialGroup: SettingsGroup.users)
+    : Scaffold(
+        appBar: AppBar(title: Text(SettingsGroup.users.label)),
+        body: ListView(
+          dragStartBehavior: AppScope.dragStartOf(context),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            UsersView(
+              store: store,
+              open: (title, body) => _openFullPage(context, title, body),
+            ),
+          ],
         ),
-);
+      );
 
 Future<void> openNetworkSettings(BuildContext context, LocalStore store) =>
     openPage<void>(context, (_) => _NetworkSettingsPage(store: store));

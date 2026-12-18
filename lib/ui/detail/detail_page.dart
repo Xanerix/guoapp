@@ -176,13 +176,6 @@ Future<void> openDramaDetail(
   Widget page(BuildContext context) =>
       DetailPage(store: store, drama: drama, autoplay: autoplay);
 
-  if (AppScope.formFactorOf(context) == FormFactor.window &&
-      !store.desktopSidebar) {
-    return Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push<void>(MaterialPageRoute(builder: page));
-  }
   return openPage<void>(context, page);
 }
 
