@@ -1,12 +1,17 @@
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../app_scope.dart';
 import '../settings/settings_rows.dart';
 import '../settings/settings_sections.dart';
+import '../shell/app_shell.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
@@ -44,19 +49,406 @@ Future<void> switchToProfile(
   );
 }
 
+class UsersPage extends StatelessWidget {
+  const UsersPage({super.key, required this.store});
+
+  final LocalStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppScope.formFactorOf(context) != FormFactor.window) {
+      return Scaffold(
+        appBar: AppBar(title: Text(tr('用户'))),
+        body: ListView(
+          dragStartBehavior: AppScope.dragStartOf(context),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            UsersView(
+              store: store,
+              open: (title, body) => openPage<void>(
+                context,
+                (context) => Scaffold(
+                  appBar: AppBar(title: Text(title)),
+                  body: body(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final admin = store.profile.admin;
+        final profiles = store.profiles;
+        final adminProtected = profiles.firstWhere((p) => p.admin).protected;
+        final full = profiles.length >= maxProfiles;
+        final notes = [
+          tr('各用户追剧与历史独立保存，下载文件本机共享。'),
+          if (admin && profiles.length > 1 && !adminProtected)
+            tr('管理员未设密码，其他用户可直接切回。'),
+        ].join('\n');
+
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DesktopPageHeader(
+                  title: tr('用户'),
+                  actions: [
+                    if (store.profile.protected)
+                      Tooltip(
+                        message: tr('锁定当前用户'),
+                        child: DesktopToolbarButton(
+                          onPressed: store.lock,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              const Icon(Icons.lock_outline_rounded, size: 17),
+                              Text(tr('锁定')),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (admin)
+                      Tooltip(
+                        message: full ? tr('最多 {0} 个用户', [maxProfiles]) : '',
+                        child: DesktopToolbarButton(
+                          color: colors.primary,
+                          onPressed: full
+                              ? null
+                              : () => showUserEditorDialog(context, store),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              const Icon(
+                                Icons.person_add_alt_rounded,
+                                size: 17,
+                              ),
+                              Text(tr('添加用户')),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      DesktopPageHeader.inset,
+                      DesktopPageHeader.contentGap(hasFilters: false),
+                      DesktopPageHeader.inset,
+                      32,
+                    ),
+                    children: [
+                      _DesktopGroupCard(
+                        children: [
+                          for (final profile in profiles)
+                            _DesktopProfileRow(
+                              key: ValueKey('profile-${profile.id}'),
+                              profile: profile,
+                              subtitle: profileSummary(profile),
+                              current: profile.id == store.profile.id,
+                              onTap: profile.id == store.profile.id
+                                  ? null
+                                  : () => switchToProfile(
+                                      context,
+                                      store,
+                                      profile,
+                                    ),
+                              onEdit: admin
+                                  ? () => showUserEditorDialog(
+                                      context,
+                                      store,
+                                      profile: profile,
+                                    )
+                                  : null,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _DesktopGroupCard(
+                        children: [
+                          _DesktopToggleRow(
+                            title: tr('启动时需要登录'),
+                            subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
+                            value: store.forceLogin,
+                            onChanged: admin
+                                ? (value) => saveSetting(
+                                    context,
+                                    () => store.setForceLogin(value),
+                                  )
+                                : null,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          notes,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 13,
+                            color: colors.onSurfaceVariant,
+                            height: 1.55,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DesktopGroupCard extends StatelessWidget {
+  const _DesktopGroupCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainer,
+      shape: smoothShape(AppRadius.item),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 1,
+                indent: 18,
+                endIndent: 18,
+                color: colors.outlineVariant.withValues(alpha: 0.5),
+              ),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DesktopProfileRow extends StatelessWidget {
+  const _DesktopProfileRow({
+    super.key,
+    required this.profile,
+    required this.subtitle,
+    required this.current,
+    this.onTap,
+    this.onEdit,
+  });
+
+  final LocalProfile profile;
+  final String subtitle;
+  final bool current;
+  final VoidCallback? onTap;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accentFill = colors.accentOn(colors.surfaceContainer);
+    return InkWell(
+      onTap: onTap,
+      splashFactory: NoSplash.splashFactory,
+      overlayColor: AppTheme.overlay(colors.onSurface),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        child: Row(
+          spacing: 14,
+          children: [
+            AnimatedContainer(
+              duration: Motion.of(context, Motion.short),
+              curve: Motion.standard,
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: current ? accentFill : colors.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.person_outline_rounded,
+                size: 20,
+                color: current ? colors.primary : colors.onSurfaceVariant,
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          profile.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      _Badge(
+                        visible: current,
+                        child: Container(
+                          height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 7),
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            color: accentFill,
+                            shape: smoothShape(AppRadius.tag),
+                          ),
+                          child: Text(
+                            tr('当前'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _Badge(
+                        visible: profile.protected,
+                        child: Icon(
+                          Icons.lock_outline_rounded,
+                          size: 15,
+                          color: colors.onSurfaceVariant,
+                          semanticLabel: tr('有密码'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (onEdit != null)
+              Tooltip(
+                message: tr('编辑 {0}', [profile.name]),
+                child: DesktopToolbarButton(
+                  onPressed: onEdit,
+                  child: Text(tr('编辑')),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopToggleRow extends StatelessWidget {
+  const _DesktopToggleRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final enabled = onChanged != null;
+    return InkWell(
+      onTap: enabled ? () => onChanged!(!value) : null,
+      splashFactory: NoSplash.splashFactory,
+      overlayColor: AppTheme.overlay(colors.onSurface),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        child: Row(
+          spacing: 16,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: enabled ? null : colors.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Semantics(
+              label: title,
+              child: CupertinoSwitch(
+                value: value,
+                activeTrackColor: colors.primary,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class UsersView extends StatelessWidget {
   const UsersView({super.key, required this.store, required this.open});
   final LocalStore store;
   final OpenSubpage open;
 
-  void _edit([LocalProfile? profile]) => open(
-    profile == null
-        ? tr('添加用户')
-        : profile.admin
-        ? tr('编辑管理员')
-        : tr('编辑用户'),
-    (_) => UserEditor(store: store, profile: profile),
-  );
+  void _edit(BuildContext context, [LocalProfile? profile]) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      showUserEditorDialog(context, store, profile: profile);
+      return;
+    }
+    open(
+      profile == null
+          ? tr('添加用户')
+          : profile.admin
+          ? tr('编辑管理员')
+          : tr('编辑用户'),
+      (_) => UserEditor(store: store, profile: profile),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -86,7 +478,7 @@ class UsersView extends StatelessWidget {
                           radius: 20,
                           child: IconButton(
                             tooltip: tr('编辑 {0}', [profile.name]),
-                            onPressed: () => _edit(profile),
+                            onPressed: () => _edit(context, profile),
                             icon: const Icon(Icons.edit_outlined),
                           ),
                         )
@@ -98,7 +490,7 @@ class UsersView extends StatelessWidget {
                   subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
                   icon: Icons.person_add_alt_rounded,
                   enabled: !full,
-                  onTap: _edit,
+                  onTap: () => _edit(context),
                 ),
             ],
           ),

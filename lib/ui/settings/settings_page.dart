@@ -31,7 +31,9 @@ void openUsers(BuildContext context, LocalStore store) =>
     openPage<void>(context, (context) => usersPage(context, store));
 
 Widget usersPage(BuildContext context, LocalStore store) =>
-    settingsSplit(context)
+    AppScope.formFactorOf(context) == FormFactor.window
+    ? UsersPage(store: store)
+    : settingsSplit(context)
     ? SettingsPage(store: store, initialGroup: SettingsGroup.users)
     : Scaffold(
         appBar: AppBar(title: Text(SettingsGroup.users.label)),
