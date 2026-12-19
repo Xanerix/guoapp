@@ -1408,4 +1408,6 @@ const englishTexts = <String, String>{
   '顶栏': 'Top bar',
   '渐变磨砂': 'Frosted gradient',
   '备份顶栏设置无效': 'Invalid top bar settings in backup',
+  '展开': 'Expand',
+  '收起': 'Collapse',
 };

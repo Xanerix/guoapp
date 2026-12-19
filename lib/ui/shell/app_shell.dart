@@ -22,6 +22,7 @@ import '../app_scope.dart';
 import '../downloads/downloads_page.dart';
 import '../modules/modules_page.dart';
 import '../search/search_page.dart';
+import '../explore/categories_page.dart';
 import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
 import '../explore/source_switch_page.dart';
@@ -673,7 +674,12 @@ class AppShellState extends State<AppShell>
             (_) => SearchPage(store: store, source: SourceSite.byId(source)),
           ),
         ],
-        empty('categories', tr('分类'), Icons.grid_view_outlined),
+        page(
+          'categories',
+          tr('分类'),
+          Icons.grid_view_outlined,
+          (_) => CategoriesPage(store: store),
+        ),
         empty('ranking', tr('排行榜'), Icons.leaderboard_outlined),
       ],
       tab(AppTab.follow),
