@@ -19,6 +19,7 @@ import '../detail/detail_page.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/category_tabs.dart';
 import '../widgets/choice_panel.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
 import '../widgets/motion/motion_widgets.dart';
@@ -27,6 +28,7 @@ import '../widgets/pull_refresh.dart';
 import '../widgets/source_bar.dart';
 import '../widgets/status_view.dart';
 import 'explore_hero.dart';
+import 'resume_strip.dart';
 import 'source_actions.dart';
 import 'source_welcome.dart';
 
@@ -80,14 +82,23 @@ class ExplorePageState extends State<ExplorePage> {
   Future<void> refresh() async {
     final scroll = _activeScroll;
     if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
-    await _explore?.refresh();
+    final explore = _explore;
+    if (explore == null) return;
+    if (mounted &&
+        AppScope.formFactorOf(context) == FormFactor.window &&
+        explore.tabs.isNotEmpty) {
+      await explore.feedOf(explore.tabs.first).reload(force: true);
+      return;
+    }
+    await explore.refresh();
   }
 
   void reselect() {
     final scroll = _activeScroll;
     if (scroll == null || !scroll.hasClients) return;
     if (scroll.offset <= 0) {
-      unawaited(_activeRefresh?.currentState?.show());
+      final pull = _activeRefresh?.currentState;
+      unawaited(pull != null ? pull.show() : refresh());
       return;
     }
     unawaited(
@@ -178,15 +189,18 @@ class ExplorePageState extends State<ExplorePage> {
       final form = AppScope.formFactorOf(context);
       final television = form == FormFactor.television;
       final desktop = form == FormFactor.window;
-      _paged = !television;
-      if (!_paged) _resetScroll(explore, deferred: false);
+      _paged = !television && !desktop;
+      if (!_paged && !desktop) _resetScroll(explore, deferred: false);
       if (source == null) {
         return Scaffold(
           body: SafeArea(
             bottom: false,
             child: Column(
               children: [
-                if (!television) PageHeader(title: tr('发现')),
+                if (desktop)
+                  DesktopPageHeader(title: tr('发现'), actions: const [])
+                else if (!television)
+                  PageHeader(title: tr('发现')),
                 Expanded(
                   child: !television
                       ? SourceWelcome(store: widget.store)
@@ -209,6 +223,7 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         );
       }
+      if (desktop) return _buildDesktop(context, explore, source);
       final inset = switch (form) {
         FormFactor.phone => 16.0,
         FormFactor.pad || FormFactor.window => 32.0,
@@ -322,9 +337,7 @@ class ExplorePageState extends State<ExplorePage> {
                       : const SizedBox.shrink(),
                 ),
               Expanded(
-                child: desktop
-                    ? _desktopPages(explore, inset, tabs)
-                    : _paged
+                child: _paged
                     ? _pagerView(explore, inset, tabs)
                     : ListenableBuilder(
                         listenable: explore.feed!,
@@ -347,6 +360,208 @@ class ExplorePageState extends State<ExplorePage> {
     },
   );
 
+  Widget _buildDesktop(
+    BuildContext context,
+    ExploreFeed explore,
+    SourceSite source,
+  ) {
+    const inset = DesktopPageHeader.inset;
+    final primaryTab = explore.tabs.first;
+    final feed = explore.feedOf(primaryTab);
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: widget.store,
+          builder: (context, _) {
+            final blur = widget.store.blurCoversButton
+                ? CoverBlurScope.of(context)
+                : null;
+            final resumeEntries = widget.store.exploreBanner
+                ? widget.store.history
+                      .where((entry) => entry.drama.source == source.id)
+                      .take(8)
+                      .toList()
+                : const <WatchEntry>[];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DesktopPageHeader(
+                  title: tr('发现'),
+                  actions: [
+                    if (blur != null)
+                      Tooltip(
+                        message: blur.mode != CoverBlur.off
+                            ? tr('显示封面')
+                            : tr('模糊封面'),
+                        child: DesktopToolbarButton(
+                          onPressed: blur.onToggle,
+                          horizontalPadding: 0,
+                          child: Icon(
+                            blur.mode != CoverBlur.off
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    Tooltip(
+                      message: tr('刷新'),
+                      child: DesktopToolbarButton(
+                        onPressed: refresh,
+                        horizontalPadding: 0,
+                        child: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: feed,
+                    builder: (context, _) {
+                      final items = feed.items;
+                      final hasResume = resumeEntries.isNotEmpty;
+                      final topGap = DesktopPageHeader.contentGap(
+                        hasFilters: false,
+                      );
+                      final slivers = <Widget>[
+                        if (hasResume) ...[
+                          SliverToBoxAdapter(
+                            child: DesktopResumeStrip(
+                              entries: resumeEntries,
+                              onPlay: (drama) => _open(drama, autoplay: true),
+                              onDetail: _open,
+                              onMore: (drama) =>
+                                  quickFollow(context, widget.store, drama),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(
+                              inset,
+                              22,
+                              inset,
+                              13,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  _tabName(primaryTab),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (items.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: feed.loading,
+                            child: feed.loading
+                                ? DramaGridSkeleton(
+                                    padding: EdgeInsets.fromLTRB(
+                                      inset,
+                                      hasResume ? 0 : topGap,
+                                      inset,
+                                      0,
+                                    ),
+                                  )
+                                : feed.error.isNotEmpty
+                                ? StatusView(
+                                    title: tr('暂时无法加载'),
+                                    message: feed.error,
+                                    icon: Icons.cloud_off_rounded,
+                                    action: tr('重试'),
+                                    onAction: () => feed.reload(force: true),
+                                  )
+                                : StatusView(
+                                    title: tr('这里还没有剧'),
+                                    icon: Icons.inbox_outlined,
+                                    action: tr('刷新'),
+                                    onAction: () => feed.reload(force: true),
+                                  ),
+                          )
+                        else ...[
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              hasResume ? 0 : topGap,
+                              inset,
+                              0,
+                            ),
+                            sliver: DramaSliverGrid(
+                              items: items,
+                              watchedOf: (drama) =>
+                                  widget.store.watched(drama.id) != null,
+                              showScore: primaryTab.id != recommendTab.id,
+                              exploreBlur: true,
+                              onOpen: _open,
+                              onMore: (drama) =>
+                                  quickFollow(context, widget.store, drama),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              8,
+                              inset,
+                              16 + MediaQuery.paddingOf(context).bottom,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: FeedFooter(feed: feed),
+                            ),
+                          ),
+                        ],
+                      ];
+                      return Stack(
+                        children: [
+                          AutoLoadMore(
+                            feed: feed,
+                            child: CustomScrollView(
+                              key: ValueKey('desktop-explore-${source.id}'),
+                              controller: _scroll,
+                              dragStartBehavior: AppScope.dragStartOf(context),
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              slivers: slivers,
+                            ),
+                          ),
+                          if (items.isNotEmpty)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              child: IgnorePointer(
+                                child: ExcludeSemantics(
+                                  excluding: !feed.loading,
+                                  child: AnimatedOpacity(
+                                    opacity: feed.loading ? 1 : 0,
+                                    duration: Motion.of(context, Motion.medium),
+                                    curve: Motion.standard,
+                                    child: TickerMode(
+                                      enabled: feed.loading,
+                                      child: const LinearProgressIndicator(
+                                        minHeight: 2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   bool _swipes(FormFactor form) =>
       form == FormFactor.phone || form == FormFactor.pad;
 
@@ -362,24 +577,6 @@ class ExplorePageState extends State<ExplorePage> {
     _dragging = false;
     final index = explore.tabs.indexWhere((tab) => tab.id == explore.tab.id);
     return _pager = PageController(initialPage: math.max(index, 0));
-  }
-
-  Widget _desktopPages(ExploreFeed explore, double inset, Widget tabs) {
-    final pages = explore.tabs;
-    final index = pages.indexWhere((tab) => tab.id == explore.tab.id);
-    if (index < 0) return _categoryPage(explore, explore.tab, inset, tabs);
-    return AnimatedPageStack(
-      key: ValueKey(explore.source?.id),
-      index: index,
-      keepAlive: false,
-      fullWidthSlide: true,
-      animation: Motion.reduced(context)
-          ? PageAnimation.none
-          : PageAnimationScope.of(context),
-      children: [
-        for (final tab in pages) _categoryPage(explore, tab, inset, tabs),
-      ],
-    );
   }
 
   Widget _categoryPage(
