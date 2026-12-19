@@ -18,12 +18,14 @@ import '../../download_overview.dart';
 import '../../follow_updater.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../ranking_models.dart';
 import '../app_scope.dart';
 import '../downloads/downloads_page.dart';
 import '../modules/modules_page.dart';
 import '../search/search_page.dart';
 import '../explore/categories_page.dart';
 import '../explore/explore_page.dart';
+import '../explore/ranking_page.dart';
 import '../explore/source_actions.dart';
 import '../explore/source_switch_page.dart';
 import '../follow/follow_page.dart';
@@ -148,16 +150,13 @@ class AppShellState extends State<AppShell>
 
   NavigatorState? get _navigator => _navigators[_tab.index].currentState;
 
-  String? _emptyPane;
+  List<RankingBoard> _allRankingBoards = const [];
+  Object? _rankingSignature;
+  int _rankingRequest = 0;
 
-  bool get canPopCurrentTab =>
-      _emptyPane != null || (_navigator?.canPop() ?? false);
+  bool get canPopCurrentTab => _navigator?.canPop() ?? false;
 
   Future<bool> popCurrentTab() async {
-    if (_emptyPane != null) {
-      setState(() => _emptyPane = null);
-      return true;
-    }
     final navigator = _navigator;
     if (navigator == null || !navigator.canPop()) return false;
     return navigator.maybePop();
@@ -205,6 +204,42 @@ class AppShellState extends State<AppShell>
       AppScope.of(context).repository,
       widget.store,
     )..start();
+    _syncRankingBoards();
+  }
+
+  void _syncRankingBoards() {
+    final signature = (
+      widget.store.canBrowse,
+      widget.store.profile.id,
+      SourceSite.values,
+    );
+    if (signature == _rankingSignature) return;
+    _rankingSignature = signature;
+    final request = ++_rankingRequest;
+    if (!widget.store.canBrowse) {
+      _allRankingBoards = const [];
+      return;
+    }
+    final repository = AppScope.of(context).repository;
+    unawaited(
+      repository.rankingBoards().then((boards) {
+        if (!mounted || request != _rankingRequest) return;
+        if (_sameRankingBoards(_allRankingBoards, boards)) return;
+        setState(() => _allRankingBoards = boards);
+      }, onError: (_) {}),
+    );
+  }
+
+  bool _sameRankingBoards(List<RankingBoard> a, List<RankingBoard> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].source != b[i].source ||
+          a[i].name != b[i].name) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @override
@@ -348,10 +383,6 @@ class AppShellState extends State<AppShell>
   }
 
   Future<void> _back() async {
-    if (_emptyPane != null) {
-      setState(() => _emptyPane = null);
-      return;
-    }
     final navigator = _navigator;
     if (navigator != null && await navigator.maybePop()) return;
     if (!mounted) return;
@@ -399,9 +430,9 @@ class AppShellState extends State<AppShell>
 
   @override
   Widget build(BuildContext context) {
+    _syncRankingBoards();
     final television = AppScope.of(context).television;
     final form = AppScope.formFactorOf(context);
-    if (form != FormFactor.window || !widget.store.canBrowse) _emptyPane = null;
     final tabs = _tabs;
     final home = tabs.first;
     if (!tabs.contains(_tab)) _tab = home;
@@ -421,7 +452,7 @@ class AppShellState extends State<AppShell>
           FormFactor.window || FormFactor.pad => true,
           _ => false,
         },
-        index: _emptyPane == null ? _tab.index : AppTab.values.length,
+        index: _tab.index,
         children: [
           for (final tab in AppTab.values)
             if ((tab == AppTab.explore && !widget.store.canBrowse) ||
@@ -445,7 +476,6 @@ class AppShellState extends State<AppShell>
                   ],
                 ),
               ),
-          const SizedBox.shrink(),
         ],
       ),
     );
@@ -600,7 +630,7 @@ class AppShellState extends State<AppShell>
   }
 
   void _showSourceHome() {
-    if (!mounted || _emptyPane != null || !widget.store.canBrowse) return;
+    if (!mounted || !widget.store.canBrowse) return;
     if (_railRoutes[_tab]?.lastOrNull?.settings.name != 'sources') return;
     _navigator?.popUntil((route) => route.isFirst);
     if (_tab != AppTab.explore) {
@@ -614,18 +644,18 @@ class AppShellState extends State<AppShell>
   List<_RailDestination> _destinations(bool window) {
     final store = widget.store;
     final source = store.source;
-    final active = window
-        ? _emptyPane ?? _railRoutes[_tab]?.lastOrNull?.settings.name
-        : null;
+    final active = window ? _railRoutes[_tab]?.lastOrNull?.settings.name : null;
+    final currentBoards = source.isEmpty
+        ? const <RankingBoard>[]
+        : [
+            for (final board in _allRankingBoards)
+              if (board.source == source) board,
+          ];
     _RailDestination tab(AppTab tab) => _RailDestination(
       tab.name,
       tab.label,
       tab.icon,
       () {
-        if (_emptyPane != null) {
-          setState(() => _emptyPane = null);
-          if (tab == _tab && !(_navigator?.canPop() ?? false)) return;
-        }
         if (window && tab != _tab && (_railRoutes[tab]?.isNotEmpty ?? false)) {
           _navigators[tab.index].currentState?.popUntil(
             (route) => route.isFirst,
@@ -648,21 +678,10 @@ class AppShellState extends State<AppShell>
       name,
       label,
       icon,
-      () {
-        if (_emptyPane != null) setState(() => _emptyPane = null);
-        _openRailPage(name, builder);
-      },
+      () => _openRailPage(name, builder),
       selected: active == name,
       badge: badge,
     );
-    _RailDestination empty(String name, String label, IconData icon) =>
-        _RailDestination(
-          name,
-          label,
-          icon,
-          () => setState(() => _emptyPane = name),
-          selected: active == name,
-        );
     return [
       if (store.canBrowse) ...[
         tab(AppTab.explore),
@@ -680,7 +699,13 @@ class AppShellState extends State<AppShell>
           Icons.grid_view_outlined,
           (_) => CategoriesPage(store: store),
         ),
-        empty('ranking', tr('排行榜'), Icons.leaderboard_outlined),
+        if (currentBoards.isNotEmpty)
+          page(
+            'ranking',
+            tr('排行榜'),
+            Icons.leaderboard_outlined,
+            (_) => RankingsPage(store: store, initialBoards: currentBoards),
+          ),
       ],
       tab(AppTab.follow),
       if (store.historyTab) tab(AppTab.history),
