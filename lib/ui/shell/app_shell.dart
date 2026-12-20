@@ -1,14 +1,11 @@
 import 'dart:async';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import '../../page_animation.dart';
 import '../theme/app_theme.dart';
-import 'page_transition.dart';
 import '../../app_language.dart';
 import '../../dock_preferences.dart';
 import '../settings/settings_page.dart';
@@ -86,7 +83,7 @@ class ShellForeground extends InheritedWidget {
 class ShellBars extends InheritedWidget {
   const ShellBars({super.key, required this.hidden, required super.child});
 
-  final Animation<double> hidden;
+  final ValueListenable<double> hidden;
 
   @override
   bool updateShouldNotify(ShellBars oldWidget) => hidden != oldWidget.hidden;
@@ -123,8 +120,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _navigators = [
     for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
   ];
@@ -136,7 +132,7 @@ class AppShellState extends State<AppShell>
   final _televisionTabs = GlobalKey();
   final _pagesKey = GlobalKey();
   final _explore = GlobalKey<ExplorePageState>();
-  late final _bars = AnimationController(vsync: this);
+  final _bars = ValueNotifier<double>(0);
   late var _tab = widget.store.canBrowse ? AppTab.explore : AppTab.follow;
   late final _visitedTabs = <AppTab>{_tab};
   var _headerFocused = false;
@@ -292,7 +288,7 @@ class AppShellState extends State<AppShell>
   ];
 
   void _select(AppTab tab) {
-    _settleBars(0);
+    _bars.value = 0;
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
     if (tab == AppTab.follow) _followUpdater?.trigger();
@@ -302,13 +298,11 @@ class AppShellState extends State<AppShell>
     final metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) {
       if (notification is ScrollStartNotification && metrics is PageMetrics) {
-        _settleBars(0);
+        _bars.value = 0;
       }
       return false;
     }
-    if (notification is ScrollStartNotification) {
-      _bars.stop();
-    } else if (notification is ScrollUpdateNotification) {
+    if (notification is ScrollUpdateNotification) {
       final delta = notification.scrollDelta ?? 0;
       final before = metrics.extentBefore;
       final next = (_bars.value + delta / PageHeader.phoneHeight).clamp(
@@ -319,23 +313,9 @@ class AppShellState extends State<AppShell>
     } else if (notification is ScrollEndNotification) {
       final hide =
           _bars.value >= .5 && metrics.extentBefore >= PageHeader.phoneHeight;
-      _settleBars(hide ? 1 : 0);
+      _bars.value = hide ? 1 : 0;
     }
     return false;
-  }
-
-  void _settleBars(double target) {
-    if (_bars.value == target) {
-      _bars.stop();
-      return;
-    }
-    _bars.animateTo(
-      target,
-      duration: PageAnimationScope.of(context) == PageAnimation.none
-          ? Duration.zero
-          : Motion.of(context, Motion.short),
-      curve: Curves.easeOutCubic,
-    );
   }
 
   void _tap(AppTab tab) {
@@ -442,16 +422,9 @@ class AppShellState extends State<AppShell>
         setState(() {});
         return false;
       },
-      child: AnimatedPageStack(
+      child: IndexedStack(
         key: _pagesKey,
-        fullWidthSlide: AppScope.formFactorOf(context) == FormFactor.window,
-        animation: television
-            ? PageAnimation.none
-            : PageAnimationScope.of(context),
-        fadeLeadingEdge: switch (AppScope.formFactorOf(context)) {
-          FormFactor.window || FormFactor.pad => true,
-          _ => false,
-        },
+        sizing: StackFit.expand,
         index: _tab.index,
         children: [
           for (final tab in AppTab.values)
@@ -459,21 +432,25 @@ class AppShellState extends State<AppShell>
                 !_visitedTabs.contains(tab))
               const SizedBox.shrink()
             else
-              _FreezeOffstage(
-                frozen: tab != _tab,
-                child: Navigator(
-                  key: _navigators[tab.index],
-                  routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-                  routeDirectionalTraversalEdgeBehavior:
-                      TraversalEdgeBehavior.parentScope,
-                  onGenerateInitialRoutes: (_, _) => [
-                    MaterialPageRoute<void>(
-                      builder: (_) => PrimaryScrollController(
-                        controller: _tabScrolls[tab.index],
-                        child: _root(tab),
+              TickerMode(
+                enabled: tab == _tab,
+                child: _FreezeOffstage(
+                  frozen: tab != _tab,
+                  child: Navigator(
+                    key: _navigators[tab.index],
+                    routeTraversalEdgeBehavior:
+                        TraversalEdgeBehavior.parentScope,
+                    routeDirectionalTraversalEdgeBehavior:
+                        TraversalEdgeBehavior.parentScope,
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(
+                        builder: (_) => PrimaryScrollController(
+                          controller: _tabScrolls[tab.index],
+                          child: _root(tab),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
         ],
@@ -757,77 +734,45 @@ class AppShellState extends State<AppShell>
       ],
     );
     final inset = MediaQuery.paddingOf(context).left;
-    final animate =
-        roomy && PageAnimationScope.of(context) != PageAnimation.none;
+    final edge =
+        inset +
+        _RailMetrics.compactWidth +
+        (expanded ? _RailMetrics.labelWidth : 0);
     return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final targetWidth = math.max(
-            0.0,
-            constraints.maxWidth -
-                inset -
-                _RailMetrics.compactWidth -
-                (expanded ? _RailMetrics.labelWidth : 0),
-          );
-          return TweenAnimationBuilder<double>(
-            tween: Tween(end: expanded ? 1 : 0),
-            duration: animate ? Motion.of(context, Motion.long) : Duration.zero,
-            curve: PageMotion.nonlinearCurve,
-            child: OverflowBox(
-              alignment: Alignment.centerLeft,
-              minWidth: targetWidth,
-              maxWidth: targetWidth,
-              child: RepaintBoundary(
-                key: const ValueKey('wide-layout'),
-                child: Builder(
-                  builder: (body) => MediaQuery.removePadding(
-                    context: body,
-                    removeLeft: true,
-                    child: bodyContent,
-                  ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            left: edge,
+            child: RepaintBoundary(
+              key: const ValueKey('wide-layout'),
+              child: Builder(
+                builder: (body) => MediaQuery.removePadding(
+                  context: body,
+                  removeLeft: true,
+                  child: bodyContent,
                 ),
               ),
             ),
-            builder: (context, progress, content) {
-              final edge =
-                  inset +
-                  _RailMetrics.compactWidth +
-                  _RailMetrics.labelWidth * progress;
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    left: edge,
-                    child: _SlidingContent(
-                      key: const ValueKey('wide-content'),
-                      expanded: expanded,
-                      progress: progress,
-                      child: content!,
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: edge,
-                    child: _SideBar(
-                      destinations: destinations,
-                      pinUser: window,
-                      expanded: expanded,
-                      progress: progress,
-                      onSettings: window
-                          ? () => openSettings(context, widget.store)
-                          : null,
-                      onToggle: !window && roomy
-                          ? () => widget.store.setSideBarExpanded(!expanded)
-                          : null,
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: edge,
+            child: _SideBar(
+              destinations: destinations,
+              pinUser: window,
+              expanded: expanded,
+              onSettings: window
+                  ? () => openSettings(context, widget.store)
+                  : null,
+              onToggle: !window && roomy
+                  ? () => widget.store.setSideBarExpanded(!expanded)
+                  : null,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -855,7 +800,6 @@ class _PhoneBottomBar extends StatelessWidget {
         ? context.dependOnInheritedWidgetOfExactType<ShellBars>()!.hidden
         : const AlwaysStoppedAnimation<double>(0.0);
     final extent = NavigationDock.extentOf(context, style: preferences.style);
-    final animate = PageAnimationScope.of(context) != PageAnimation.none;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final reserveDock = !covered && !keyboardOpen;
     final visible = foreground && reserveDock;
@@ -864,48 +808,39 @@ class _PhoneBottomBar extends StatelessWidget {
         ? MediaQuery.paddingOf(context).bottom
         : MediaQuery.viewPaddingOf(context).bottom;
     final dock = dockBuilder(classic ? bottomInset : 0.0);
-    final content = TweenAnimationBuilder<double>(
-      tween: Tween(end: visible ? 1 : 0),
-      duration: animate
-          ? Motion.of(context, visible ? Motion.long : Motion.short)
-          : Duration.zero,
-      curve: Motion.standard,
+    final content = AnimatedBuilder(
+      animation: hidden,
       child: dock,
-      builder: (context, shown, child) => AnimatedBuilder(
-        animation: hidden,
-        child: child,
-        builder: (context, child) {
-          final active = visible && hidden.value < 1;
-          final scrolled = shown * hidden.value;
-          final dockHidden = (1 - shown) + scrolled;
-          final shift = extent * (reserveDock ? dockHidden : scrolled);
-          return Transform.translate(
-            offset: Offset(0, shift),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                playback,
-                Align(
-                  alignment: Alignment.topCenter,
-                  heightFactor: reserveDock ? 1 : shown,
-                  child: Transform.translate(
-                    offset: Offset(0, bottomInset * dockHidden),
-                    child: TickerMode(
-                      enabled: active && shown == 1,
-                      child: ExcludeFocus(
-                        excluding: !active,
-                        child: IgnorePointer(ignoring: !active, child: child),
-                      ),
+      builder: (context, child) {
+        final active = visible && hidden.value < 1;
+        final dockHidden = visible ? hidden.value : 1.0;
+        final shift = reserveDock ? extent * dockHidden : 0.0;
+        return Transform.translate(
+          offset: Offset(0, shift),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              playback,
+              Align(
+                alignment: Alignment.topCenter,
+                heightFactor: reserveDock ? 1 : 0,
+                child: Transform.translate(
+                  offset: Offset(0, bottomInset * dockHidden),
+                  child: TickerMode(
+                    enabled: active,
+                    child: ExcludeFocus(
+                      excluding: !active,
+                      child: IgnorePointer(ignoring: !active, child: child),
                     ),
                   ),
                 ),
-                if (classic && !reserveDock && bottomInset > 0)
-                  SizedBox(height: bottomInset * (1 - shown)),
-              ],
-            ),
-          );
-        },
-      ),
+              ),
+              if (classic && !reserveDock && bottomInset > 0)
+                SizedBox(height: bottomInset),
+            ],
+          ),
+        );
+      },
     );
     return ClipRect(
       child: classic
@@ -919,103 +854,6 @@ class _PhoneBottomBar extends StatelessWidget {
             ),
     );
   }
-}
-
-class _SlidingContent extends StatefulWidget {
-  const _SlidingContent({
-    super.key,
-    required this.expanded,
-    required this.progress,
-    required this.child,
-  });
-
-  final bool expanded;
-  final double progress;
-  final Widget child;
-
-  @override
-  State<_SlidingContent> createState() => _SlidingContentState();
-}
-
-class _SlidingContentState extends State<_SlidingContent> {
-  final _viewport = GlobalKey();
-  ui.Image? _previous;
-  double _width = 0;
-  double _start = 0;
-
-  double get _remaining =>
-      widget.expanded ? 1 - widget.progress : widget.progress;
-
-  @override
-  void didUpdateWidget(_SlidingContent oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_remaining == 0) {
-      _previous?.dispose();
-      _previous = null;
-    } else if (oldWidget.expanded != widget.expanded) {
-      final surface = _viewport.currentContext?.findRenderObject();
-      if (surface is RenderRepaintBoundary &&
-          surface.attached &&
-          surface.hasSize &&
-          !surface.size.isEmpty &&
-          !surface.debugNeedsPaint) {
-        try {
-          final frame = surface.toImageSync(
-            pixelRatio: View.of(context).devicePixelRatio,
-          );
-          _previous?.dispose();
-          _previous = frame;
-          _width = surface.size.width;
-          _start = _remaining;
-        } catch (_) {
-          _previous?.dispose();
-          _previous = null;
-        }
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _previous?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    key: _viewport,
-    child: ClipRect(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          if (_previous case final image?)
-            IgnorePointer(
-              child: Opacity(
-                opacity: const Interval(
-                  .15,
-                  .85,
-                ).transform((_remaining / _start).clamp(0.0, 1.0)),
-                child: ColoredBox(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: _width,
-                    maxWidth: _width,
-                    child: RawImage(
-                      key: const ValueKey('rail-previous-frame'),
-                      image: image,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.low,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _FreezeOffstage extends StatefulWidget {
@@ -1126,12 +964,10 @@ class _SideBar extends StatelessWidget {
     required this.destinations,
     required this.pinUser,
     required this.expanded,
-    required this.progress,
     this.onSettings,
     this.onToggle,
   });
 
-  final double progress;
   final List<_RailDestination> destinations;
   final bool pinUser;
   final bool expanded;
@@ -1146,7 +982,7 @@ class _SideBar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final d in items)
-              _RailItem(destination: d, progress: progress),
+              _RailItem(destination: d, expanded: expanded),
           ],
         ),
         if (selected >= 0)
@@ -1210,15 +1046,12 @@ class _UserSettingsFooter extends StatelessWidget {
   final _RailDestination user;
   final VoidCallback? onSettings;
 
-  static const _fade = Duration(milliseconds: 220);
-
   @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).colorScheme;
     final selected = user.selected;
     final shape = smoothShape(AppRadius.item);
     final selectedColor = palette.accentOn(palette.surface);
-    final duration = Motion.of(context, _fade);
     final iconColor = selected ? palette.primary : palette.onSurfaceVariant;
 
     return Stack(
@@ -1240,9 +1073,7 @@ class _UserSettingsFooter extends StatelessWidget {
                   excludeSemantics: true,
                   child: FocusRing(
                     radius: AppRadius.item,
-                    child: AnimatedContainer(
-                      duration: duration,
-                      curve: Curves.easeOut,
+                    child: Container(
                       height: _RailMetrics.itemHeight,
                       decoration: ShapeDecoration(
                         color: selected
@@ -1263,24 +1094,19 @@ class _UserSettingsFooter extends StatelessWidget {
                               SizedBox(
                                 width: _RailMetrics.iconWidth,
                                 child: Center(
-                                  child: TweenAnimationBuilder<Color?>(
-                                    tween: ColorTween(end: iconColor),
-                                    duration: duration,
-                                    builder: (context, c, _) => Icon(
-                                      selected
-                                          ? user.selectedIcon ?? user.icon
-                                          : user.icon,
-                                      color: c,
-                                      size: 24,
-                                    ),
+                                  child: Icon(
+                                    selected
+                                        ? user.selectedIcon ?? user.icon
+                                        : user.icon,
+                                    color: iconColor,
+                                    size: 24,
                                   ),
                                 ),
                               ),
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.only(right: 10),
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: duration,
+                                  child: DefaultTextStyle(
                                     style: Theme.of(context)
                                         .textTheme
                                         .labelLarge!
@@ -1401,12 +1227,10 @@ abstract final class _RailMetrics {
 }
 
 class _RailItem extends StatelessWidget {
-  const _RailItem({required this.destination, required this.progress});
+  const _RailItem({required this.destination, required this.expanded});
 
   final _RailDestination destination;
-  final double progress;
-
-  static const _fade = Duration(milliseconds: 220);
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -1416,12 +1240,14 @@ class _RailItem extends StatelessWidget {
     final color = selected ? palette.primary : palette.onSurfaceVariant;
     final shape = smoothShape(AppRadius.item);
     final selectedColor = palette.accentOn(palette.surface);
-    final duration = Motion.of(context, _fade);
-    final labelOpacity = const Interval(
-      .18,
-      .90,
-      curve: Curves.easeOut,
-    ).transform(progress);
+    final icon = Icon(
+      selected
+          ? destination.selectedIcon ?? destination.icon
+          : destination.icon,
+      color: color,
+      size: 24,
+    );
+    final badge = destination.badge;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: _RailMetrics.horizontalPadding,
@@ -1435,9 +1261,7 @@ class _RailItem extends StatelessWidget {
         excludeSemantics: true,
         child: FocusRing(
           radius: AppRadius.item,
-          child: AnimatedContainer(
-            duration: duration,
-            curve: Curves.easeOut,
+          child: Container(
             height: _RailMetrics.itemHeight,
             decoration: ShapeDecoration(
               color: selected ? selectedColor : selectedColor.withAlpha(0),
@@ -1458,68 +1282,44 @@ class _RailItem extends StatelessWidget {
                       bottom: 0,
                       width: _RailMetrics.iconWidth,
                       child: TooltipVisibility(
-                        visible: progress == 0,
+                        visible: !expanded,
                         child: Tooltip(
                           message: destination.label,
                           excludeFromSemantics: true,
                           child: Center(
-                            child: TweenAnimationBuilder<Color?>(
-                              tween: ColorTween(end: color),
-                              duration: duration,
-                              builder: (context, c, _) {
-                                final icon = Icon(
-                                  selected
-                                      ? destination.selectedIcon ??
-                                            destination.icon
-                                      : destination.icon,
-                                  color: c,
-                                  size: 24,
-                                );
-                                final badge = destination.badge;
-                                return badge == null
-                                    ? icon
-                                    : _DownloadBadge(
-                                        downloads: badge,
-                                        child: icon,
-                                      );
-                              },
-                            ),
+                            child: badge == null
+                                ? icon
+                                : _DownloadBadge(downloads: badge, child: icon),
                           ),
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: _RailMetrics.iconWidth,
-                      top: 0,
-                      bottom: 0,
-                      width: _RailMetrics.labelWidth - 12,
-                      child: Offstage(
-                        offstage: labelOpacity == 0,
-                        child: Opacity(
-                          opacity: labelOpacity,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: AnimatedDefaultTextStyle(
-                              duration: duration,
-                              style: Theme.of(context).textTheme.labelLarge!
-                                  .copyWith(
-                                    color: selected
-                                        ? palette.primary
-                                        : palette.onSurface,
-                                    fontWeight: selected
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                  ),
-                              child: Text(
-                                destination.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                    if (expanded)
+                      Positioned(
+                        left: _RailMetrics.iconWidth,
+                        top: 0,
+                        bottom: 0,
+                        width: _RailMetrics.labelWidth - 12,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: DefaultTextStyle(
+                            style: Theme.of(context).textTheme.labelLarge!
+                                .copyWith(
+                                  color: selected
+                                      ? palette.primary
+                                      : palette.onSurface,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                            child: Text(
+                              destination.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1531,94 +1331,26 @@ class _RailItem extends StatelessWidget {
   }
 }
 
-class _RailIndicator extends StatefulWidget {
+class _RailIndicator extends StatelessWidget {
   const _RailIndicator({required this.index, required this.color});
 
   final int index;
   final Color color;
 
   @override
-  State<_RailIndicator> createState() => _RailIndicatorState();
-}
-
-class _RailIndicatorState extends State<_RailIndicator>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: PageMotion.railIndicatorDuration,
-    value: 1,
-  );
-
-  late (double, double) _from = _RailMetrics.indicatorSpan(widget.index);
-  late (double, double) _to = _from;
-
-  static const _lead = Interval(0, 0.62);
-  static const _trail = Interval(0.32, 1);
-
-  (double, double) get _span {
-    final t = _controller.value;
-    double lerp(double a, double b, Interval interval) =>
-        a +
-        (b - a) *
-            PageMotion.railIndicatorCurve.transform(interval.transform(t));
-    final down = _to.$1 > _from.$1;
-    return (
-      lerp(_from.$1, _to.$1, down ? _trail : _lead),
-      lerp(_from.$2, _to.$2, down ? _lead : _trail),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (PageAnimationScope.of(context) == PageAnimation.none) {
-      _controller.value = 1;
-    }
-  }
-
-  @override
-  void didUpdateWidget(_RailIndicator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.index == widget.index) return;
-    final target = _RailMetrics.indicatorSpan(widget.index);
-    if (PageAnimationScope.of(context) == PageAnimation.none) {
-      _from = _to = target;
-      _controller.value = 1;
-      return;
-    }
-    _from = _span;
-    _to = target;
-    _controller.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final (top, bottom) = _span;
-        return Positioned(
-          left: _RailMetrics.horizontalPadding,
-          top: top,
-          width: _RailMetrics.indicatorWidth,
-          height: bottom - top,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('nav-rail-indicator'),
-              decoration: ShapeDecoration(
-                color: widget.color,
-                shape: smoothShape(2),
-              ),
-            ),
-          ),
-        );
-      },
+    final (top, bottom) = _RailMetrics.indicatorSpan(index);
+    return Positioned(
+      left: _RailMetrics.horizontalPadding,
+      top: top,
+      width: _RailMetrics.indicatorWidth,
+      height: bottom - top,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          key: const ValueKey('nav-rail-indicator'),
+          decoration: ShapeDecoration(color: color, shape: smoothShape(2)),
+        ),
+      ),
     );
   }
 }

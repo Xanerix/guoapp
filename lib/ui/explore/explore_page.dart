@@ -13,8 +13,6 @@ import '../app_scope.dart';
 import '../cover_blur.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
-import '../shell/page_transition.dart';
-import '../../page_animation.dart';
 import '../detail/detail_page.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/category_tabs.dart';
@@ -53,7 +51,6 @@ class ExplorePageState extends State<ExplorePage> {
   ]);
   PageController? _pager;
   String? _pagerSource;
-  int? _pagerTarget;
   bool _paged = false;
   bool _dragging = false;
   String _shown = '';
@@ -573,7 +570,6 @@ class ExplorePageState extends State<ExplorePage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => pager.dispose());
     }
     _pagerSource = source;
-    _pagerTarget = null;
     _dragging = false;
     final index = explore.tabs.indexWhere((tab) => tab.id == explore.tab.id);
     return _pager = PageController(initialPage: math.max(index, 0));
@@ -639,7 +635,6 @@ class ExplorePageState extends State<ExplorePage> {
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _dragging = true;
-      _pagerTarget = null;
     } else if (notification is ScrollEndNotification && _dragging) {
       _dragging = false;
       final explore = _explore!;
@@ -656,29 +651,8 @@ class ExplorePageState extends State<ExplorePage> {
     final pager = _pager;
     if (!mounted || pager == null || !pager.hasClients || _dragging) return;
     final page = pager.page;
-    if (page == null || _pagerTarget == index) return;
-    if ((page - index).abs() < .01) return;
-    if (Motion.reduced(context) ||
-        PageAnimationScope.of(context) == PageAnimation.none) {
-      pager.jumpToPage(index);
-      return;
-    }
-    final from = page.round();
-    if ((index - from).abs() > 1) {
-      pager.jumpToPage(index > from ? index - 1 : index + 1);
-    }
-    _pagerTarget = index;
-    unawaited(
-      pager
-          .animateToPage(
-            index,
-            duration: PageMotion.nonlinearDuration,
-            curve: PageMotion.nonlinearCurve,
-          )
-          .whenComplete(() {
-            if (_pagerTarget == index) _pagerTarget = null;
-          }),
-    );
+    if (page == null || (page - index).abs() < .01) return;
+    pager.jumpToPage(index);
   }
 
   void _toTop() {

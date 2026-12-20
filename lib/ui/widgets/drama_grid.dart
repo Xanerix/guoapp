@@ -167,7 +167,6 @@ class DramaSliverGrid extends StatefulWidget {
     this.rankOf,
     this.watchedOf,
     this.autofocus = false,
-    this.entered,
     this.showScore = false,
     this.exploreBlur = false,
   });
@@ -178,7 +177,6 @@ class DramaSliverGrid extends StatefulWidget {
   final int? Function(Drama drama)? rankOf;
   final bool Function(Drama drama)? watchedOf;
   final bool autofocus;
-  final Set<Object>? entered;
   final bool showScore;
 
   @override
@@ -197,7 +195,7 @@ class _DramaSliverGridState extends State<DramaSliverGrid> {
     itemCount: widget.items.length,
     itemBuilder: (context, index) {
       final drama = widget.items[index];
-      final tile = Focus(
+      return Focus(
         key: ValueKey(drama.id),
         canRequestFocus: false,
         skipTraversal: true,
@@ -213,15 +211,6 @@ class _DramaSliverGridState extends State<DramaSliverGrid> {
           onTap: () => widget.onOpen(drama),
           onMore: widget.onMore == null ? null : () => widget.onMore!(drama),
         ),
-      );
-      final played = widget.entered;
-      if (played == null) return tile;
-      return EnterOnce(
-        key: ValueKey(drama.id),
-        id: drama.id,
-        played: played,
-        index: index,
-        child: tile,
       );
     },
   );

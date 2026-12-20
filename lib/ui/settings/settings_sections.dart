@@ -151,10 +151,9 @@ class SettingsSection extends StatelessWidget {
           SettingsGroup.about => _about(context),
           SettingsGroup.appearance => const <Widget>[],
         };
-        if (desktop) return DesktopStaggeredColumn(children: children);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
+          spacing: desktop ? 10 : 12,
           children: children,
         );
       },

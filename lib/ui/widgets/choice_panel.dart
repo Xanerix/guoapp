@@ -3,10 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
-import '../../page_animation.dart';
 import '../app_scope.dart';
-import '../shell/page_transition.dart';
-import '../theme/motion.dart';
 import 'focus_ring.dart';
 import 'translated_text.dart';
 
@@ -78,15 +75,7 @@ Future<T?> showChoicePanel<T>({
       return showModalBottomSheet<T>(
         context: context,
         useRootNavigator: true,
-        sheetAnimationStyle:
-            Motion.reduced(context) ||
-                PageAnimationScope.of(context) == PageAnimation.none
-            ? AnimationStyle.noAnimation
-            : const AnimationStyle(
-                duration: Motion.long,
-                curve: Curves.easeInOutCubic,
-                reverseCurve: Curves.easeInOutCubic,
-              ),
+        sheetAnimationStyle: AnimationStyle.noAnimation,
         isScrollControlled: true,
         showDragHandle: true,
         useSafeArea: true,
@@ -108,7 +97,7 @@ Future<T?> showChoicePanel<T>({
           context,
         ).modalBarrierDismissLabel,
         barrierColor: Colors.black54,
-        transitionDuration: const Duration(milliseconds: 220),
+        transitionDuration: Duration.zero,
         pageBuilder: (context, _, _) => Align(
           alignment: Alignment.centerRight,
           child: Material(
@@ -120,12 +109,6 @@ Future<T?> showChoicePanel<T>({
               child: panel(context),
             ),
           ),
-        ),
-        transitionBuilder: (_, animation, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(
-            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-          ),
-          child: child,
         ),
       );
   }
@@ -369,7 +352,7 @@ class _AnchoredRoute<T> extends PopupRoute<T> {
   @override
   bool get barrierDismissible => true;
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 150);
+  Duration get transitionDuration => Duration.zero;
 
   @override
   Widget buildPage(BuildContext context, _, _) {
@@ -390,17 +373,6 @@ class _AnchoredRoute<T> extends PopupRoute<T> {
       child: theme != null ? Theme(data: activeTheme, child: panel) : panel,
     );
   }
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    _,
-    Widget child,
-  ) => FadeTransition(
-    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-    child: child,
-  );
 }
 
 class _AnchoredLayout extends SingleChildLayoutDelegate {

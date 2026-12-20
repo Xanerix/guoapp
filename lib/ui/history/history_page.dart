@@ -43,7 +43,6 @@ class _HistoryPageState extends State<HistoryPage> {
   final _firstPoster = FocusNode();
   final _editButton = FocusNode();
   final _searchField = FocusNode();
-  final _entered = <Object>{};
   final _gridColumns = GridColumnsRef();
   var _source = '';
   Set<String>? _selection;
@@ -718,16 +717,11 @@ class _HistoryPageState extends State<HistoryPage> {
                       entries.length,
                       event,
                     ),
-                    child: EnterOnce(
-                      id: entry.drama.id,
-                      played: _entered,
-                      index: index,
-                      child: _poster(
-                        context,
-                        entry,
-                        view.selection,
-                        focusNode: entry == first ? _firstPoster : null,
-                      ),
+                    child: _poster(
+                      context,
+                      entry,
+                      view.selection,
+                      focusNode: entry == first ? _firstPoster : null,
                     ),
                   );
                 },

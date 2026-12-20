@@ -53,7 +53,6 @@ class _FollowPageState extends State<FollowPage> {
   final _searchFocus = FocusNode();
   final _refreshButton = FocusNode();
   final _editButton = FocusNode();
-  final _entered = <Object>{};
   final _gridColumns = GridColumnsRef();
   var _source = '';
   Set<String>? _selection;
@@ -830,16 +829,11 @@ class _FollowPageState extends State<FollowPage> {
                       dramas.length,
                       event,
                     ),
-                    child: EnterOnce(
-                      id: entry.key,
-                      played: _entered,
-                      index: index,
-                      child: _poster(
-                        context,
-                        entry,
-                        view.selection,
-                        focusNode: entry == first ? widget.entryFocus : null,
-                      ),
+                    child: _poster(
+                      context,
+                      entry,
+                      view.selection,
+                      focusNode: entry == first ? widget.entryFocus : null,
                     ),
                   );
                 },

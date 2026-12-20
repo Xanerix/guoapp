@@ -5,9 +5,7 @@ import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
-import '../../page_animation.dart';
 import '../app_scope.dart';
-import '../shell/page_transition.dart';
 import '../theme/app_theme.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
@@ -28,29 +26,8 @@ Future<T?> showDesktopDialog<T>(
         ? MaterialLocalizations.of(context).modalBarrierDismissLabel
         : null,
     barrierColor: Colors.black.withValues(alpha: dark ? .48 : .26),
-    transitionDuration: const Duration(milliseconds: 210),
+    transitionDuration: Duration.zero,
     pageBuilder: (context, _, _) => builder(context),
-    transitionBuilder: (context, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return AnimatedBuilder(
-        animation: curved,
-        child: child,
-        builder: (context, child) {
-          final t = curved.value;
-          return FadeTransition(
-            opacity: curved,
-            child: Transform.translate(
-              offset: Offset(0, 8 * (1 - t)),
-              child: Transform.scale(scale: 0.965 + 0.035 * t, child: child),
-            ),
-          );
-        },
-      );
-    },
   );
 }
 
@@ -431,172 +408,6 @@ Future<T?> showOptionDialog<T>(
   );
 }
 
-class DesktopStaggerScope extends StatefulWidget {
-  const DesktopStaggerScope({super.key, required this.child});
-
-  final Widget child;
-
-  static Animation<double>? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<_DesktopStaggerInherited>()
-      ?.animation;
-
-  @override
-  State<DesktopStaggerScope> createState() => _DesktopStaggerScopeState();
-}
-
-class _DesktopStaggerScopeState extends State<DesktopStaggerScope>
-    with SingleTickerProviderStateMixin {
-  static const totalMs = 640;
-  static const itemMs = 250;
-  static const stepMs = 34;
-  static const maxSlot = 11;
-
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: totalMs),
-  );
-  var _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    if (PageAnimationScope.of(context) == PageAnimation.none) {
-      _controller.value = 1;
-    } else {
-      _controller.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      _DesktopStaggerInherited(animation: _controller, child: widget.child);
-}
-
-class _DesktopStaggerInherited extends InheritedWidget {
-  const _DesktopStaggerInherited({
-    required this.animation,
-    required super.child,
-  });
-
-  final Animation<double> animation;
-
-  @override
-  bool updateShouldNotify(_DesktopStaggerInherited oldWidget) =>
-      oldWidget.animation != animation;
-}
-
-class DesktopStaggerOffset extends InheritedWidget {
-  const DesktopStaggerOffset({
-    super.key,
-    required this.offset,
-    required super.child,
-  });
-
-  final int offset;
-
-  static int of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<DesktopStaggerOffset>()
-          ?.offset ??
-      0;
-
-  @override
-  bool updateShouldNotify(DesktopStaggerOffset oldWidget) =>
-      oldWidget.offset != offset;
-}
-
-class DesktopStaggerItem extends StatelessWidget {
-  const DesktopStaggerItem({
-    super.key,
-    required this.slot,
-    required this.child,
-    this.offsetY = 14,
-  });
-
-  final int slot;
-  final Widget child;
-  final double offsetY;
-
-  @override
-  Widget build(BuildContext context) {
-    final animation = DesktopStaggerScope.maybeOf(context);
-    if (animation == null || animation.isCompleted) return child;
-    final clampedSlot = slot.clamp(0, _DesktopStaggerScopeState.maxSlot);
-    final start =
-        (clampedSlot * _DesktopStaggerScopeState.stepMs) /
-        _DesktopStaggerScopeState.totalMs;
-    final end =
-        ((clampedSlot * _DesktopStaggerScopeState.stepMs +
-                    _DesktopStaggerScopeState.itemMs) /
-                _DesktopStaggerScopeState.totalMs)
-            .clamp(0.0, 1.0);
-    return AnimatedBuilder(
-      animation: animation,
-      child: child,
-      builder: (context, child) {
-        final raw = end <= start
-            ? 1.0
-            : ((animation.value - start) / (end - start)).clamp(0.0, 1.0);
-        final t = Curves.easeOutCubic.transform(raw);
-        if (t >= 1) return child!;
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, offsetY * (1 - t)),
-            child: child,
-          ),
-        );
-      },
-    );
-  }
-}
-
-class DesktopStaggeredColumn extends StatelessWidget {
-  const DesktopStaggeredColumn({
-    super.key,
-    required this.children,
-    this.spacing = 10,
-  });
-
-  final List<Widget> children;
-  final double spacing;
-
-  @override
-  Widget build(BuildContext context) {
-    final base = DesktopStaggerOffset.of(context);
-    var slot = base;
-    final wrapped = <Widget>[];
-    for (final child in children) {
-      if (child is SettingsCard) {
-        wrapped.add(DesktopStaggerOffset(offset: slot, child: child));
-        slot += math.max(1, child.children.length);
-      } else if (child is SettingsGroupHeader) {
-        wrapped.add(DesktopStaggerItem(slot: slot, offsetY: 10, child: child));
-        slot += 1;
-      } else if (child is Align || child is Padding || child is Text) {
-        wrapped.add(DesktopStaggerItem(slot: slot, offsetY: 12, child: child));
-        slot += 1;
-      } else {
-        wrapped.add(DesktopStaggerOffset(offset: slot, child: child));
-        slot += 2;
-      }
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: spacing,
-      children: wrapped,
-    );
-  }
-}
-
 class SettingsCard extends StatelessWidget {
   const SettingsCard({super.key, required this.children});
   final List<Widget> children;
@@ -605,36 +416,6 @@ class SettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final colors = Theme.of(context).colorScheme;
-    if (desktop && DesktopStaggerScope.maybeOf(context) != null) {
-      final base = DesktopStaggerOffset.of(context);
-      return DesktopStaggerItem(
-        slot: base,
-        offsetY: 12,
-        child: GroupCard(
-          children: [
-            for (final (index, child) in children.indexed)
-              DesktopStaggerItem(
-                slot: base + index,
-                offsetY: index == 0 ? 0 : 10,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (index > 0)
-                      Divider(
-                        height: 1,
-                        indent: 16,
-                        endIndent: 16,
-                        color: desktopSettingsDividerColor(colors),
-                      ),
-                    child,
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
-    }
     return GroupCard(
       children: [
         for (final (index, child) in children.indexed) ...[
@@ -919,10 +700,7 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
   String? get barrierLabel => null;
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 180);
-
-  @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 130);
+  Duration get transitionDuration => Duration.zero;
 
   @override
   Widget buildPage(
@@ -960,12 +738,6 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
             math.min(desiredHeight, openDown ? spaceBelow : spaceAbove),
           );
 
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          );
-
           final menu = _DesktopDropdownPanel<T>(
             width: width,
             maxHeight: availableHeight,
@@ -981,27 +753,7 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
                 bottom: openDown
                     ? null
                     : constraints.maxHeight - anchorRect.top + gap,
-                child: AnimatedBuilder(
-                  animation: curved,
-                  child: menu,
-                  builder: (context, child) {
-                    final t = curved.value;
-                    final dy = (openDown ? -6.0 : 6.0) * (1 - t);
-                    return Opacity(
-                      opacity: t.clamp(0.0, 1.0),
-                      child: Transform.translate(
-                        offset: Offset(0, dy),
-                        child: Transform.scale(
-                          scaleY: 0.94 + 0.06 * t,
-                          alignment: openDown
-                              ? Alignment.topCenter
-                              : Alignment.bottomCenter,
-                          child: child,
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                child: menu,
               ),
             ],
           );

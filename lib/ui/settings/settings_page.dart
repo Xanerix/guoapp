@@ -8,11 +8,9 @@ import '../../app_build.dart';
 import '../../app_language.dart';
 import '../../app_update.dart';
 import '../../local_store.dart';
-import '../../page_animation.dart';
 import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
-import '../shell/page_transition.dart';
 import '../theme/app_theme.dart';
 import '../users/users_view.dart';
 import '../widgets/bar_button.dart';
@@ -401,6 +399,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(tr('设置'), style: Theme.of(context).textTheme.titleLarge),
               Expanded(
                 child: DefaultTabController(
+                  animationDuration: Duration.zero,
                   length: groups.length,
                   initialIndex: groups.indexOf(_group),
                   child: LayoutBuilder(
@@ -537,30 +536,12 @@ class _SettingsPageState extends State<SettingsPage> {
           offstage: subpage != null,
           child: ExcludeFocus(
             excluding: subpage != null,
-            child: AnimatedPageStack(
-              animation: television
-                  ? PageAnimation.none
-                  : PageAnimationScope.of(context),
-              keepAlive: false,
-              fullWidthSlide:
-                  AppScope.formFactorOf(context) == FormFactor.window,
-              index: _group.index,
+            child: Column(
+              key: ValueKey(_group),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final group in SettingsGroup.values)
-                  Builder(
-                    builder: (_) => Column(
-                      key: ValueKey(group),
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _DetailHeader(
-                          title: group.label,
-                          top: top,
-                          right: right,
-                        ),
-                        Expanded(child: content(group)),
-                      ],
-                    ),
-                  ),
+                _DetailHeader(title: _group.label, top: top, right: right),
+                Expanded(child: content(_group)),
               ],
             ),
           ),
@@ -746,11 +727,6 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       group: SettingsGroup.appearance,
       title: tr('界面模式'),
       keywords: tr('窗口 平板 手机 电视 自动识别'),
-    ),
-    (
-      group: SettingsGroup.appearance,
-      title: tr('页面动画'),
-      keywords: tr('动画 过渡 流畅'),
     ),
     (
       group: SettingsGroup.appearance,
@@ -1007,7 +983,9 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     }
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 20, 28, 26),
-      child: DesktopStaggeredColumn(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
         children: [
           SettingsGroupHeader(tr('搜索结果'), first: true),
           SettingsCard(
@@ -1212,93 +1190,84 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                       children: [
                         Positioned.fill(
                           child: _query.isNotEmpty
-                              ? DesktopStaggerScope(
+                              ? KeyedSubtree(
                                   key: ValueKey('search-$_query'),
                                   child: _buildSearchResults(context),
                                 )
                               : subpage != null
-                              ? DesktopStaggerScope(
+                              ? Column(
                                   key: ValueKey('subpage-${subpage.title}'),
-                                  child: DesktopStaggerItem(
-                                    slot: 0,
-                                    offsetY: 10,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            18,
-                                            14,
-                                            52,
-                                            8,
-                                          ),
-                                          child: Row(
-                                            spacing: 6,
-                                            children: [
-                                              Tooltip(
-                                                message: tr('返回'),
-                                                child: DesktopToolbarButton(
-                                                  onPressed: _closeSubpage,
-                                                  horizontalPadding: 0,
-                                                  child: const Icon(
-                                                    Icons.arrow_back_rounded,
-                                                    size: 18,
-                                                  ),
-                                                ),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        18,
+                                        14,
+                                        52,
+                                        8,
+                                      ),
+                                      child: Row(
+                                        spacing: 6,
+                                        children: [
+                                          Tooltip(
+                                            message: tr('返回'),
+                                            child: DesktopToolbarButton(
+                                              onPressed: _closeSubpage,
+                                              horizontalPadding: 0,
+                                              child: const Icon(
+                                                Icons.arrow_back_rounded,
+                                                size: 18,
                                               ),
-                                              Expanded(
-                                                child: Semantics(
-                                                  header: true,
-                                                  child: Text(
-                                                    subpage.title,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: theme
-                                                        .textTheme
-                                                        .titleMedium
-                                                        ?.copyWith(
-                                                          fontSize: 17,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              18,
-                                              0,
-                                              18,
-                                              16,
                                             ),
-                                            child: subpage.body(context),
                                           ),
+                                          Expanded(
+                                            child: Semantics(
+                                              header: true,
+                                              child: Text(
+                                                subpage.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme
+                                                    .titleMedium
+                                                    ?.copyWith(
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          18,
+                                          0,
+                                          18,
+                                          16,
                                         ),
-                                      ],
+                                        child: subpage.body(context),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 )
-                              : DesktopStaggerScope(
+                              : SingleChildScrollView(
                                   key: ValueKey('group-${_group.name}'),
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      26,
-                                      20,
-                                      28,
-                                      26,
-                                    ),
-                                    child: SettingsSection(
-                                      group: _group,
-                                      store: widget.store,
-                                      editor: _editor!,
-                                      open: _open,
-                                    ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    26,
+                                    20,
+                                    28,
+                                    26,
+                                  ),
+                                  child: SettingsSection(
+                                    group: _group,
+                                    store: widget.store,
+                                    editor: _editor!,
+                                    open: _open,
                                   ),
                                 ),
                         ),
@@ -1341,92 +1310,27 @@ abstract final class _SettingsNavMetrics {
   }
 }
 
-class _SettingsNavIndicator extends StatefulWidget {
+class _SettingsNavIndicator extends StatelessWidget {
   const _SettingsNavIndicator({required this.index, required this.color});
 
   final int index;
   final Color color;
 
   @override
-  State<_SettingsNavIndicator> createState() => _SettingsNavIndicatorState();
-}
-
-class _SettingsNavIndicatorState extends State<_SettingsNavIndicator>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: PageMotion.railIndicatorDuration,
-    value: 1,
-  );
-  late (double, double) _from = _SettingsNavMetrics.indicatorSpan(widget.index);
-  late (double, double) _to = _from;
-
-  static const _lead = Interval(0, 0.62);
-  static const _trail = Interval(0.32, 1);
-
-  (double, double) get _span {
-    final t = _controller.value;
-    double lerp(double a, double b, Interval interval) =>
-        a +
-        (b - a) *
-            PageMotion.railIndicatorCurve.transform(interval.transform(t));
-    final down = _to.$1 > _from.$1;
-    return (
-      lerp(_from.$1, _to.$1, down ? _trail : _lead),
-      lerp(_from.$2, _to.$2, down ? _lead : _trail),
+  Widget build(BuildContext context) {
+    final (top, bottom) = _SettingsNavMetrics.indicatorSpan(index);
+    return Positioned(
+      left: 0,
+      top: top,
+      width: _SettingsNavMetrics.indicatorWidth,
+      height: bottom - top,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: ShapeDecoration(color: color, shape: smoothShape(2)),
+        ),
+      ),
     );
   }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (PageAnimationScope.of(context) == PageAnimation.none) {
-      _controller.value = 1;
-    }
-  }
-
-  @override
-  void didUpdateWidget(_SettingsNavIndicator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.index == widget.index) return;
-    final target = _SettingsNavMetrics.indicatorSpan(widget.index);
-    if (PageAnimationScope.of(context) == PageAnimation.none) {
-      _from = _to = target;
-      _controller.value = 1;
-      return;
-    }
-    _from = _span;
-    _to = target;
-    _controller.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    builder: (context, _) {
-      final (top, bottom) = _span;
-      return Positioned(
-        left: 0,
-        top: top,
-        width: _SettingsNavMetrics.indicatorWidth,
-        height: bottom - top,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: widget.color,
-              shape: smoothShape(2),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }
 
 class _DesktopSettingsNavItem extends StatelessWidget {
@@ -1457,9 +1361,7 @@ class _DesktopSettingsNavItem extends StatelessWidget {
       button: true,
       child: FocusRing(
         radius: 10,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
+        child: Container(
           height: _SettingsNavMetrics.itemHeight,
           decoration: ShapeDecoration(color: fill, shape: shape),
           child: Material(

@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
-import '../../page_animation.dart';
 import '../app_scope.dart';
-import '../shell/page_transition.dart';
-import '../theme/motion.dart';
 import 'bar_button.dart';
 import 'choice_panel.dart';
 import 'desktop_page_header.dart';
@@ -38,25 +35,11 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
   final _row = GlobalKey();
   BuildContext? _selectedSegment;
   bool _overflows = false;
-  bool _bridgeJump = false;
-
-  Duration get _duration => PageAnimationScope.of(context) == PageAnimation.none
-      ? Duration.zero
-      : Motion.of(context, Motion.medium);
 
   @override
   void didUpdateWidget(covariant CategoryTabs<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.pager != widget.pager) _bridgeJump = false;
     if (oldWidget.selected != widget.selected) {
-      final pager = widget.pager;
-      final to = widget.options.indexWhere((o) => o.value == widget.selected);
-      _bridgeJump =
-          pager != null &&
-          pager == oldWidget.pager &&
-          pager.positions.length == 1 &&
-          pager.position.hasContentDimensions &&
-          ((pager.page ?? to.toDouble()) - to).abs() > 1;
       WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
     }
   }
@@ -71,12 +54,7 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
     if (!mounted) return;
     final target = _selectedSegment ?? _keys[widget.selected]?.currentContext;
     if (target == null || !target.mounted) return;
-    Scrollable.ensureVisible(
-      target,
-      alignment: 0.5,
-      duration: _duration,
-      curve: Curves.easeOutCubic,
-    );
+    Scrollable.ensureVisible(target, alignment: 0.5);
   }
 
   bool _metricsChanged(ScrollMetricsNotification notification) {
@@ -109,12 +87,6 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
     final selected = widget.options.indexWhere(
       (o) => o.value == widget.selected,
     );
-    final duration = _duration;
-    final slide = widget.pager == null
-        ? duration
-        : _bridgeJump && duration != Duration.zero
-        ? PageMotion.nonlinearDuration
-        : Duration.zero;
     final showAll = switch (widget.onShowAll) {
       final onShowAll? when _overflows => Padding(
         padding: EdgeInsets.only(right: television ? 10 : 0),
@@ -166,21 +138,15 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
                                   _selectedSegment ??= context,
                             ),
                           )
-                        : TweenAnimationBuilder<double>(
-                            tween: Tween(end: selected.toDouble()),
-                            duration: slide,
-                            curve: Motion.standard,
-                            builder: (context, index, child) => CustomPaint(
-                              key: _row,
-                              foregroundPainter: _TabUnderline(
-                                pager: index == selected ? widget.pager : null,
-                                row: _row,
-                                tabs: tabKeys,
-                                index: index,
-                                padding: padding,
-                                color: colors.primary,
-                              ),
-                              child: child,
+                        : CustomPaint(
+                            key: _row,
+                            foregroundPainter: _TabUnderline(
+                              pager: widget.pager,
+                              row: _row,
+                              tabs: tabKeys,
+                              index: selected.toDouble(),
+                              padding: padding,
+                              color: colors.primary,
                             ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,7 +158,6 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
                                     child: _Tab(
                                       label: option.label,
                                       selected: option.value == widget.selected,
-                                      duration: duration,
                                       fontSize: fontSize,
                                       padding: padding,
                                       onTap: () =>
@@ -246,14 +211,12 @@ class _Tab extends StatelessWidget {
   const _Tab({
     required this.label,
     required this.selected,
-    required this.duration,
     required this.fontSize,
     required this.padding,
     required this.onTap,
   });
   final String label;
   final bool selected;
-  final Duration duration;
   final double fontSize;
   final double padding;
   final VoidCallback onTap;
@@ -273,20 +236,13 @@ class _Tab extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: padding),
             child: Center(
-              child: TweenAnimationBuilder<Color?>(
-                tween: ColorTween(
-                  end: selected ? colors.primary : colors.onSurfaceVariant,
-                ),
-                duration: duration,
-                curve: Curves.easeInOutCubic,
-                builder: (context, color, _) => Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
                 ),
               ),
             ),

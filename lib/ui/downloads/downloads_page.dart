@@ -49,12 +49,14 @@ class DownloadsPage extends StatefulWidget {
 
 class _DownloadsPageState extends State<DownloadsPage>
     with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 3, vsync: this)
-    ..addListener(_tabChanged);
+  late final _tabs = TabController(
+    length: 3,
+    vsync: this,
+    animationDuration: Duration.zero,
+  )..addListener(_tabChanged);
   final _sources = ['', '', ''];
   Set<String>? _selection;
   bool _busy = false;
-  final _enteredJobs = <Object>{};
   final _gridColumns = GridColumnsRef();
 
   bool get _pendingTab => _tabs.index == 0;
@@ -828,24 +830,18 @@ class _DownloadsPageState extends State<DownloadsPage>
                 ),
               ),
             )
-          : EnterOnce(
+          : _JobRow(
               key: ValueKey(view.pending[index - 1].id),
-              id: view.pending[index - 1].id,
-              played: _enteredJobs,
-              index: index - 1,
-              child: _JobRow(
-                key: ValueKey(view.pending[index - 1].id),
-                job: view.pending[index - 1],
-                conversion: widget.converter.progressOf(
-                  view.pending[index - 1].id,
-                ),
-                selected: view.selection?.contains(view.pending[index - 1].id),
-                busy: _busy,
-                onToggle: () => _toggle(view.pending[index - 1].id),
-                onSelect: () =>
-                    setState(() => _selection = {view.pending[index - 1].id}),
-                onControl: () => _control(view.pending[index - 1]),
+              job: view.pending[index - 1],
+              conversion: widget.converter.progressOf(
+                view.pending[index - 1].id,
               ),
+              selected: view.selection?.contains(view.pending[index - 1].id),
+              busy: _busy,
+              onToggle: () => _toggle(view.pending[index - 1].id),
+              onSelect: () =>
+                  setState(() => _selection = {view.pending[index - 1].id}),
+              onControl: () => _control(view.pending[index - 1]),
             ),
     );
   }

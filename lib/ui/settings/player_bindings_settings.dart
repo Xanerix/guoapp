@@ -121,9 +121,6 @@ class PlayerBindingsSettings extends StatelessWidget {
                   ),
           ),
         ];
-        if (desktop) {
-          return DesktopStaggeredColumn(spacing: 12, children: items);
-        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,

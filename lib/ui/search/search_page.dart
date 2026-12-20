@@ -67,7 +67,6 @@ class _SearchPageState extends State<SearchPage> {
   List<String> _suggestions = const [];
   Timer? _debounce;
   int _suggestion = 0;
-  final _shownSuggestions = <Object>{};
   bool _ready = false;
 
   @override
@@ -556,26 +555,18 @@ class _SearchPageState extends State<SearchPage> {
               ),
         children: [
           for (final (index, item) in _suggestions.indexed)
-            EnterOnce(
+            TileFocus(
               key: ValueKey(index),
-              id: item,
-              played: _shownSuggestions,
-              index: index,
-              child: TileFocus(
-                builder: (focusNode) => ListTile(
-                  focusNode: focusNode,
-                  dense: desktop,
-                  shape: desktop ? smoothShape(9) : null,
-                  contentPadding: desktop
-                      ? const EdgeInsets.symmetric(horizontal: 10)
-                      : null,
-                  leading: Icon(
-                    Icons.search_rounded,
-                    size: desktop ? 18 : null,
-                  ),
-                  title: Text(item),
-                  onTap: () => _submit(item),
-                ),
+              builder: (focusNode) => ListTile(
+                focusNode: focusNode,
+                dense: desktop,
+                shape: desktop ? smoothShape(9) : null,
+                contentPadding: desktop
+                    ? const EdgeInsets.symmetric(horizontal: 10)
+                    : null,
+                leading: Icon(Icons.search_rounded, size: desktop ? 18 : null),
+                title: Text(item),
+                onTap: () => _submit(item),
               ),
             ),
         ],

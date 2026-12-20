@@ -832,10 +832,6 @@ const englishTexts = <String, String>{
   '搜索字母键盘': 'Letter keyboard search',
   '按拼音首字母搜，关闭时用系统输入法': 'Search by pinyin initials; uses system input when off',
   '界面模式': 'Interface mode',
-  '页面动画': 'Page transitions',
-  '非线性滑动': 'Eased slide',
-  '左右滑动': 'Slide and fade',
-  '淡入淡出': 'Fade',
   '靛蓝': 'Indigo',
   '当前设备没有系统文件管理器，无法选择或保存文件':
       'This device has no system file manager, so files can\'t be chosen or saved',

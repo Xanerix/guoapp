@@ -15,7 +15,6 @@ import 'local_files.dart';
 import 'local_profiles.dart';
 import 'local_snapshot.dart';
 import 'models.dart';
-import 'page_animation.dart';
 import 'playback_preferences.dart';
 import 'theme_color.dart';
 import 'webdav_sync_data.dart';
@@ -214,7 +213,6 @@ class LocalStore extends ChangeNotifier {
     canBrowse,
     historyTab,
     sideBarExpanded,
-    pageAnimation,
     dockPreferences,
     headerPreferences,
     source,
@@ -731,11 +729,6 @@ class LocalStore extends ChangeNotifier {
   ThemeColor get themeColor =>
       ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
-  PageAnimation get pageAnimation =>
-      PageAnimation.values.asNameMap()[preferences.getString(
-        'pageAnimation',
-      )] ??
-      PageAnimation.defaultMode;
   bool get playerWide => preferences.getBool('playerWide') ?? false;
   double get playerVolume => preferences.getDouble('playerVolume') ?? 100;
   ({double left, double top, double extent})? get miniWindow {
@@ -1102,10 +1095,6 @@ class LocalStore extends ChangeNotifier {
       );
   Future<void> setSideBarExpanded(bool value) => _queue(() async {
     await preferences.setBool('sideBarExpanded', value);
-    _notify();
-  });
-  Future<void> setPageAnimation(PageAnimation value) => _queue(() async {
-    await preferences.setString('pageAnimation', value.name);
     _notify();
   });
   Future<void> setPlayerWide(bool value) => _queue(() async {

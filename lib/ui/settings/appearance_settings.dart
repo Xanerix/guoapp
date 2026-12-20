@@ -6,7 +6,6 @@ import '../../content_translation.dart';
 import '../../dock_preferences.dart';
 import '../../header_preferences.dart';
 import '../../local_store.dart';
-import '../../page_animation.dart';
 import '../../theme_color.dart';
 import '../app_scope.dart';
 import '../shell/navigation_dock.dart';
@@ -181,13 +180,6 @@ class AppearanceSettings extends StatelessWidget {
           onChanged: (value) =>
               saveSetting(context, () => store.setDisplayMode(value)),
         ),
-        ValueTile(
-          title: tr('页面动画'),
-          options: {for (final mode in PageAnimation.values) mode: mode.label},
-          value: store.pageAnimation,
-          onChanged: (value) =>
-              saveSetting(context, () => store.setPageAnimation(value)),
-        ),
       ],
     );
     final content = _Section(
@@ -276,7 +268,9 @@ class AppearanceSettings extends StatelessWidget {
       ),
     );
 
-    return DesktopStaggeredColumn(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
       children: [
         SettingsGroupHeader(tr('主题'), first: true),
         SettingsCard(
@@ -373,15 +367,6 @@ class AppearanceSettings extends StatelessWidget {
               value: platformDisplayMode(store.displayMode),
               onChanged: (value) =>
                   saveSetting(context, () => store.setDisplayMode(value)),
-            ),
-            ValueTile(
-              title: tr('页面动画'),
-              options: {
-                for (final mode in PageAnimation.values) mode: mode.label,
-              },
-              value: store.pageAnimation,
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setPageAnimation(value)),
             ),
           ],
         ),

@@ -72,8 +72,11 @@ List<String> get _tabLabels => [tr('已安装'), tr('在线仓库'), tr('内置'
 
 class _ModulesPageState extends State<ModulesPage>
     with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: _tabLabels.length, vsync: this)
-    ..addListener(_tabChanged);
+  late final _tabs = TabController(
+    length: _tabLabels.length,
+    vsync: this,
+    animationDuration: Duration.zero,
+  )..addListener(_tabChanged);
   List<SourceModule>? _modules;
   List<String>? _moving;
   EdgeDraggingAutoScroller? _dragScroll;

@@ -201,11 +201,9 @@ class _DetailPageState extends State<DetailPage> {
   var _currentEpisode = GlobalKey();
   String _keyedDrama = '';
   bool _expanded = false;
-  final _played = <Object>{};
   final _groupKeys = <GlobalKey>[];
   PageController? _groupPager;
   String? _groupPagerDrama;
-  int? _groupTarget;
   bool _groupDragging = false;
   final _groupScroll = ScrollController();
   final _televisionDetail = GlobalKey<TelevisionDetailState>();
@@ -491,7 +489,6 @@ class _DetailPageState extends State<DetailPage> {
     _details!.selectGroup(group);
     final pager = _groupPager;
     if (pager != null && pager.hasClients) {
-      _groupTarget = null;
       pager.jumpToPage(group);
     }
     _revealGroupChip(group);
@@ -590,13 +587,6 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _enter(int index, Widget child) => EnterOnce(
-    id: 'section-$index',
-    played: _played,
-    index: index,
-    child: child,
-  );
-
   Widget _phonePage(DramaDetails details) {
     const m = _phone;
     final padding = MediaQuery.paddingOf(context);
@@ -633,25 +623,23 @@ class _DetailPageState extends State<DetailPage> {
                         spacing: 16,
                         children: [
                           _cover(drama, m),
-                          Expanded(
-                            child: _enter(0, _followingHeadline(details, m, 0)),
-                          ),
+                          Expanded(child: _followingHeadline(details, m, 0)),
                         ],
                       ),
                       if (_stats(drama, m) case final stats?)
                         Padding(
                           padding: const EdgeInsets.only(top: 14),
-                          child: _enter(1, stats),
+                          child: stats,
                         ),
                       if (_tags(drama, m) case final tags?)
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
-                          child: _enter(2, tags),
+                          child: tags,
                         ),
                       if (drama.description.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: _enter(3, _description(drama, m)),
+                          child: _description(drama, m),
                         ),
                       if (details.warning.isNotEmpty)
                         Padding(
@@ -835,7 +823,7 @@ class _DetailPageState extends State<DetailPage> {
                       spacing: gutter * .75,
                       children: [
                         _cover(drama, m, width: cover),
-                        Expanded(child: _enter(0, info)),
+                        Expanded(child: info),
                         if (separate)
                           SizedBox(
                             width: box.maxWidth * .28,
@@ -966,18 +954,15 @@ class _DetailPageState extends State<DetailPage> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: _enter(0, _followingHeadline(details, m, 4)),
+                child: _followingHeadline(details, m, 4),
               ),
             ),
           ],
         ),
         if (_stats(drama, m) case final stats?)
-          Padding(padding: EdgeInsets.only(top: 16), child: _enter(1, stats)),
+          Padding(padding: EdgeInsets.only(top: 16), child: stats),
         if (_tags(drama, m) case final tags?)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: _enter(2, tags),
-          ),
+          Padding(padding: const EdgeInsets.only(top: 10), child: tags),
         Padding(
           padding: EdgeInsets.only(top: 20),
           child: Row(
@@ -991,7 +976,7 @@ class _DetailPageState extends State<DetailPage> {
         if (drama.description.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(top: 20),
-            child: _enter(3, _description(drama, m)),
+            child: _description(drama, m),
           ),
         if (details.warning.isNotEmpty)
           Padding(
@@ -1748,7 +1733,6 @@ class _DetailPageState extends State<DetailPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => pager.dispose());
     }
     _groupPagerDrama = drama;
-    _groupTarget = null;
     _groupDragging = false;
     return _groupPager = PageController(initialPage: details.group);
   }
@@ -1819,7 +1803,6 @@ class _DetailPageState extends State<DetailPage> {
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _groupDragging = true;
-      _groupTarget = null;
     } else if (notification is ScrollEndNotification && _groupDragging) {
       _groupDragging = false;
       final page = _groupPager?.page?.round();
@@ -1834,24 +1817,8 @@ class _DetailPageState extends State<DetailPage> {
       return;
     }
     final page = pager.page;
-    if (page == null || _groupTarget == group) return;
-    if ((page - group).abs() < .01) return;
-    final from = page.round();
-    if ((group - from).abs() > 1) {
-      pager.jumpToPage(group > from ? group - 1 : group + 1);
-    }
-    _groupTarget = group;
-    unawaited(
-      pager
-          .animateToPage(
-            group,
-            duration: Motion.of(context, Motion.long),
-            curve: Motion.standard,
-          )
-          .whenComplete(() {
-            if (_groupTarget == group) _groupTarget = null;
-          }),
-    );
+    if (page == null || (page - group).abs() < .01) return;
+    pager.jumpToPage(group);
   }
 
   void _renewKeys(String drama) {

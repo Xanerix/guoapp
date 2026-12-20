@@ -6,7 +6,6 @@ import '../../dock_preferences.dart';
 import '../theme/motion.dart';
 import 'dock_glass.dart';
 import 'dock_motion.dart';
-import 'page_transition.dart';
 
 class NavigationDock extends StatefulWidget {
   const NavigationDock({
@@ -34,7 +33,7 @@ class NavigationDock extends StatefulWidget {
       ? _classicHeight
       : DockGlass.bleed + _barHeight(context) + _bottomGap;
 
-  final Animation<double>? translation;
+  final Listenable? translation;
   final DockPreferences preferences;
   final double bottomInset;
   final bool preview;
@@ -100,7 +99,7 @@ class _NavigationDockState extends State<NavigationDock>
     } else if (widget.preferences.style == DockStyle.floating &&
         _pointer == null &&
         widget.selectedIndex != oldWidget.selectedIndex) {
-      _moveLens(widget.selectedIndex.toDouble());
+      _jump(widget.selectedIndex);
     }
   }
 
@@ -125,14 +124,6 @@ class _NavigationDockState extends State<NavigationDock>
     return edge + over / (1 + over.abs() * 8);
   }
 
-  void _moveLens(double index, {double? releaseSpeed}) {
-    if (_reduced) {
-      _jump(index.round());
-    } else {
-      _motion.move(index, held: _pointer != null, releaseSpeed: releaseSpeed);
-    }
-  }
-
   void _down(PointerDownEvent event, double pitch, double leftEdge) {
     if (_pointer != null || event.buttons != kPrimaryButton) return;
     _pointer = event.pointer;
@@ -140,7 +131,7 @@ class _NavigationDockState extends State<NavigationDock>
     _velocity = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, _touch);
     setState(() => _preview = _index(_touch.dx, pitch, leftEdge).round());
-    _moveLens(_preview!.toDouble());
+    _jump(_preview!);
   }
 
   void _move(PointerMoveEvent event, double pitch, double leftEdge) {
@@ -154,7 +145,11 @@ class _NavigationDockState extends State<NavigationDock>
       HapticFeedback.selectionClick();
     }
     setState(() => _preview = next.round());
-    _moveLens(next);
+    if (_reduced) {
+      _jump(next.round());
+    } else {
+      _motion.drag(next);
+    }
   }
 
   void _release(PointerEvent event, double pitch, double leftEdge) {
@@ -174,10 +169,7 @@ class _NavigationDockState extends State<NavigationDock>
         ? widget.selectedIndex
         : _index(point.dx + travel, pitch, leftEdge).round();
     setState(_clearTouch);
-    _moveLens(
-      target.toDouble(),
-      releaseSpeed: speed == null ? null : speed / pitch,
-    );
+    _jump(target);
     if (!cancel) widget.onSelected(target);
   }
 
@@ -250,6 +242,7 @@ class _NavigationDockState extends State<NavigationDock>
     final bar = Theme(
       data: theme.copyWith(splashFactory: NoSplash.splashFactory),
       child: NavigationBar(
+        animationDuration: Duration.zero,
         height: NavigationDock._classicHeight,
         indicatorColor: Colors.transparent,
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -421,21 +414,14 @@ class _DockButtonState extends State<_DockButton> {
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 2,
             children: [
-              TweenAnimationBuilder<Color?>(
-                duration: duration,
-                tween: ColorTween(end: color),
-                builder: (context, value, child) => IconTheme(
-                  data: IconThemeData(color: value, size: 24),
-                  child: child!,
-                ),
+              IconTheme(
+                data: IconThemeData(color: color, size: 24),
                 child: widget.active
                     ? item.selectedIcon ?? item.icon
                     : item.icon,
               ),
               Flexible(
-                child: AnimatedDefaultTextStyle(
-                  duration: duration,
-                  curve: PageMotion.nonlinearCurve,
+                child: DefaultTextStyle(
                   style: Theme.of(context).textTheme.labelSmall!.copyWith(
                     color: color,
                     fontWeight: widget.active
