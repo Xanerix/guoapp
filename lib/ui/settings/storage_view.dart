@@ -240,7 +240,9 @@ class _StorageViewState extends State<StorageView> {
                 14,
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: desktop
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.start,
                 spacing: 4,
                 children: [
                   Text(

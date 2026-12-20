@@ -982,12 +982,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       );
     }
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 20, 28, 26),
+      padding: const EdgeInsets.fromLTRB(26, 88, 28, 54),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          SettingsGroupHeader(tr('搜索结果'), first: true),
           SettingsCard(
             children: [
               for (final entry in matches)
@@ -1195,73 +1194,23 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                                   child: _buildSearchResults(context),
                                 )
                               : subpage != null
-                              ? Column(
+                              ? Padding(
                                   key: ValueKey('subpage-${subpage.title}'),
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        18,
-                                        14,
-                                        52,
-                                        8,
-                                      ),
-                                      child: Row(
-                                        spacing: 6,
-                                        children: [
-                                          Tooltip(
-                                            message: tr('返回'),
-                                            child: DesktopToolbarButton(
-                                              onPressed: _closeSubpage,
-                                              horizontalPadding: 0,
-                                              child: const Icon(
-                                                Icons.arrow_back_rounded,
-                                                size: 18,
-                                              ),
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: Semantics(
-                                              header: true,
-                                              child: Text(
-                                                subpage.title,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme
-                                                    .textTheme
-                                                    .titleMedium
-                                                    ?.copyWith(
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          18,
-                                          0,
-                                          18,
-                                          16,
-                                        ),
-                                        child: subpage.body(context),
-                                      ),
-                                    ),
-                                  ],
+                                  padding: const EdgeInsets.fromLTRB(
+                                    18,
+                                    80,
+                                    18,
+                                    44,
+                                  ),
+                                  child: subpage.body(context),
                                 )
                               : SingleChildScrollView(
                                   key: ValueKey('group-${_group.name}'),
                                   padding: const EdgeInsets.fromLTRB(
                                     26,
-                                    20,
+                                    80,
                                     28,
-                                    26,
+                                    54,
                                   ),
                                   child: SettingsSection(
                                     group: _group,
@@ -1272,15 +1221,39 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                                 ),
                         ),
                         Positioned(
-                          top: 10,
-                          right: 10,
-                          child: Tooltip(
-                            message: tr('关闭'),
-                            child: DesktopToolbarButton(
-                              onPressed: () => Navigator.pop(context),
-                              horizontalPadding: 0,
-                              color: colors.onSurfaceVariant,
-                              child: const Icon(Icons.close_rounded, size: 18),
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: _DesktopSettingsPaneHeader(
+                            title: _query.isNotEmpty
+                                ? tr('搜索结果')
+                                : subpage != null
+                                ? subpage.title
+                                : _group.label,
+                            onBack: subpage != null ? _closeSubpage : null,
+                            onClose: () => Navigator.pop(context),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: _DesktopSettingsPaneHeader.bottomFadeHeight,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.bottomCenter,
+                                  end: Alignment.topCenter,
+                                  colors: [
+                                    desktopSettingsRightSurface(colors),
+                                    desktopSettingsRightSurface(
+                                      colors,
+                                    ).withValues(alpha: 0),
+                                  ],
+                                ),
+                                shape: smoothShape(0),
+                              ),
                             ),
                           ),
                         ),
@@ -1292,6 +1265,101 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class _DesktopSettingsPaneHeader extends StatelessWidget {
+  const _DesktopSettingsPaneHeader({
+    required this.title,
+    required this.onClose,
+    this.onBack,
+  });
+
+  static const double topPadding = 22;
+  static const double titleHeight = 30;
+  static const double solidHeight = topPadding + titleHeight;
+  static const double fadeHeight = 24;
+  static const double bottomFadeHeight = 28;
+  static const double height = solidHeight + fadeHeight;
+
+  final String title;
+  final VoidCallback onClose;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final surface = desktopSettingsRightSurface(colors);
+    return SizedBox(
+      height: height,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [surface, surface, surface.withValues(alpha: 0)],
+                    stops: [
+                      0,
+                      solidHeight / height,
+                      1,
+                    ],
+                  ),
+                  shape: smoothShape(0),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: topPadding,
+            left: 26,
+            right: 28,
+            height: titleHeight,
+            child: Row(
+              spacing: 8,
+              children: [
+                if (onBack case final back?)
+                  Tooltip(
+                    message: tr('返回'),
+                    child: DesktopToolbarButton(
+                      onPressed: back,
+                      horizontalPadding: 0,
+                      child: const Icon(Icons.arrow_back_rounded, size: 18),
+                    ),
+                  ),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                Tooltip(
+                  message: tr('关闭'),
+                  child: DesktopToolbarButton(
+                    onPressed: onClose,
+                    horizontalPadding: 0,
+                    color: colors.onSurfaceVariant,
+                    child: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -257,8 +257,10 @@ class SettingsGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final inset = desktop ? 7.0 : 2.0;
     return Padding(
-      padding: EdgeInsets.fromLTRB(2, first ? 2 : 10, 36, 2),
+      padding: EdgeInsets.fromLTRB(inset, first ? 2 : 10, 36, 2),
       child: Row(
         spacing: 8,
         children: [

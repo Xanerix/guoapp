@@ -1057,6 +1057,7 @@ class _SideBar extends StatelessWidget {
                     child: _UserSettingsFooter(
                       user: destinations.last,
                       onSettings: onSettings,
+                      expanded: expanded,
                     ),
                   ),
               ],
@@ -1069,10 +1070,15 @@ class _SideBar extends StatelessWidget {
 }
 
 class _UserSettingsFooter extends StatelessWidget {
-  const _UserSettingsFooter({required this.user, required this.onSettings});
+  const _UserSettingsFooter({
+    required this.user,
+    required this.onSettings,
+    required this.expanded,
+  });
 
   final _RailDestination user;
   final VoidCallback? onSettings;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -1081,6 +1087,57 @@ class _UserSettingsFooter extends StatelessWidget {
     final shape = smoothShape(AppRadius.item);
     final selectedColor = palette.accentOn(palette.surface);
     final iconColor = selected ? palette.primary : palette.onSurfaceVariant;
+
+    if (!expanded) {
+      return Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: _RailMetrics.horizontalPadding,
+              vertical: _RailMetrics.itemGap,
+            ),
+            child: Column(
+              children: [
+                _footerTile(
+                  context,
+                  shape: shape,
+                  selected: selected,
+                  background: selected
+                      ? selectedColor
+                      : selectedColor.withAlpha(0),
+                  overlayColor: palette.onSurface,
+                  onTap: user.onTap,
+                  key: ValueKey('nav-${user.name}'),
+                  child: Icon(
+                    selected ? user.selectedIcon ?? user.icon : user.icon,
+                    color: iconColor,
+                    size: 24,
+                  ),
+                  tooltip: user.label,
+                ),
+                if (onSettings case final open?)
+                  _footerTile(
+                    context,
+                    shape: shape,
+                    selected: false,
+                    background: selectedColor.withAlpha(0),
+                    overlayColor: palette.onSurface,
+                    onTap: open,
+                    key: const ValueKey('nav-settings'),
+                    child: Icon(
+                      Icons.settings_outlined,
+                      color: palette.onSurfaceVariant,
+                      size: 22,
+                    ),
+                    tooltip: tr('设置'),
+                  ),
+              ],
+            ),
+          ),
+          if (selected) _RailIndicator(index: 0, color: palette.primary),
+        ],
+      );
+    }
 
     return Stack(
       children: [
@@ -1201,6 +1258,49 @@ class _UserSettingsFooter extends StatelessWidget {
         ),
         if (selected) _RailIndicator(index: 0, color: palette.primary),
       ],
+    );
+  }
+
+  Widget _footerTile(
+    BuildContext context, {
+    required ShapeBorder shape,
+    required bool selected,
+    required Color background,
+    required Color overlayColor,
+    required VoidCallback onTap,
+    required Key key,
+    required Widget child,
+    required String tooltip,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tooltip,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: FocusRing(
+          radius: AppRadius.item,
+          child: Container(
+            width: _RailMetrics.iconWidth,
+            height: _RailMetrics.itemHeight,
+            decoration: ShapeDecoration(color: background, shape: shape),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: key,
+                onTap: onTap,
+                customBorder: shape,
+                splashFactory: NoSplash.splashFactory,
+                overlayColor: AppTheme.overlay(overlayColor),
+                child: Center(child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
