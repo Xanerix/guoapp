@@ -211,10 +211,29 @@ class DesktopSegmentedControl extends StatelessWidget {
   final double top;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: EdgeInsets.fromLTRB(inset, top, inset, 0),
+    child: segments<String>(
+      context,
+      options: options,
+      selected: selected,
+      onSelected: onSelected,
+      keyPrefix: keyPrefix,
+    ),
+  );
+
+  static Widget segments<T extends Object>(
+    BuildContext context, {
+    required Map<T, String> options,
+    required T selected,
+    required ValueChanged<T> onSelected,
+    required String keyPrefix,
+    ValueChanged<BuildContext>? onSelectedBuilt,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    Widget segment(String id, String label) => Padding(
+    Widget segment(T id, String label) => Padding(
       key: ValueKey('$keyPrefix-$id'),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Text(
@@ -228,25 +247,28 @@ class DesktopSegmentedControl extends StatelessWidget {
       ),
     );
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.fromLTRB(inset, top, inset, 0),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: CupertinoSlidingSegmentedControl<String>(
-          groupValue: selected,
-          proportionalWidth: true,
-          padding: const EdgeInsets.all(3),
-          backgroundColor: _desktopControlFill(colors),
-          thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
-          onValueChanged: (id) {
-            if (id != null) onSelected(id);
-          },
-          children: {
-            for (final entry in options.entries)
-              entry.key: segment(entry.key, entry.value),
-          },
-        ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: CupertinoSlidingSegmentedControl<T>(
+        groupValue: selected,
+        proportionalWidth: true,
+        padding: const EdgeInsets.all(3),
+        backgroundColor: _desktopControlFill(colors),
+        thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
+        onValueChanged: (id) {
+          if (id != null) onSelected(id);
+        },
+        children: {
+          for (final entry in options.entries)
+            entry.key: entry.key == selected && onSelectedBuilt != null
+                ? Builder(
+                    builder: (context) {
+                      onSelectedBuilt(context);
+                      return segment(entry.key, entry.value);
+                    },
+                  )
+                : segment(entry.key, entry.value),
+        },
       ),
     );
   }

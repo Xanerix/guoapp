@@ -5,12 +5,12 @@ import '../../page_animation.dart';
 import '../app_scope.dart';
 import '../shell/page_transition.dart';
 import '../theme/motion.dart';
-import '../theme/app_theme.dart';
 import 'bar_button.dart';
 import 'choice_panel.dart';
+import 'desktop_page_header.dart';
 import 'focus_ring.dart';
 
-class CategoryTabs<T> extends StatefulWidget {
+class CategoryTabs<T extends Object> extends StatefulWidget {
   const CategoryTabs({
     super.key,
     required this.options,
@@ -32,10 +32,11 @@ class CategoryTabs<T> extends StatefulWidget {
   State<CategoryTabs<T>> createState() => _CategoryTabsState<T>();
 }
 
-class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
+class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
   final _scroll = ScrollController();
   final _keys = <T, GlobalKey>{};
   final _row = GlobalKey();
+  BuildContext? _selectedSegment;
   bool _overflows = false;
   bool _bridgeJump = false;
 
@@ -67,8 +68,9 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
   }
 
   void _reveal() {
-    final target = _keys[widget.selected]?.currentContext;
-    if (target == null || !mounted) return;
+    if (!mounted) return;
+    final target = _selectedSegment ?? _keys[widget.selected]?.currentContext;
+    if (target == null || !target.mounted) return;
     Scrollable.ensureVisible(
       target,
       alignment: 0.5,
@@ -92,14 +94,18 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
       FormFactor.pad || FormFactor.window => (48.0, 15.0, 14.0, 32.0),
       FormFactor.television => (44.0, 16.0, 16.0, 48.0),
     };
+    final television = form == FormFactor.television;
+    final desktop = form == FormFactor.window;
+    _selectedSegment = null;
     _keys.removeWhere(
-      (value, _) => !widget.options.any((option) => option.value == value),
+      (value, _) =>
+          desktop || !widget.options.any((option) => option.value == value),
     );
     final tabKeys = [
-      for (final option in widget.options)
-        _keys.putIfAbsent(option.value, GlobalKey.new),
+      if (!desktop)
+        for (final option in widget.options)
+          _keys.putIfAbsent(option.value, GlobalKey.new),
     ];
-    final television = form == FormFactor.television;
     final selected = widget.options.indexWhere(
       (o) => o.value == widget.selected,
     );
@@ -145,15 +151,28 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                       ),
                       right: television ? 0 : 4,
                     ),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: selected.toDouble()),
-                      duration: slide,
-                      curve: Motion.standard,
-                      builder: (context, index, child) => CustomPaint(
-                        key: _row,
-                        foregroundPainter: form == FormFactor.window
-                            ? null
-                            : _TabUnderline(
+                    child: desktop
+                        ? Center(
+                            child: DesktopSegmentedControl.segments<T>(
+                              context,
+                              options: {
+                                for (final option in widget.options)
+                                  option.value: option.label,
+                              },
+                              selected: widget.selected,
+                              onSelected: widget.onSelected,
+                              keyPrefix: 'search-category',
+                              onSelectedBuilt: (context) =>
+                                  _selectedSegment ??= context,
+                            ),
+                          )
+                        : TweenAnimationBuilder<double>(
+                            tween: Tween(end: selected.toDouble()),
+                            duration: slide,
+                            curve: Motion.standard,
+                            builder: (context, index, child) => CustomPaint(
+                              key: _row,
+                              foregroundPainter: _TabUnderline(
                                 pager: index == selected ? widget.pager : null,
                                 row: _row,
                                 tabs: tabKeys,
@@ -161,26 +180,28 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                                 padding: padding,
                                 color: colors.primary,
                               ),
-                        child: child,
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (index, option) in widget.options.indexed)
-                            KeyedSubtree(
-                              key: tabKeys[index],
-                              child: _Tab(
-                                label: option.label,
-                                selected: option.value == widget.selected,
-                                duration: duration,
-                                fontSize: fontSize,
-                                padding: padding,
-                                onTap: () => widget.onSelected(option.value),
-                              ),
+                              child: child,
                             ),
-                        ],
-                      ),
-                    ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (index, option)
+                                    in widget.options.indexed)
+                                  KeyedSubtree(
+                                    key: tabKeys[index],
+                                    child: _Tab(
+                                      label: option.label,
+                                      selected: option.value == widget.selected,
+                                      duration: duration,
+                                      fontSize: fontSize,
+                                      padding: padding,
+                                      onTap: () =>
+                                          widget.onSelected(option.value),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                   ),
                 ),
                 if (_overflows)
@@ -240,40 +261,6 @@ class _Tab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    if (AppScope.formFactorOf(context) == FormFactor.window) {
-      final ink = selected
-          ? colors.onPrimaryContainer
-          : colors.onSurfaceVariant;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
-        child: Semantics(
-          selected: selected,
-          button: true,
-          child: Material(
-            color: selected ? colors.primaryContainer : Colors.transparent,
-            animationDuration: Duration.zero,
-            borderRadius: BorderRadius.circular(12),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              overlayColor: AppTheme.overlay(ink),
-              onTap: onTap,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: padding),
-                child: Center(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.titleSmall?.copyWith(color: ink),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     return Semantics(
       selected: selected,
       child: FocusRing(
