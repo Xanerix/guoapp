@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -696,6 +697,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   ResourceSettingsEditor? _editor;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
+  final _topFadeExpand = ValueNotifier<double>(0);
   late SettingsGroup _group = _groups.contains(widget.initialGroup)
       ? widget.initialGroup
       : _groups.first;
@@ -874,6 +876,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   void dispose() {
     _searchController.dispose();
     _searchFocus.dispose();
+    _topFadeExpand.dispose();
     _editor?.dispose();
     super.dispose();
   }
@@ -882,6 +885,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     final hadQuery = _query.isNotEmpty;
     if (group == _group && _subpage == null && !hadQuery) return;
     if (hadQuery) _searchController.clear();
+    _topFadeExpand.value = 0;
     setState(() {
       _group = group;
       _subpage = null;
@@ -889,10 +893,28 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     });
   }
 
-  void _open(String title, WidgetBuilder body) =>
-      setState(() => _subpage = (title: title, body: body));
+  void _open(String title, WidgetBuilder body) {
+    _topFadeExpand.value = 0;
+    setState(() => _subpage = (title: title, body: body));
+  }
 
-  void _closeSubpage() => setState(() => _subpage = null);
+  void _closeSubpage() {
+    _topFadeExpand.value = 0;
+    setState(() => _subpage = null);
+  }
+
+  bool _onContentScroll(ScrollNotification notification) {
+    if (_subpage == null &&
+        notification.depth == 0 &&
+        notification.metrics.axis == Axis.vertical) {
+      final next = notification.metrics.pixels.clamp(
+        0.0,
+        _DesktopSettingsPaneHeader.extraFadeHeight,
+      );
+      if (_topFadeExpand.value != next) _topFadeExpand.value = next;
+    }
+    return false;
+  }
 
   Widget _buildSearchBox(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -904,7 +926,12 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       child: TextField(
         controller: _searchController,
         focusNode: _searchFocus,
-        onChanged: (value) => setState(() => _query = value.trim()),
+        onChanged: (value) {
+          final next = value.trim();
+          if (next == _query) return;
+          _topFadeExpand.value = 0;
+          setState(() => _query = next);
+        },
         textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(fontSize: 13),
         decoration: InputDecoration(
@@ -950,6 +977,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                   color: colors.onSurfaceVariant,
                   onPressed: () {
                     _searchController.clear();
+                    _topFadeExpand.value = 0;
                     setState(() => _query = '');
                     _searchFocus.requestFocus();
                   },
@@ -982,7 +1010,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       );
     }
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 88, 28, 54),
+      padding: const EdgeInsets.fromLTRB(26, 73, 28, 54),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
@@ -1020,6 +1048,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
         if (didPop) return;
         if (_query.isNotEmpty) {
           _searchController.clear();
+          _topFadeExpand.value = 0;
           setState(() => _query = '');
         } else if (_subpage != null) {
           _closeSubpage();
@@ -1058,32 +1087,16 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 22, 16, 14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 3,
-                              children: [
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    tr('设置'),
-                                    style: theme.textTheme.headlineSmall
-                                        ?.copyWith(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                  ),
+                            padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                tr('设置'),
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                Text(
-                                  tr('外观、播放与系统配置'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 12,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                           Padding(
@@ -1188,37 +1201,40 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: _query.isNotEmpty
-                              ? KeyedSubtree(
-                                  key: ValueKey('search-$_query'),
-                                  child: _buildSearchResults(context),
-                                )
-                              : subpage != null
-                              ? Padding(
-                                  key: ValueKey('subpage-${subpage.title}'),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    18,
-                                    80,
-                                    18,
-                                    44,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: _onContentScroll,
+                            child: _query.isNotEmpty
+                                ? KeyedSubtree(
+                                    key: ValueKey('search-$_query'),
+                                    child: _buildSearchResults(context),
+                                  )
+                                : subpage != null
+                                ? Padding(
+                                    key: ValueKey('subpage-${subpage.title}'),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      18,
+                                      73,
+                                      18,
+                                      44,
+                                    ),
+                                    child: subpage.body(context),
+                                  )
+                                : SingleChildScrollView(
+                                    key: ValueKey('group-${_group.name}'),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      26,
+                                      68,
+                                      28,
+                                      54,
+                                    ),
+                                    child: SettingsSection(
+                                      group: _group,
+                                      store: widget.store,
+                                      editor: _editor!,
+                                      open: _open,
+                                    ),
                                   ),
-                                  child: subpage.body(context),
-                                )
-                              : SingleChildScrollView(
-                                  key: ValueKey('group-${_group.name}'),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    26,
-                                    80,
-                                    28,
-                                    54,
-                                  ),
-                                  child: SettingsSection(
-                                    group: _group,
-                                    store: widget.store,
-                                    editor: _editor!,
-                                    open: _open,
-                                  ),
-                                ),
+                          ),
                         ),
                         Positioned(
                           top: 0,
@@ -1230,6 +1246,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                                 : subpage != null
                                 ? subpage.title
                                 : _group.label,
+                            fadeExpand: _topFadeExpand,
                             onBack: subpage != null ? _closeSubpage : null,
                             onClose: () => Navigator.pop(context),
                           ),
@@ -1274,18 +1291,22 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
   const _DesktopSettingsPaneHeader({
     required this.title,
     required this.onClose,
+    required this.fadeExpand,
     this.onBack,
   });
 
   static const double topPadding = 22;
   static const double titleHeight = 30;
   static const double solidHeight = topPadding + titleHeight;
-  static const double fadeHeight = 24;
+  static const double restFadeHeight = 20;
+  static const double fadeHeight = 32;
+  static const double extraFadeHeight = fadeHeight - restFadeHeight;
   static const double bottomFadeHeight = 28;
   static const double height = solidHeight + fadeHeight;
 
   final String title;
   final VoidCallback onClose;
+  final ValueListenable<double> fadeExpand;
   final VoidCallback? onBack;
 
   @override
@@ -1299,20 +1320,26 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
         children: [
           Positioned.fill(
             child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [surface, surface, surface.withValues(alpha: 0)],
-                    stops: [
-                      0,
-                      solidHeight / height,
-                      1,
-                    ],
-                  ),
-                  shape: smoothShape(0),
-                ),
+              child: ValueListenableBuilder<double>(
+                valueListenable: fadeExpand,
+                builder: (context, expand, _) {
+                  final fadeEnd = solidHeight + restFadeHeight + expand;
+                  return DecoratedBox(
+                    decoration: ShapeDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          surface,
+                          surface,
+                          surface.withValues(alpha: 0),
+                        ],
+                        stops: [0, solidHeight / height, fadeEnd / height],
+                      ),
+                      shape: smoothShape(0),
+                    ),
+                  );
+                },
               ),
             ),
           ),
