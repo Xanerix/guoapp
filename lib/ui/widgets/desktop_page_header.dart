@@ -197,7 +197,7 @@ class DesktopToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = color ?? Theme.of(context).colorScheme.onSurface;
-    return _DesktopFocusBorder(
+    return DesktopFocusBorder(
       child: TextButton(
         focusNode: focusNode,
         onPressed: onPressed,
@@ -218,15 +218,20 @@ class DesktopToolbarButton extends StatelessWidget {
   }
 }
 
-class _DesktopFocusBorder extends StatefulWidget {
-  const _DesktopFocusBorder({required this.child});
+class DesktopFocusBorder extends StatefulWidget {
+  const DesktopFocusBorder({
+    super.key,
+    required this.child,
+    this.radius = DesktopTokens.controlRadius,
+  });
   final Widget child;
+  final double radius;
 
   @override
-  State<_DesktopFocusBorder> createState() => _DesktopFocusBorderState();
+  State<DesktopFocusBorder> createState() => _DesktopFocusBorderState();
 }
 
-class _DesktopFocusBorderState extends State<_DesktopFocusBorder> {
+class _DesktopFocusBorderState extends State<DesktopFocusBorder> {
   final _focus = FocusNode(skipTraversal: true);
   bool _visible = false;
 
@@ -245,7 +250,7 @@ class _DesktopFocusBorderState extends State<_DesktopFocusBorder> {
       position: DecorationPosition.foreground,
       decoration: ShapeDecoration(
         shape: smoothShape(
-          DesktopTokens.controlRadius,
+          widget.radius,
           side: _visible
               ? DesktopTokens.focusSide(Theme.of(context).colorScheme)
               : BorderSide.none,
@@ -317,7 +322,7 @@ class DesktopSegmentedControl extends StatelessWidget {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: _DesktopFocusBorder(
+      child: DesktopFocusBorder(
         child: _SegmentLabels(
           builder: (fontKey) => CupertinoSlidingSegmentedControl<T>(
             groupValue: selected,

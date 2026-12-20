@@ -16,6 +16,7 @@ import '../downloads/download_picker_page.dart';
 import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
+import '../settings/settings_rows.dart';
 import '../shell/app_shell.dart';
 import '../search/search_page.dart';
 import '../widgets/choice_panel.dart';
@@ -29,6 +30,7 @@ import '../widgets/motion/motion_widgets.dart';
 import '../widgets/pull_refresh.dart';
 import '../widgets/status_view.dart';
 import '../widgets/translated_text.dart';
+import 'desktop_detail.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -112,32 +114,6 @@ const _phone = _Metrics(
   cellText: 16,
   cellGap: 10,
   columns: 5,
-  follow: 48,
-);
-
-const _desktop = _Metrics(
-  cover: Size(160, 240),
-  coverRadius: 14,
-  title: 28,
-  meta: 14,
-  tag: 12,
-  note: 13,
-  body: 14,
-  bodyHeight: 1.7,
-  button: 48,
-  buttonText: 15,
-  buttonIcon: 22,
-  section: 18,
-  summary: 13,
-  chip: 32,
-  chipRadius: 8,
-  chipText: 13,
-  chipPadding: 14,
-  cell: 52,
-  cellRadius: 12,
-  cellText: 16,
-  cellGap: 10,
-  cellWidth: 86,
   follow: 48,
 );
 
@@ -394,23 +370,25 @@ class _DetailPageState extends State<DetailPage> {
     final episode = details.episodes[index];
     if (episode.vip &&
         SourceSite.byId(details.drama.source).vipPrompt &&
-        await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: Text(tr('这是一集 VIP 内容')),
-                content: Text(tr('站源可能只提供试看或限制播放。')),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(tr('取消')),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: Text(tr('尝试播放')),
-                  ),
-                ],
-              ),
-            ) !=
+        await (AppScope.formFactorOf(context) == FormFactor.window
+                ? showDesktopVipConfirmDialog(context)
+                : showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: Text(tr('这是一集 VIP 内容')),
+                      content: Text(tr('站源可能只提供试看或限制播放。')),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: Text(tr('取消')),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: Text(tr('尝试播放')),
+                        ),
+                      ],
+                    ),
+                  )) !=
             true) {
       return false;
     }
@@ -479,10 +457,22 @@ class _DetailPageState extends State<DetailPage> {
     (_) => DownloadPickerPage(store: widget.store, detail: _detail),
   );
 
-  void _manageOtherFollows(Drama drama) => showDialog<void>(
-    context: context,
-    builder: (_) => _OtherFollowsDialog(store: widget.store, drama: drama),
-  );
+  void _manageOtherFollows(Drama drama) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      unawaited(
+        showDesktopDialog<void>(
+          context,
+          builder: (_) =>
+              DesktopOtherFollowsDialog(store: widget.store, drama: drama),
+        ),
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) => _OtherFollowsDialog(store: widget.store, drama: drama),
+    );
+  }
 
   void _locate(int index) {
     final group = index ~/ episodeGroupSize;
@@ -518,7 +508,11 @@ class _DetailPageState extends State<DetailPage> {
     builder: (context, _) {
       final details = _details!;
       _renewKeys(details.drama.id);
+      final form = AppScope.formFactorOf(context);
       if (!details.allowed) {
+        if (form == FormFactor.window) {
+          return const DesktopDetailAccessDenied();
+        }
         return Scaffold(
           appBar: AppBar(),
           body: StatusView(
@@ -528,15 +522,17 @@ class _DetailPageState extends State<DetailPage> {
           ),
         );
       }
-      if (_curtain) return _transition(widget.drama);
-      final form = AppScope.formFactorOf(context);
+      if (_curtain) {
+        return form == FormFactor.window
+            ? DesktopDetailTransition(drama: widget.drama)
+            : _transition(widget.drama);
+      }
       if (form == FormFactor.television) return _televisionPage(details);
+      if (form == FormFactor.window) return _desktopPage(details);
       if (form == FormFactor.phone || !AppScope.roomyOf(context)) {
         return _phonePage(details);
       }
-      return form == FormFactor.window
-          ? _desktopPage(details)
-          : _padPage(details);
+      return _padPage(details);
     },
   );
 
@@ -752,185 +748,19 @@ class _DetailPageState extends State<DetailPage> {
       ),
   ];
 
-  Widget _desktopPage(DramaDetails details) {
-    const m = _desktop;
-    final drama = details.drama;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final synopsis = drama.description.isEmpty
-        ? null
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 10,
-            children: [
-              Text(tr('简介'), style: theme.textTheme.titleMedium),
-              _description(drama, m),
-            ],
-          );
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: _appBar(details, 56),
-      body: LayoutBuilder(
-        builder: (context, box) {
-          final gutter = (box.maxWidth * .032).clamp(24.0, 64.0);
-          final cover = (box.maxWidth * .15).clamp(150.0, 236.0);
-          final separate = box.maxWidth >= 1180 && synopsis != null;
-          final info = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 12,
-            children: [
-              _headline(details, m, spacing: 6),
-              ?_stats(drama, m),
-              ?_tags(drama, m),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: FilledButtonTheme(
-                  data: FilledButtonThemeData(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.surfaceContainerHighest,
-                      foregroundColor: colors.onSurface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(width: 206, child: _playButton(details, m)),
-                      ..._followActions(drama, m),
-                      if (_canDownload) _downloadButton(m),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-          return _withBackdrop(
-            drama,
-            cover * 1.5 + 180,
-            SafeArea(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 24,
-                  children: [
-                    Row(
-                      spacing: gutter * .75,
-                      children: [
-                        _cover(drama, m, width: cover),
-                        Expanded(child: info),
-                        if (separate)
-                          SizedBox(
-                            width: box.maxWidth * .28,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainer.withValues(
-                                  alpha: .72,
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(22),
-                                child: synopsis,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (!separate && synopsis != null) synopsis,
-                    if (details.warning.isNotEmpty)
-                      _warning(details.warning, m),
-                    DecoratedBox(
-                      key: const ValueKey('desktop-episodes'),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainer,
-                        border: Border.all(color: colors.outlineVariant),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 14,
-                          children: [
-                            if (details.seasons.isNotEmpty)
-                              _seasonRow(details, m),
-                            if (details.episodes.isNotEmpty) ...[
-                              _episodeHeader(details, m),
-                              if (details.groupCount > 1)
-                                _wideGroupBar(details, m),
-                              _grid(details, m),
-                            ] else if (details.loading)
-                              _loadingEpisodes(details.drama.episodes)
-                            else
-                              _episodeError(details, false),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _loadingEpisodes(int count) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
-      children: [
-        Row(
-          spacing: 10,
-          children: [
-            Text(tr('选集'), style: theme.textTheme.titleLarge),
-            const SizedBox.square(
-              dimension: 15,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            Text(tr('正在加载'), style: theme.textTheme.bodyMedium),
-          ],
-        ),
-        ExcludeSemantics(
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final columns = _desktop.columnsFor(box.maxWidth);
-              final total = count > 0
-                  ? math.min(count, episodeGroupSize)
-                  : columns;
-              final gap = _desktop.cellGap;
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (var i = 0; i < total; i++)
-                    Container(
-                      width: (box.maxWidth + gap) / columns - gap,
-                      height: _desktop.cell,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(
-                          _desktop.cellRadius,
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _desktopPage(DramaDetails details) => DesktopDetailView(
+    details: details,
+    store: widget.store,
+    ready: _ready,
+    canDownload: _canDownload,
+    onRefresh: () => unawaited(_refresh()),
+    onPlay: (index, {resume = false}) =>
+        unawaited(_play(index, resume: resume)),
+    onDownload: _download,
+    onSearchTag: (tag) => _searchTag(details.drama, tag),
+    onSelectSeason: (season) => unawaited(_selectSeason(season)),
+    onManageOtherFollows: () => _manageOtherFollows(details.drama),
+  );
 
   Widget _padPage(DramaDetails details) {
     const m = _pad;
@@ -1208,7 +1038,6 @@ class _DetailPageState extends State<DetailPage> {
     final meta = [
       SourceSite.byId(drama.source).name,
       if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
-      if (m == _desktop && drama.category.isNotEmpty) drama.category,
       if (m != _phone && hasStatus) drama.releaseLabel,
     ];
     return Column(
@@ -1244,12 +1073,9 @@ class _DetailPageState extends State<DetailPage> {
         ),
         if (m != _pad) ...[
           if (m == _phone) Text(meta.join(' · '), style: sub(m.meta)),
-          if (m == _desktop ||
-              hasStatus ||
-              drama.score.isNotEmpty ||
-              drama.category.isNotEmpty)
+          if (hasStatus || drama.score.isNotEmpty || drama.category.isNotEmpty)
             Wrap(
-              spacing: m == _phone ? 10 : 14,
+              spacing: 10,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
@@ -1269,13 +1095,9 @@ class _DetailPageState extends State<DetailPage> {
                       ),
                     ],
                   ),
-                if (m == _desktop)
-                  Text(meta.join(' · '), style: sub(m.meta))
-                else ...[
-                  if (drama.category.isNotEmpty)
-                    Text(drama.category, style: sub(m.meta)),
-                  if (hasStatus) Text(drama.releaseLabel, style: sub(m.meta)),
-                ],
+                if (drama.category.isNotEmpty)
+                  Text(drama.category, style: sub(m.meta)),
+                if (hasStatus) Text(drama.releaseLabel, style: sub(m.meta)),
               ],
             ),
         ] else ...[
@@ -1519,12 +1341,6 @@ class _DetailPageState extends State<DetailPage> {
             : null,
         style: FilledButton.styleFrom(
           minimumSize: Size(0, m.button),
-          backgroundColor: m == _desktop
-              ? Theme.of(context).colorScheme.primary
-              : null,
-          foregroundColor: m == _desktop
-              ? Theme.of(context).colorScheme.onPrimary
-              : null,
           iconSize: m.buttonIcon,
           textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
             fontSize: m.buttonText,
@@ -1633,7 +1449,7 @@ class _DetailPageState extends State<DetailPage> {
     tagSize: m.tag,
     sectionSize: m.section,
     currentStatus: tr('正在浏览'),
-    collapsed: AppScope.formFactorOf(context) == FormFactor.window,
+    collapsed: false,
     onSelected: (season) => unawaited(_selectSeason(season)),
   );
 
@@ -1873,35 +1689,6 @@ class _DetailPageState extends State<DetailPage> {
     return math.max(base, MediaQuery.textScalerOf(context).scale(text) + 24);
   }
 
-  Widget _grid(DramaDetails details, _Metrics m) {
-    final extent = _cellExtent(details, m);
-    final body = Builder(
-      builder: (context) {
-        final fade = Motion.of(context, Motion.medium);
-        return TweenAnimationBuilder<double>(
-          tween: Tween(begin: fade == Duration.zero ? 1 : 0, end: 1),
-          duration: fade,
-          curve: Motion.standard,
-          builder: (context, value, child) =>
-              Opacity(opacity: value, child: child),
-          child: _groupRows(
-            details,
-            m,
-            details.group,
-            _EpisodeColumnsScope.of(context),
-            extent,
-          ),
-        );
-      },
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) => _EpisodeColumnsScope(
-        columns: _columnsFor(details, m, constraints.maxWidth),
-        child: body,
-      ),
-    );
-  }
-
   Widget _groupRows(
     DramaDetails details,
     _Metrics m,
@@ -2055,11 +1842,7 @@ class _EpisodeCell extends StatelessWidget {
         ].join(tr('，')),
         excludeSemantics: true,
         child: Material(
-          color: current
-              ? colors.primaryContainer
-              : metrics == _desktop
-              ? colors.surfaceContainerHighest
-              : colors.surfaceContainer,
+          color: current ? colors.primaryContainer : colors.surfaceContainer,
           borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
