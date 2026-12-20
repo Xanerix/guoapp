@@ -43,6 +43,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
   bool _expanded = false;
+  bool _active = false;
   bool _loadingCategories = false;
   bool _disposed = false;
 
@@ -60,8 +61,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
       _repository?.catalogUpdates.removeListener(_metadataChanged);
       _repository = repository;
       repository.catalogUpdates.addListener(_metadataChanged);
-      _syncSource();
     }
+    _active = TickerMode.valuesOf(context).enabled;
+    _syncSource();
   }
 
   @override
@@ -75,28 +77,24 @@ class _CategoriesPageState extends State<CategoriesPage> {
   }
 
   void _storeChanged() {
-    final before = _catalog?.source.id ?? '';
+    final previous = _catalog;
     _syncSource();
-    if (mounted && before == (_catalog?.source.id ?? '')) {
-      setState(() {});
-    }
+    if (_active || previous != _catalog) setState(() {});
   }
 
   void _syncSource() {
     final repository = _repository;
     if (repository == null) return;
     final id = widget.store.canBrowse ? widget.store.source : '';
-    if (id == (_catalog?.source.id ?? '')) return;
-    unawaited(repository.cancelCatalog());
-    _dropFeeds();
-    _expanded = false;
-    _loadingCategories = false;
-    if (id.isEmpty) {
+    if (_catalog?.source.id == id && _catalog?.repository == repository) return;
+    if (_catalog != null) {
+      _dropFeeds();
       _catalog = null;
       _selected = CatalogCategory.all;
-      if (mounted) setState(() {});
-      return;
+      _expanded = false;
+      _loadingCategories = false;
     }
+    if (!_active || id.isEmpty) return;
     final catalog = _catalog = SourceCatalog(repository, SourceSite.byId(id));
     _select(CatalogCategory.all, resetScroll: true);
     unawaited(_loadCategories(catalog));
@@ -145,19 +143,23 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
   DramaFeed _createFeed(CatalogCategory category) {
     final catalog = _catalog!;
-    final feed = _feeds[category.id] = DramaFeed(
+    return _feeds[category.id] = DramaFeed(
       cached: () => catalog.cached(category),
-      load: (page, force) =>
-          _saved(catalog.fetch(category, page: page, force: force)),
+      load: (page, force) async {
+        final result = await catalog.fetch(
+          category,
+          page: page,
+          lane: 'categories',
+          force: force,
+        );
+        if (!_disposed && catalog == _catalog) {
+          unawaited(
+            widget.store.refreshDramas(result.items).catchError((Object _) {}),
+          );
+        }
+        return result;
+      },
     );
-    unawaited(feed.reload());
-    return feed;
-  }
-
-  Future<CatalogPage> _saved(Future<CatalogPage> request) async {
-    final page = await request;
-    unawaited(widget.store.refreshDramas(page.items).catchError((Object _) {}));
-    return page;
   }
 
   Future<void> _refresh() async {

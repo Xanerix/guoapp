@@ -36,6 +36,7 @@ void main() {
 
     final dramas = downloadedDramas(jobs);
 
+    expect(downloadCounts(jobs), (pending: 1, downloaded: 2));
     expect([for (final item in dramas) item.drama.title], ['剧甲新名', '剧乙']);
     expect(
       [for (final job in dramas.first.episodes) job.episode.number],

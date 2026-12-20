@@ -22,6 +22,16 @@ void main() {
     );
   });
 
+  test('shared period boundaries handle UTC entries across a year', () {
+    final periodOf = WatchPeriod.classifier(DateTime(2026, 1, 1, 9));
+    expect(periodOf(DateTime(2026, 1, 1).toUtc()), WatchPeriod.today);
+    expect(periodOf(DateTime(2025, 12, 31).toUtc()), WatchPeriod.yesterday);
+    expect(
+      periodOf(DateTime(2025, 12, 30, 23, 59).toUtc()),
+      WatchPeriod.earlier,
+    );
+  });
+
   test('titles match ignoring case, width and punctuation', () {
     final entry = watching(drama('a', title: '霸道总裁 · Love'));
     expect(matchesWatchTitle(entry, ''), isTrue);

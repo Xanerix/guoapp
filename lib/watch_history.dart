@@ -11,14 +11,18 @@ enum WatchPeriod {
   final String _label;
   String get label => tr(_label);
 
-  static WatchPeriod of(DateTime watched, DateTime now) {
-    final local = watched.toLocal();
-    if (!local.isBefore(DateTime(now.year, now.month, now.day))) return today;
-    if (!local.isBefore(DateTime(now.year, now.month, now.day - 1))) {
-      return yesterday;
-    }
-    return earlier;
+  static WatchPeriod Function(DateTime) classifier(DateTime now) {
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final yesterdayStart = DateTime(now.year, now.month, now.day - 1);
+    return (watched) {
+      if (!watched.isBefore(todayStart)) return today;
+      if (!watched.isBefore(yesterdayStart)) return yesterday;
+      return earlier;
+    };
   }
+
+  static WatchPeriod of(DateTime watched, DateTime now) =>
+      classifier(now)(watched);
 }
 
 List<SourceSite> watchedSources(List<WatchEntry> history) => [

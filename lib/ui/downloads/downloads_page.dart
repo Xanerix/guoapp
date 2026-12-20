@@ -148,28 +148,24 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   _View _viewFor(int index) {
     final jobs = widget.downloads.jobs;
-    final sources = index == 2
-        ? const <SourceSite>[]
-        : downloadSources(
-            index == 0
-                ? pendingDownloads(jobs)
-                : [
-                    for (final job in jobs)
-                      if (job.completed) job,
-                  ],
-          );
+    final pending = index == 0 ? pendingDownloads(jobs) : const <DownloadJob>[];
+    final downloaded = index == 1
+        ? downloadedDramas(jobs)
+        : const <DownloadedDrama>[];
+    final sources = switch (index) {
+      0 => downloadSources(pending),
+      1 => downloadSources(jobs.where((job) => job.completed)),
+      _ => const <SourceSite>[],
+    };
     final source = sources.any((site) => site.id == _sources[index])
         ? _sources[index]
         : '';
-    bool shown(Drama drama) => source.isEmpty || drama.source == source;
-    final pending = [
-      for (final job in pendingDownloads(jobs))
-        if (shown(job.drama)) job,
-    ];
-    final downloaded = [
-      for (final drama in downloadedDramas(jobs))
-        if (shown(drama.drama)) drama,
-    ];
+    if (source.isNotEmpty) {
+      if (index == 0) pending.removeWhere((job) => job.drama.source != source);
+      if (index == 1) {
+        downloaded.removeWhere((item) => item.drama.source != source);
+      }
+    }
     return (
       pending: pending,
       downloaded: downloaded,
@@ -425,8 +421,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   }
 
   List<String> _tabLabels() {
-    final pending = pendingDownloads(widget.downloads.jobs).length;
-    final downloaded = downloadedDramas(widget.downloads.jobs).length;
+    final (:pending, :downloaded) = downloadCounts(widget.downloads.jobs);
     return [
       pending == 0 ? tr('下载中') : tr('下载中 {0}', [pending]),
       downloaded == 0 ? tr('已下载') : tr('已下载 {0}', [downloaded]),

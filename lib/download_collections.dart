@@ -50,6 +50,19 @@ class DownloadedDrama {
 
 bool _listed(DownloadJob job) => job.state != 'removing';
 
+({int pending, int downloaded}) downloadCounts(Iterable<DownloadJob> jobs) {
+  var pending = 0;
+  final downloaded = <String>{};
+  for (final job in jobs) {
+    if (job.completed) {
+      downloaded.add(job.drama.id);
+    } else if (_listed(job)) {
+      pending++;
+    }
+  }
+  return (pending: pending, downloaded: downloaded.length);
+}
+
 List<DownloadJob> pendingDownloads(Iterable<DownloadJob> jobs) =>
     [
       for (final job in jobs)
@@ -84,10 +97,13 @@ List<DownloadedDrama> downloadedDramas(Iterable<DownloadJob> jobs) {
   ];
 }
 
-List<SourceSite> downloadSources(Iterable<DownloadJob> jobs) => [
-  for (final site in SourceSite.values)
-    if (jobs.any((job) => job.drama.source == site.id)) site,
-];
+List<SourceSite> downloadSources(Iterable<DownloadJob> jobs) {
+  final ids = {for (final job in jobs) job.drama.source};
+  return [
+    for (final site in SourceSite.values)
+      if (ids.contains(site.id)) site,
+  ];
+}
 
 ({Set<int> downloaded, Set<int> downloading}) downloadMarks(
   Iterable<DownloadJob> jobs,

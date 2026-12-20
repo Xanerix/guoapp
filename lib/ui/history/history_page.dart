@@ -638,12 +638,10 @@ class _HistoryPageState extends State<HistoryPage> {
     double top = 0,
     required List<Widget> header,
   }) {
-    final now = DateTime.now();
+    final periodOf = WatchPeriod.classifier(DateTime.now());
     final periods = <WatchPeriod, List<WatchEntry>>{};
     for (final entry in view.shown) {
-      periods
-          .putIfAbsent(WatchPeriod.of(entry.updatedAt, now), () => [])
-          .add(entry);
+      periods.putIfAbsent(periodOf(entry.updatedAt), () => []).add(entry);
     }
     final first = view.shown.firstOrNull;
     final delegate = AdaptivePosterGridDelegate.progress(

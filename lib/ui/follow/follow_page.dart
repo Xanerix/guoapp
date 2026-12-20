@@ -58,6 +58,21 @@ class _FollowPageState extends State<FollowPage> {
   Set<String>? _selection;
   Future<void>? _refreshing;
   late Listenable _listenable = _buildListenable();
+  int? _entriesRevision;
+  List<FollowEntry> _entries = const [];
+
+  List<FollowEntry> _groupedEntries(List<Drama> follows) {
+    final store = widget.store;
+    if (_entriesRevision != store.libraryRevision) {
+      _entries = groupFollowedDramas(
+        follows,
+        stateOf: store.following,
+        watchOf: store.watched,
+      );
+      _entriesRevision = store.libraryRevision;
+    }
+    return _entries;
+  }
 
   Listenable _buildListenable() => Listenable.merge([
     widget.store,
@@ -68,6 +83,7 @@ class _FollowPageState extends State<FollowPage> {
   @override
   void didUpdateWidget(FollowPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) _entriesRevision = null;
     if (oldWidget.store != widget.store ||
         oldWidget.updater != widget.updater) {
       _listenable = _buildListenable();
@@ -191,11 +207,7 @@ class _FollowPageState extends State<FollowPage> {
       final follows = widget.store.favorites;
       final sources = followedSources(follows);
       final source = sources.any((site) => site.id == _source) ? _source : '';
-      final entries = groupFollowedDramas(
-        follows,
-        stateOf: widget.store.following,
-        watchOf: widget.store.watched,
-      );
+      final entries = _groupedEntries(follows);
       final shown = [
         for (final entry in entries)
           if ((source.isEmpty || entry.source == source) &&
@@ -235,11 +247,7 @@ class _FollowPageState extends State<FollowPage> {
     onSubmitted: (_) {},
     letterKeyboard: widget.store.televisionKeyboard,
     matches: (query) async {
-      final entries = groupFollowedDramas(
-        widget.store.favorites,
-        stateOf: widget.store.following,
-        watchOf: widget.store.watched,
-      );
+      final entries = _groupedEntries(widget.store.favorites);
       return {
         for (final entry in entries)
           if (matchesFollowEntry(entry, query)) entry.displayDrama.title,

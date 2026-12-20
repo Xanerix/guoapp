@@ -43,7 +43,8 @@ enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   history('历史', Icons.history_rounded, Icons.history_rounded),
-  mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
+  mine('我的', Icons.person_outline_rounded, Icons.person_rounded),
+  categories('分类', Icons.grid_view_outlined, Icons.grid_view_outlined);
 
   const AppTab(this._label, this.icon, this.selectedIcon);
   final String _label;
@@ -124,6 +125,23 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _navigators = [
     for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
   ];
+  late final _tabNavigators = [
+    for (final tab in AppTab.values)
+      Navigator(
+        key: _navigators[tab.index],
+        routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+        routeDirectionalTraversalEdgeBehavior:
+            TraversalEdgeBehavior.parentScope,
+        onGenerateInitialRoutes: (_, _) => [
+          MaterialPageRoute<void>(
+            builder: (_) => PrimaryScrollController(
+              controller: _tabScrolls[tab.index],
+              child: _root(tab),
+            ),
+          ),
+        ],
+      ),
+  ];
   final _tabFocus = [for (final _ in AppTab.values) FocusNode()];
   final _tabScrolls = [for (final _ in AppTab.values) ScrollController()];
   final _followEntry = FocusNode();
@@ -135,6 +153,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _bars = ValueNotifier<double>(0);
   late var _tab = widget.store.canBrowse ? AppTab.explore : AppTab.follow;
   late final _visitedTabs = <AppTab>{_tab};
+  AppTab _categoriesOrigin = AppTab.explore;
   var _headerFocused = false;
   FocusNode? _lastFocus;
   Timer? _exitWindow;
@@ -150,12 +169,20 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Object? _rankingSignature;
   int _rankingRequest = 0;
 
-  bool get canPopCurrentTab => _navigator?.canPop() ?? false;
+  bool get canPopCurrentTab =>
+      _tab == AppTab.categories || (_navigator?.canPop() ?? false);
 
   Future<bool> popCurrentTab() async {
     final navigator = _navigator;
-    if (navigator == null || !navigator.canPop()) return false;
-    return navigator.maybePop();
+    if (navigator != null && navigator.canPop()) return navigator.maybePop();
+    return _returnFromCategories();
+  }
+
+  bool _returnFromCategories() {
+    if (_tab != AppTab.categories) return false;
+    final tabs = _tabs;
+    _select(tabs.contains(_categoriesOrigin) ? _categoriesOrigin : tabs.first);
+    return true;
   }
 
   @override
@@ -279,6 +306,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     for (final tab in AppTab.values)
       if (switch (tab) {
         AppTab.explore => widget.store.canBrowse,
+        AppTab.categories =>
+          widget.store.canBrowse &&
+              AppScope.formFactorOf(context) == FormFactor.window,
         AppTab.history =>
           widget.store.historyTab && !AppScope.of(context).television,
         AppTab.mine => AppScope.formFactorOf(context) != FormFactor.window,
@@ -288,10 +318,20 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   ];
 
   void _select(AppTab tab) {
+    if (tab == AppTab.categories && _tab != tab) _categoriesOrigin = _tab;
     _bars.value = 0;
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
-    if (tab == AppTab.follow) _followUpdater?.trigger();
+    if (tab != AppTab.follow) return;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tab == AppTab.follow && !canPopCurrentTab) {
+          _followUpdater?.trigger();
+        }
+      });
+    } else {
+      _followUpdater?.trigger();
+    }
   }
 
   bool _scrolled(ScrollNotification notification) {
@@ -365,7 +405,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _back() async {
     final navigator = _navigator;
     if (navigator != null && await navigator.maybePop()) return;
-    if (!mounted) return;
+    if (!mounted || _returnFromCategories()) return;
     final television = AppScope.of(context).television;
     final home = _tabs.first;
     if (_tab == home && (!television || _headerFocused)) {
@@ -391,6 +431,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Widget _root(AppTab tab) => switch (tab) {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
+    AppTab.categories => CategoriesPage(store: widget.store),
     AppTab.follow => FollowPage(
       store: widget.store,
       updater: _followUpdater,
@@ -417,9 +458,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final home = tabs.first;
     if (!tabs.contains(_tab)) _tab = home;
     _visitedTabs.add(_tab);
+    final covered = canPopCurrentTab;
     final stack = NotificationListener<NavigationNotification>(
       onNotification: (_) {
-        setState(() {});
+        if (canPopCurrentTab != covered) setState(() {});
         return false;
       },
       child: IndexedStack(
@@ -428,7 +470,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         index: _tab.index,
         children: [
           for (final tab in AppTab.values)
-            if ((tab == AppTab.explore && !widget.store.canBrowse) ||
+            if (!widget.store.canBrowse &&
+                    (tab == AppTab.explore || tab == AppTab.categories) ||
                 !_visitedTabs.contains(tab))
               const SizedBox.shrink()
             else
@@ -436,21 +479,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 enabled: tab == _tab,
                 child: _FreezeOffstage(
                   frozen: tab != _tab,
-                  child: Navigator(
-                    key: _navigators[tab.index],
-                    routeTraversalEdgeBehavior:
-                        TraversalEdgeBehavior.parentScope,
-                    routeDirectionalTraversalEdgeBehavior:
-                        TraversalEdgeBehavior.parentScope,
-                    onGenerateInitialRoutes: (_, _) => [
-                      MaterialPageRoute<void>(
-                        builder: (_) => PrimaryScrollController(
-                          controller: _tabScrolls[tab.index],
-                          child: _root(tab),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: _tabNavigators[tab.index],
                 ),
               ),
         ],
@@ -458,7 +487,6 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     final foreground = ModalRoute.isCurrentOf(context) ?? true;
     final pages = ShellForeground(foreground: foreground, child: stack);
-    final covered = canPopCurrentTab;
     return PopScope(
       canPop:
           _exitWindow != null &&
@@ -527,7 +555,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         final entry = switch (_tab) {
                           AppTab.follow => _followEntry,
                           AppTab.mine => _mineEntry,
-                          AppTab.explore || AppTab.history => null,
+                          AppTab.explore ||
+                          AppTab.history ||
+                          AppTab.categories => null,
                         };
                         if (event is KeyUpEvent ||
                             event.logicalKey != LogicalKeyboardKey.arrowDown ||
@@ -633,7 +663,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       tab.label,
       tab.icon,
       () {
-        if (window && tab != _tab && (_railRoutes[tab]?.isNotEmpty ?? false)) {
+        if (window &&
+            tab != _tab &&
+            (tab == AppTab.categories ||
+                (_railRoutes[tab]?.isNotEmpty ?? false))) {
           _navigators[tab.index].currentState?.popUntil(
             (route) => route.isFirst,
           );
@@ -670,12 +703,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
             (_) => SearchPage(store: store, source: SourceSite.byId(source)),
           ),
         ],
-        page(
-          'categories',
-          tr('分类'),
-          Icons.grid_view_outlined,
-          (_) => CategoriesPage(store: store),
-        ),
+        tab(AppTab.categories),
         if (currentBoards.isNotEmpty)
           page(
             'ranking',
