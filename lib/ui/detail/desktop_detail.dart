@@ -92,6 +92,11 @@ String _playLabel(DramaDetails details) =>
     ? tr('继续播放 · 第 {0} 集', [details.episodes[details.resumeIndex].number])
     : tr('立即播放');
 
+String _episodeSummary(Drama drama, int count) =>
+    const {'finished', 'completed'}.contains(drama.releaseStatus)
+    ? tr('全 {0} 集', [count])
+    : tr('更新至 {0} 集', [count]);
+
 Future<bool?> showDesktopVipConfirmDialog(BuildContext context) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -648,15 +653,18 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     final details = widget.details;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = Semantics(
-      header: true,
-      child: Text(
-        drama.title,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.headlineSmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          height: 1.25,
+    final title = Transform.translate(
+      offset: const Offset(0, -2),
+      child: Semantics(
+        header: true,
+        child: Text(
+          drama.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+          ),
         ),
       ),
     );
@@ -666,7 +674,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
         if (details.seasons.isNotEmpty)
           Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 10,
             children: [
               Flexible(child: title),
@@ -701,17 +709,9 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   Widget _buildMetaLine(BuildContext context, Drama drama) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final hasStatus =
-        drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown';
-    final episodesText = drama.episodes > 0
-        ? tr('共 {0} 集', [drama.episodes])
-        : '';
     final parts = [
       SourceSite.byId(drama.source).name,
-      if (episodesText.isNotEmpty) episodesText,
-      if (drama.badge.isNotEmpty && drama.badge != episodesText) drama.badge,
       if (drama.category.isNotEmpty) drama.category,
-      if (hasStatus) drama.releaseLabel,
       if (drama.source == 'huangdou')
         drama.vipStatus == null
             ? tr('VIP 状态待补齐')
@@ -719,52 +719,84 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             ? tr('VIP 内容')
             : tr('免费内容'),
     ];
-    final sepColor = colors.onSurface.withValues(alpha: dark ? .24 : .25);
-    final textStyle = TextStyle(
+    final sepColor = colors.onSurface.withValues(alpha: dark ? .28 : .26);
+    final baseStyle = TextStyle(
+      fontFamilyFallback: AppTheme.cjkFontFallback,
       fontSize: 12.5,
+      height: 1.4,
+      leadingDistribution: TextLeadingDistribution.even,
       color: dark
           ? colors.onSurface.withValues(alpha: .78)
           : colors.onSurfaceVariant,
       fontFeatures: _tabularFigures,
     );
 
-    final items = <Widget>[
-      if (drama.vip) const VipBadge(),
-      if (drama.score.isNotEmpty)
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 3,
-          children: [
-            Icon(
+    InlineSpan separator() => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: sepColor,
+            shape: const CircleBorder(),
+          ),
+          child: const SizedBox.square(dimension: 2.5),
+        ),
+      ),
+    );
+
+    final spans = <InlineSpan>[];
+    var needsSep = false;
+
+    if (drama.vip) {
+      spans.add(
+        const WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(padding: EdgeInsets.only(right: 8), child: VipBadge()),
+        ),
+      );
+    }
+
+    if (drama.score.isNotEmpty) {
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 3),
+            child: Icon(
               Icons.star_rounded,
-              size: 15,
+              size: 14.5,
               color: dark ? const Color(0xFFE2C07D) : const Color(0xFFD08700),
             ),
-            Text(
-              drama.score,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: dark ? const Color(0xFFE2C07D) : const Color(0xFFB87400),
-                fontFeatures: _tabularFigures,
-              ),
-            ),
-          ],
+          ),
         ),
-      for (final part in parts) Text(part, style: textStyle),
-    ];
+      );
+      spans.add(
+        TextSpan(
+          text: drama.score,
+          style: baseStyle.copyWith(
+            fontWeight: FontWeight.w600,
+            color: dark ? const Color(0xFFE2C07D) : const Color(0xFFB87400),
+          ),
+        ),
+      );
+      needsSep = true;
+    }
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0 && !(i == 1 && drama.vip))
-            Text('·', style: TextStyle(fontSize: 12.5, color: sepColor)),
-          items[i],
-        ],
-      ],
+    for (final part in parts) {
+      if (needsSep) spans.add(separator());
+      spans.add(TextSpan(text: part));
+      needsSep = true;
+    }
+
+    return Text.rich(
+      TextSpan(style: baseStyle, children: spans),
+      strutStyle: const StrutStyle(
+        fontSize: 12.5,
+        height: 1.4,
+        leadingDistribution: TextLeadingDistribution.even,
+        forceStrutHeight: true,
+      ),
     );
   }
 
@@ -1194,11 +1226,14 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
         : '';
 
     final titleW = _measureTextWidth(context, tr('选集'), titleStyle);
-    final metaW = episodes.isNotEmpty
+    final summary = episodes.isNotEmpty
+        ? _episodeSummary(details.drama, episodes.length)
+        : '';
+    final metaW = summary.isNotEmpty
         ? 10 +
               _measureTextWidth(
                 context,
-                tr('{0} 集', [episodes.length]),
+                summary,
                 const TextStyle(fontSize: 12.5, fontFeatures: _tabularFigures),
               )
         : details.loading
@@ -1274,9 +1309,9 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       spacing: 10,
       children: [
         Semantics(header: true, child: Text(tr('选集'), style: titleStyle)),
-        if (episodes.isNotEmpty)
+        if (summary.isNotEmpty)
           Text(
-            tr('{0} 集', [episodes.length]),
+            summary,
             style: TextStyle(
               fontSize: 12.5,
               color: colors.onSurfaceVariant,
@@ -2243,12 +2278,12 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
       child: GestureDetector(
         onTap: () => unawaited(_openMenu()),
         child: Container(
-          height: 30,
-          padding: const EdgeInsets.fromLTRB(10, 0, 7, 0),
+          height: 26,
+          padding: const EdgeInsets.fromLTRB(9, 0, 6, 0),
           decoration: ShapeDecoration(
             color: _controlSurface(colors, hovered: _open || _hovered),
             shape: smoothShape(
-              DesktopTokens.controlRadius,
+              8,
               side: _focused
                   ? BorderSide(color: colors.primary, width: 1.5)
                   : BorderSide(color: _hairlineColor(colors)),
@@ -2256,12 +2291,12 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            spacing: 4,
+            spacing: 3,
             children: [
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                   color: dark
                       ? colors.onSurface.withValues(
@@ -2276,7 +2311,7 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
                 curve: Motion.standard,
                 child: Icon(
                   Icons.keyboard_arrow_down_rounded,
-                  size: 16,
+                  size: 15,
                   color: dark
                       ? colors.onSurface.withValues(alpha: .72)
                       : colors.onSurfaceVariant,

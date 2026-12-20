@@ -325,6 +325,8 @@ const englishTexts = <String, String>{
   '可以更新剧集信息后重试。': 'Update the drama info and try again.',
   '重试': 'Retry',
   '{0} 集': '{0} eps',
+  '全 {0} 集': 'All {0} eps',
+  '更新至 {0} 集': 'Up to ep. {0}',
   '当前第 {0} 集': 'Now on episode {0}',
   '选集': 'Episodes',
   '定位当前': 'Jump to current',
