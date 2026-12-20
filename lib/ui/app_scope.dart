@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../background_playback.dart';
 import '../core_bridge.dart';
 import '../webdav_sync.dart';
+import 'theme/app_tokens.dart';
 
 enum FormFactor { phone, pad, window, television }
 
@@ -21,9 +22,13 @@ enum _Breakpoint { formFactor, roomy, wideSearch, playerRoomy }
 
 FormFactor _autoFormFactor(Size size) {
   if (desktopPlatform) {
-    return size.width >= 600 ? FormFactor.window : FormFactor.phone;
+    return size.width >= AppBreakpoints.expanded
+        ? FormFactor.window
+        : FormFactor.phone;
   }
-  return size.shortestSide >= 600 ? FormFactor.pad : FormFactor.phone;
+  return size.shortestSide >= AppBreakpoints.expanded
+      ? FormFactor.pad
+      : FormFactor.phone;
 }
 
 class WindowBreakpoints extends StatelessWidget {
@@ -35,9 +40,9 @@ class WindowBreakpoints extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     return _WindowBreakpointsModel(
       formFactor: _autoFormFactor(size),
-      roomy: size.width >= 840,
-      wideSearch: size.width >= 900,
-      playerRoomy: size.width - 32 >= 840,
+      roomy: size.width >= AppBreakpoints.roomy,
+      wideSearch: size.width >= AppBreakpoints.wideSearch,
+      playerRoomy: size.width - 32 >= AppBreakpoints.roomy,
       child: child,
     );
   }
@@ -129,21 +134,21 @@ class AppScope extends InheritedWidget {
 
   static bool roomyOf(BuildContext context) =>
       _WindowBreakpointsModel.maybeOf(context, _Breakpoint.roomy)?.roomy ??
-      MediaQuery.sizeOf(context).width >= 840;
+      MediaQuery.sizeOf(context).width >= AppBreakpoints.roomy;
 
   static bool wideSearchOf(BuildContext context) =>
       _WindowBreakpointsModel.maybeOf(
         context,
         _Breakpoint.wideSearch,
       )?.wideSearch ??
-      MediaQuery.sizeOf(context).width >= 900;
+      MediaQuery.sizeOf(context).width >= AppBreakpoints.wideSearch;
 
   static bool playerRoomyOf(BuildContext context) =>
       _WindowBreakpointsModel.maybeOf(
         context,
         _Breakpoint.playerRoomy,
       )?.playerRoomy ??
-      MediaQuery.sizeOf(context).width - 32 >= 840;
+      MediaQuery.sizeOf(context).width - 32 >= AppBreakpoints.roomy;
 
   @override
   bool updateShouldNotify(AppScope oldWidget) =>

@@ -346,9 +346,14 @@ class _SearchPageState extends State<SearchPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(32, 18, 32, 8),
+              padding: const EdgeInsets.fromLTRB(
+                DesktopTokens.pageInset,
+                DesktopTokens.headerTop,
+                DesktopTokens.pageInset,
+                DesktopTokens.gap,
+              ),
               child: SizedBox(
-                height: 48,
+                height: DesktopTokens.headerHeight,
                 child: Row(
                   spacing: 12,
                   children: [
@@ -357,7 +362,9 @@ class _SearchPageState extends State<SearchPage> {
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
+                          constraints: const BoxConstraints(
+                            maxWidth: DesktopTokens.searchMaxWidth,
+                          ),
                           child: DesktopSearchField(
                             controller: _controller,
                             focusNode: _focus,

@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_tokens.dart';
 import 'motion.dart';
+
+export 'app_tokens.dart';
 
 // Adapted from LimbusCalc's lib/app_theme.dart (GPL-3.0).
 
@@ -275,7 +278,7 @@ abstract final class AppTheme {
       pageTransitionsTheme: pageTransitions,
       cardTheme: CardThemeData(
         color: scheme.surfaceContainer,
-        elevation: 0,
+        elevation: AppElevation.flat,
         margin: EdgeInsets.zero,
         shape: smoothShape(AppRadius.card),
       ),
@@ -290,7 +293,7 @@ abstract final class AppTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         foregroundColor: ink,
-        elevation: 0,
+        elevation: AppElevation.flat,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
@@ -298,6 +301,7 @@ abstract final class AppTheme {
         systemOverlayStyle: systemBars(brightness),
       ),
       dialogTheme: DialogThemeData(
+        elevation: AppElevation.dialog,
         backgroundColor: scheme.surfaceContainer,
         surfaceTintColor: Colors.transparent,
         shape: smoothShape(AppRadius.card),
@@ -336,7 +340,7 @@ abstract final class AppTheme {
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
           textStyle: textTheme.labelLarge,
-          elevation: 0,
+          elevation: AppElevation.flat,
         ).copyWith(overlayColor: overlay(scheme.onPrimary)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -403,7 +407,7 @@ abstract final class AppTheme {
         style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(scheme.navBar),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: const WidgetStatePropertyAll(3),
+          elevation: const WidgetStatePropertyAll(AppElevation.menu),
           shadowColor: WidgetStatePropertyAll(
             Colors.black.withValues(alpha: 0.35),
           ),
@@ -447,7 +451,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(22),
           side: BorderSide(color: border, width: .6),
         ),
-        elevation: 1.5,
+        elevation: AppElevation.snackBar,
       ),
     );
     return television ? _television(theme) : theme;

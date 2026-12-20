@@ -19,7 +19,7 @@ class DesktopPageHeader extends StatelessWidget {
   final Widget? leading;
   final Widget? search;
 
-  static const inset = 32.0;
+  static const inset = DesktopTokens.pageInset;
   static double contentGap({required bool hasFilters}) => hasFilters ? 16 : 9;
 
   static EdgeInsets sectionPadding({
@@ -34,14 +34,19 @@ class DesktopPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(inset, 18, inset, 0),
+    padding: const EdgeInsets.fromLTRB(
+      inset,
+      DesktopTokens.headerTop,
+      inset,
+      0,
+    ),
     child: SizedBox(
-      height: 48,
+      height: DesktopTokens.headerHeight,
       child: FadeSwitcher(
         child: LayoutBuilder(
           key: ValueKey(search != null),
           builder: (context, constraints) => Row(
-            spacing: 8,
+            spacing: DesktopTokens.gap,
             children: [
               ?leading,
               Expanded(
@@ -51,11 +56,7 @@ class DesktopPageHeader extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
+                    style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
               ),
@@ -72,10 +73,6 @@ class DesktopPageHeader extends StatelessWidget {
     ),
   );
 }
-
-Color _desktopControlFill(ColorScheme colors) => colors.onSurface.withValues(
-  alpha: colors.brightness == Brightness.dark ? .09 : .07,
-);
 
 class DesktopSearchField extends StatelessWidget {
   const DesktopSearchField({
@@ -98,10 +95,14 @@ class DesktopSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    const border = SmoothInputBorder(radius: 9, borderSide: BorderSide.none);
+    final focusSide = DesktopTokens.focusSide(colors);
+    final border = SmoothInputBorder(
+      radius: DesktopTokens.controlRadius,
+      borderSide: focusSide.copyWith(color: Colors.transparent),
+    );
     final hasQuery = controller.text.isNotEmpty;
     return SizedBox(
-      height: 34,
+      height: DesktopTokens.controlHeight,
       child: TextField(
         controller: controller,
         focusNode: focusNode,
@@ -110,36 +111,50 @@ class DesktopSearchField extends StatelessWidget {
         onSubmitted: onSubmitted,
         textInputAction: TextInputAction.search,
         textAlignVertical: TextAlignVertical.center,
-        style: const TextStyle(fontSize: 14),
+        style: Theme.of(context).textTheme.bodyMedium,
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+          hintStyle: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
           isDense: true,
           filled: true,
-          fillColor: _desktopControlFill(colors),
-          hoverColor: colors.onSurface.withValues(alpha: .04),
+          fillColor: DesktopTokens.controlFill(colors),
+          hoverColor: DesktopTokens.controlHover(colors),
           enabledBorder: border,
-          focusedBorder: border.copyWith(
-            borderSide: BorderSide(color: colors.primary.withValues(alpha: .7)),
-          ),
+          focusedBorder: border.copyWith(borderSide: focusSide),
           contentPadding: EdgeInsetsDirectional.only(end: hasQuery ? 0 : 10),
           prefixIconConstraints: const BoxConstraints.tightFor(
-            width: 32,
-            height: 34,
+            width: DesktopTokens.iconTarget,
+            height: DesktopTokens.controlHeight,
           ),
           prefixIcon: Padding(
             padding: const EdgeInsetsDirectional.only(start: 10, end: 6),
-            child: Icon(Icons.search, size: 16, color: colors.onSurfaceVariant),
+            child: Icon(
+              Icons.search,
+              size: DesktopTokens.iconSize,
+              color: colors.onSurfaceVariant,
+            ),
           ),
           suffixIconConstraints: const BoxConstraints.tightFor(
-            width: 32,
-            height: 32,
+            width: DesktopTokens.iconTarget,
+            height: DesktopTokens.iconTarget,
           ),
           suffixIcon: hasQuery
               ? IconButton(
                   tooltip: tr('清除'),
+                  style: ButtonStyle(
+                    side: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? focusSide
+                          : BorderSide.none,
+                    ),
+                  ),
                   padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.cancel_rounded, size: 16),
+                  icon: const Icon(
+                    Icons.cancel_rounded,
+                    size: DesktopTokens.iconSize,
+                  ),
                   color: colors.onSurfaceVariant,
                   onPressed: () {
                     controller.clear();
@@ -179,9 +194,9 @@ class DesktopToolbarButton extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: foreground,
         iconColor: foreground,
-        minimumSize: const Size.square(34),
+        minimumSize: const Size.square(DesktopTokens.controlHeight),
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        shape: smoothShape(9),
+        shape: smoothShape(DesktopTokens.controlRadius),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         splashFactory: NoSplash.splashFactory,
@@ -235,7 +250,7 @@ class DesktopSegmentedControl extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     Widget segment(T id, String label) => Padding(
       key: ValueKey('$keyPrefix-$id'),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: DesktopTokens.gap),
       child: Text(
         label,
         maxLines: 1,
@@ -253,7 +268,7 @@ class DesktopSegmentedControl extends StatelessWidget {
         groupValue: selected,
         proportionalWidth: true,
         padding: const EdgeInsets.all(3),
-        backgroundColor: _desktopControlFill(colors),
+        backgroundColor: DesktopTokens.controlFill(colors),
         thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
         onValueChanged: (id) {
           if (id != null) onSelected(id);
