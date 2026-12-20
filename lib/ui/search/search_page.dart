@@ -68,6 +68,14 @@ class _SearchPageState extends State<SearchPage> {
   Timer? _debounce;
   int _suggestion = 0;
   bool _ready = false;
+  late TextEditingValue _previousEdit;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousEdit = _controller.value;
+    _controller.addListener(_editingChanged);
+  }
 
   @override
   void didChangeDependencies() {
@@ -302,22 +310,33 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  void _changed(String text) {
+  void _editingChanged() {
+    final previous = _previousEdit;
+    final value = _controller.value;
+    _previousEdit = value;
+    if (previous.text == value.text &&
+        previous.composing.isCollapsed == value.composing.isCollapsed) {
+      return;
+    }
     _debounce?.cancel();
-    final query = text.trim();
     final generation = ++_suggestion;
-    if (AppScope.formFactorOf(context) == FormFactor.window) {
-      if (query.isEmpty) _disposeResults();
+    final query = value.text.trim();
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final clear = desktop && query.isEmpty && value.composing.isCollapsed;
+    if (clear) _disposeResults();
+    if (desktop || _suggestions.isNotEmpty) {
       setState(() {
         _suggestions = const [];
-        if (query.isEmpty) {
+        if (clear) {
           _submitted = '';
           _tag = '';
         }
       });
     }
-    if (!widget.source.searchSuggestions || query.isEmpty || query == _tag) {
-      setState(() => _suggestions = const []);
+    if (!value.composing.isCollapsed ||
+        !widget.source.searchSuggestions ||
+        query.isEmpty ||
+        query == _tag) {
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 250), () async {
@@ -352,8 +371,10 @@ class _SearchPageState extends State<SearchPage> {
                 DesktopTokens.pageInset,
                 DesktopTokens.gap,
               ),
-              child: SizedBox(
-                height: DesktopTokens.headerHeight,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: DesktopTokens.headerHeight,
+                ),
                 child: Row(
                   spacing: 12,
                   children: [
@@ -373,7 +394,6 @@ class _SearchPageState extends State<SearchPage> {
                             hint: tr('在 {0} 中搜索', [
                               _allSources ? tr('全部站源') : widget.source.name,
                             ]),
-                            onChanged: _changed,
                             onSubmitted: _submit,
                           ),
                         ),
@@ -410,7 +430,6 @@ class _SearchPageState extends State<SearchPage> {
       controller: _controller,
       focusNode: _focus,
       autofocus: _tag.isEmpty && widget.query.isEmpty,
-      onChanged: _changed,
       onSubmitted: _submit,
       letterKeyboard: widget.store.televisionKeyboard,
       matches: widget.source.searchSuggestions

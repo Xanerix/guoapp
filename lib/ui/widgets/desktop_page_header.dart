@@ -40,8 +40,8 @@ class DesktopPageHeader extends StatelessWidget {
       inset,
       0,
     ),
-    child: SizedBox(
-      height: DesktopTokens.headerHeight,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: DesktopTokens.headerHeight),
       child: FadeSwitcher(
         child: LayoutBuilder(
           key: ValueKey(search != null),
@@ -101,14 +101,19 @@ class DesktopSearchField extends StatelessWidget {
       borderSide: focusSide.copyWith(color: Colors.transparent),
     );
     final hasQuery = controller.text.isNotEmpty;
-    return SizedBox(
-      height: DesktopTokens.controlHeight,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: DesktopTokens.controlHeight),
       child: TextField(
         controller: controller,
         focusNode: focusNode,
         autofocus: autofocus,
         onChanged: onChanged,
-        onSubmitted: onSubmitted,
+        onEditingComplete: onSubmitted == null
+            ? null
+            : () {
+                final value = controller.value;
+                if (value.composing.isCollapsed) onSubmitted!(value.text);
+              },
         textInputAction: TextInputAction.search,
         textAlignVertical: TextAlignVertical.center,
         style: Theme.of(context).textTheme.bodyMedium,
@@ -123,7 +128,11 @@ class DesktopSearchField extends StatelessWidget {
           hoverColor: DesktopTokens.controlHover(colors),
           enabledBorder: border,
           focusedBorder: border.copyWith(borderSide: focusSide),
-          contentPadding: EdgeInsetsDirectional.only(end: hasQuery ? 0 : 10),
+          contentPadding: EdgeInsetsDirectional.only(
+            top: 4,
+            bottom: 4,
+            end: hasQuery ? 0 : 10,
+          ),
           prefixIconConstraints: const BoxConstraints.tightFor(
             width: DesktopTokens.iconTarget,
             height: DesktopTokens.controlHeight,
@@ -188,23 +197,63 @@ class DesktopToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = color ?? Theme.of(context).colorScheme.onSurface;
-    return TextButton(
-      focusNode: focusNode,
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: foreground,
-        iconColor: foreground,
-        minimumSize: const Size.square(DesktopTokens.controlHeight),
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        shape: smoothShape(DesktopTokens.controlRadius),
-        visualDensity: VisualDensity.standard,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        splashFactory: NoSplash.splashFactory,
-        overlayColor: foreground,
+    return _DesktopFocusBorder(
+      child: TextButton(
+        focusNode: focusNode,
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: foreground,
+          iconColor: foreground,
+          minimumSize: const Size.square(DesktopTokens.controlHeight),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          shape: smoothShape(DesktopTokens.controlRadius),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: foreground,
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
+}
+
+class _DesktopFocusBorder extends StatefulWidget {
+  const _DesktopFocusBorder({required this.child});
+  final Widget child;
+
+  @override
+  State<_DesktopFocusBorder> createState() => _DesktopFocusBorderState();
+}
+
+class _DesktopFocusBorderState extends State<_DesktopFocusBorder> {
+  final _focus = FocusNode(skipTraversal: true);
+  bool _visible = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FocusableActionDetector(
+    focusNode: _focus,
+    includeFocusSemantics: false,
+    onShowFocusHighlight: (visible) => setState(() => _visible = visible),
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: ShapeDecoration(
+        shape: smoothShape(
+          DesktopTokens.controlRadius,
+          side: _visible
+              ? DesktopTokens.focusSide(Theme.of(context).colorScheme)
+              : BorderSide.none,
+        ),
+      ),
+      child: widget.child,
+    ),
+  );
 }
 
 class DesktopSegmentedControl extends StatelessWidget {
@@ -248,15 +297,19 @@ class DesktopSegmentedControl extends StatelessWidget {
   }) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    Widget segment(T id, String label) => Padding(
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500);
+    Widget segment(T id, String label, Key fontKey) => Padding(
       key: ValueKey('$keyPrefix-$id'),
       padding: const EdgeInsets.symmetric(horizontal: DesktopTokens.gap),
       child: Text(
         label,
+        key: fontKey,
         maxLines: 1,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
+        softWrap: false,
+        textAlign: TextAlign.center,
+        style: labelStyle?.copyWith(
           color: selected == id ? colors.onSurface : colors.onSurfaceVariant,
         ),
       ),
@@ -264,27 +317,60 @@ class DesktopSegmentedControl extends StatelessWidget {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: CupertinoSlidingSegmentedControl<T>(
-        groupValue: selected,
-        proportionalWidth: true,
-        padding: const EdgeInsets.all(3),
-        backgroundColor: DesktopTokens.controlFill(colors),
-        thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
-        onValueChanged: (id) {
-          if (id != null) onSelected(id);
-        },
-        children: {
-          for (final entry in options.entries)
-            entry.key: entry.key == selected && onSelectedBuilt != null
-                ? Builder(
-                    builder: (context) {
-                      onSelectedBuilt(context);
-                      return segment(entry.key, entry.value);
-                    },
-                  )
-                : segment(entry.key, entry.value),
-        },
+      child: _DesktopFocusBorder(
+        child: _SegmentLabels(
+          builder: (fontKey) => CupertinoSlidingSegmentedControl<T>(
+            groupValue: selected,
+            proportionalWidth: true,
+            padding: const EdgeInsets.all(3),
+            backgroundColor: DesktopTokens.controlFill(colors),
+            thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
+            onValueChanged: (id) {
+              if (id != null) onSelected(id);
+            },
+            children: {
+              for (final entry in options.entries)
+                entry.key: entry.key == selected && onSelectedBuilt != null
+                    ? Builder(
+                        builder: (context) {
+                          onSelectedBuilt(context);
+                          return segment(entry.key, entry.value, fontKey);
+                        },
+                      )
+                    : segment(entry.key, entry.value, fontKey),
+            },
+          ),
+        ),
       ),
     );
   }
+}
+
+class _SegmentLabels extends StatefulWidget {
+  const _SegmentLabels({required this.builder});
+  final Widget Function(Key fontKey) builder;
+
+  @override
+  State<_SegmentLabels> createState() => _SegmentLabelsState();
+}
+
+class _SegmentLabelsState extends State<_SegmentLabels> {
+  Key _fontKey = UniqueKey();
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  void _fontsChanged() => setState(() => _fontKey = UniqueKey());
+
+  @override
+  void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_fontKey);
 }

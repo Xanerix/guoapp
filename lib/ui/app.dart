@@ -59,7 +59,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   Color? _systemColor;
   int? _profileEpoch;
   var _television = false;
-  var _phone = false;
+  FormFactor? _layout;
+  bool get _window => _layout == FormFactor.window;
   (Color, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
@@ -68,7 +69,6 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   String? _syncedLanguage;
   (String, int)? _syncedIncognito;
   bool? _syncedTranslating;
-  bool? _syncedHighlightTelevision;
 
   @override
   void initState() {
@@ -156,6 +156,15 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     if (PlayerKeyClaim.isClaimed(event)) return KeyEventResult.handled;
     if (_television) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (_window) {
+      if (event is KeyDownEvent &&
+          (key == LogicalKeyboardKey.tab ||
+              (focusedTextField() == null && _focusKeys.contains(key)))) {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+      }
+      return KeyEventResult.ignored;
+    }
     return key == LogicalKeyboardKey.tab ||
             focusedTextField() == null &&
                 !keyboardControlsFocused(event) &&
@@ -254,6 +263,10 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   }
 
   void _pointerDown(PointerDownEvent event) {
+    if (_window) {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTouch;
+    }
     if (!desktopPlatform ||
         event.buttons != kBackMouseButton ||
         PlayerPointerClaim.isClaimed(event)) {
@@ -419,14 +432,6 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         ),
       );
     }
-    if (television != _syncedHighlightTelevision) {
-      _syncedHighlightTelevision = television;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => FocusManager.instance.highlightStrategy = television
-            ? FocusHighlightStrategy.alwaysTraditional
-            : FocusHighlightStrategy.alwaysTouch,
-      );
-    }
     return MaterialApp(
       navigatorKey: _navigator,
       title: appName,
@@ -471,11 +476,19 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                 child: WindowBreakpoints(
                   child: Builder(
                     builder: (context) {
-                      final phone =
-                          AppScope.formFactorOf(context) == FormFactor.phone;
-                      if (phone != _phone) {
-                        _phone = phone;
-                        unawaited(AppDevice.setPhoneMode(phone));
+                      final layout = AppScope.formFactorOf(context);
+                      if (layout != _layout) {
+                        final phone = layout == FormFactor.phone;
+                        if (phone != (_layout == FormFactor.phone)) {
+                          unawaited(AppDevice.setPhoneMode(phone));
+                        }
+                        _layout = layout;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted || _layout != layout) return;
+                          FocusManager.instance.highlightStrategy = television
+                              ? FocusHighlightStrategy.alwaysTraditional
+                              : FocusHighlightStrategy.alwaysTouch;
+                        });
                       }
                       return FocusOutlineMotion(
                         child: FocusOutlineLayer(
