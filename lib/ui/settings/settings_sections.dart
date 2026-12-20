@@ -21,11 +21,13 @@ import '../../window_on_top.dart';
 import '../app_scope.dart';
 import '../player/danmaku_settings.dart';
 import '../player/playback_speed_slider.dart';
+import '../theme/app_theme.dart';
 import '../update_prompt.dart';
 import '../users/users_view.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/slider_tile.dart';
 import 'appearance_settings.dart';
 import 'backup_actions.dart';
 import 'boss_key_tile.dart';
@@ -126,27 +128,38 @@ class SettingsSection extends StatelessWidget {
       saveSetting(context, () => editor.save(settings));
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([store, editor]),
-    builder: (context, _) => group == SettingsGroup.appearance
-        ? AppearanceSettings(store: store)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: switch (group) {
-              SettingsGroup.playback => _playback(context),
-              SettingsGroup.danmaku => _danmaku(context),
-              SettingsGroup.bindings => [PlayerBindingsSettings(store: store)],
-              SettingsGroup.privacy => _privacy(context),
-              SettingsGroup.download => _download(context),
-              SettingsGroup.network => _network(context),
-              SettingsGroup.data => _data(),
-              SettingsGroup.users => [UsersView(store: store, open: open)],
-              SettingsGroup.about => _about(context),
-              SettingsGroup.appearance => const [],
-            },
-          ),
-  );
+  Widget build(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    return ListenableBuilder(
+      listenable: Listenable.merge([store, editor]),
+      builder: (context, _) {
+        if (group == SettingsGroup.appearance) {
+          return AppearanceSettings(store: store);
+        }
+        final children = switch (group) {
+          SettingsGroup.playback => _playback(context),
+          SettingsGroup.danmaku => _danmaku(context),
+          SettingsGroup.bindings => [
+            if (desktop) SettingsGroupHeader(tr('快捷键与鼠标'), first: true),
+            PlayerBindingsSettings(store: store),
+          ],
+          SettingsGroup.privacy => _privacy(context),
+          SettingsGroup.download => _download(context),
+          SettingsGroup.network => _network(context),
+          SettingsGroup.data => _data(context),
+          SettingsGroup.users => [UsersView(store: store, open: open)],
+          SettingsGroup.about => _about(context),
+          SettingsGroup.appearance => const <Widget>[],
+        };
+        if (desktop) return DesktopStaggeredColumn(children: children);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: children,
+        );
+      },
+    );
+  }
 
   Widget? _editorError() => switch (editor.error) {
     final error? => SettingsTile(
@@ -159,28 +172,192 @@ class SettingsSection extends StatelessWidget {
   };
 
   List<Widget> _danmaku(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final preferences = store.playbackPreferences;
     void savePreferences(PlaybackPreferences next) =>
         saveSetting(context, () => store.setPlaybackPreferences(next));
+    if (!desktop) {
+      return [
+        SettingsCard(
+          children: [
+            SwitchTile(
+              title: tr('显示弹幕'),
+              value: preferences.danmaku,
+              onChanged: (value) =>
+                  savePreferences(preferences.copyWith(danmaku: value)),
+            ),
+          ],
+        ),
+        SettingsCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: DanmakuSettings(
+                preferences: preferences,
+                save: savePreferences,
+              ),
+            ),
+          ],
+        ),
+      ];
+    }
+    const sliderPadding = EdgeInsets.fromLTRB(18, 12, 18, 6);
+    final colorNames = [tr('白色'), tr('黄色'), tr('青色'), tr('粉色'), tr('绿色')];
     return [
+      SettingsGroupHeader(tr('弹幕'), first: true),
       SettingsCard(
         children: [
           SwitchTile(
             title: tr('显示弹幕'),
+            subtitle: tr('播放视频时在画面上叠加弹幕'),
             value: preferences.danmaku,
             onChanged: (value) =>
                 savePreferences(preferences.copyWith(danmaku: value)),
           ),
         ],
       ),
+      SettingsGroupHeader(tr('弹幕屏蔽')),
       SettingsCard(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: DanmakuSettings(
-              preferences: preferences,
-              save: savePreferences,
+          SwitchTile(
+            title: tr('屏蔽弹幕'),
+            subtitle: tr('隐藏含屏蔽词的弹幕，关闭后保留屏蔽词'),
+            value: preferences.danmakuBlockEnabled,
+            onChanged: (value) => savePreferences(
+              preferences.copyWith(danmakuBlockEnabled: value),
             ),
+          ),
+          SettingsTile(
+            title: tr('管理屏蔽词'),
+            subtitle: preferences.danmakuWords.isEmpty
+                ? tr('添加屏蔽词后，含有这些词的弹幕将不再显示')
+                : tr('已设置 {0} 个屏蔽词', [preferences.danmakuWords.length]),
+            value: preferences.danmakuWords.isEmpty
+                ? tr('未设置')
+                : '${preferences.danmakuWords.length}',
+            onTap: () async {
+              final words = await showDanmakuWordsDialog(
+                context,
+                preferences.danmakuWords,
+              );
+              if (words != null) {
+                savePreferences(preferences.copyWith(danmakuWords: words));
+              }
+            },
+          ),
+        ],
+      ),
+      SettingsGroupHeader(tr('弹幕外观')),
+      SettingsCard(
+        children: [
+          SliderTile(
+            padding: sliderPadding,
+            title: tr('字号'),
+            value: preferences.danmakuScale,
+            min: danmakuScaleMin,
+            max: danmakuScaleMax,
+            divisions: 14,
+            label: (value) => '${(value * 100).round()}%',
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuScale: value)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: Text(
+                    tr('弹幕颜色'),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                for (final (index, color) in danmakuColors.indexed)
+                  _DanmakuColorDot(
+                    label: colorNames[index],
+                    color: Color(color),
+                    selected: preferences.danmakuColor == color,
+                    onTap: () => savePreferences(
+                      preferences.copyWith(danmakuColor: color),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SliderTile(
+            padding: sliderPadding,
+            title: tr('透明度'),
+            value: preferences.danmakuOpacity,
+            min: .1,
+            max: 1,
+            divisions: 18,
+            label: (value) => '${(value * 100).round()}%',
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuOpacity: value)),
+          ),
+          SwitchTile(
+            title: tr('加粗'),
+            value: preferences.danmakuBold,
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuBold: value)),
+          ),
+          SliderTile(
+            padding: sliderPadding,
+            title: tr('描边'),
+            value: preferences.danmakuStroke,
+            min: danmakuStrokeMin,
+            max: danmakuStrokeMax,
+            divisions: 12,
+            label: (value) => value == 0 ? tr('关闭') : value.toStringAsFixed(1),
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuStroke: value)),
+          ),
+          SliderTile(
+            padding: sliderPadding,
+            title: tr('阴影'),
+            value: preferences.danmakuShadow,
+            min: danmakuShadowMin,
+            max: danmakuShadowMax,
+            divisions: 12,
+            label: (value) => value == 0 ? tr('关闭') : value.toStringAsFixed(1),
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuShadow: value)),
+          ),
+        ],
+      ),
+      SettingsGroupHeader(tr('滚动与显示')),
+      SettingsCard(
+        children: [
+          SliderTile(
+            padding: sliderPadding,
+            title: tr('滚动速度'),
+            value: preferences.danmakuSpeed,
+            min: danmakuSpeedMin,
+            max: danmakuSpeedMax,
+            divisions: 15,
+            label: (value) => '${value.toStringAsFixed(1)}x',
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuSpeed: value)),
+          ),
+          ValueTile<DanmakuMerge>(
+            title: tr('合并重复'),
+            subtitle: preferences.danmakuMerge == DanmakuMerge.off
+                ? tr('每条弹幕单独滚动')
+                : tr('相近时间的相同弹幕合为一条并计数'),
+            options: {for (final m in DanmakuMerge.values) m: m.label},
+            value: preferences.danmakuMerge,
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuMerge: value)),
+          ),
+          ValueTile<DanmakuCoverage>(
+            title: tr('显示区域'),
+            options: {for (final c in DanmakuCoverage.values) c: c.label},
+            value: preferences.danmakuCoverage,
+            onChanged: (value) =>
+                savePreferences(preferences.copyWith(danmakuCoverage: value)),
           ),
         ],
       ),
@@ -188,6 +365,7 @@ class SettingsSection extends StatelessWidget {
   }
 
   List<Widget> _playback(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final preferences = store.playbackPreferences;
     final television = AppScope.of(context).television;
     final admin = store.profile.admin;
@@ -196,6 +374,7 @@ class SettingsSection extends StatelessWidget {
     void savePreferences(PlaybackPreferences next) =>
         saveSetting(context, () => store.setPlaybackPreferences(next));
     return [
+      if (desktop) SettingsGroupHeader(tr('播放'), first: true),
       SettingsCard(
         children: [
           if (television)
@@ -211,7 +390,12 @@ class SettingsSection extends StatelessWidget {
             )
           else
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              padding: EdgeInsets.fromLTRB(
+                desktop ? 18 : 16,
+                12,
+                desktop ? 18 : 16,
+                desktop ? 8 : 4,
+              ),
               child: PlaybackSpeedSlider(
                 title: tr('默认倍速'),
                 speed: preferences.speed,
@@ -254,6 +438,7 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
+      if (desktop) SettingsGroupHeader(tr('解码与连播')),
       SettingsCard(
         children: [
           if (Platform.isAndroid)
@@ -317,7 +502,8 @@ class SettingsSection extends StatelessWidget {
                   preferences.preload &&
                   preferences.preopens(television: television),
               onChanged: preferences.preload
-                  ? (value) => savePreferences(preferences.copyWith(preopen: value))
+                  ? (value) =>
+                        savePreferences(preferences.copyWith(preopen: value))
                   : null,
             ),
           ?_editorError(),
@@ -411,6 +597,7 @@ class SettingsSection extends StatelessWidget {
             ),
           ],
         ),
+      if (desktop) SettingsGroupHeader(tr('画面信息')),
       SettingsCard(
         children: [
           SwitchTile(
@@ -427,7 +614,8 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
-      if (MediaControls.backgroundToggleSupported || !television)
+      if (MediaControls.backgroundToggleSupported || !television) ...[
+        if (desktop) SettingsGroupHeader(tr('后台播放')),
         SettingsCard(
           children: [
             if (MediaControls.backgroundToggleSupported)
@@ -452,6 +640,7 @@ class SettingsSection extends StatelessWidget {
               ),
           ],
         ),
+      ],
       if ((Platform.isAndroid || Platform.isIOS) && !television)
         SettingsCard(
           children: [
@@ -465,7 +654,8 @@ class SettingsSection extends StatelessWidget {
             ),
           ],
         ),
-      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux)
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) ...[
+        if (desktop) SettingsGroupHeader(tr('窗口')),
         SettingsCard(
           children: [
             ValueListenableBuilder(
@@ -491,12 +681,15 @@ class SettingsSection extends StatelessWidget {
               ),
           ],
         ),
+      ],
     ];
   }
 
   List<Widget> _privacy(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final television = AppScope.of(context).television;
     return [
+      if (desktop) SettingsGroupHeader(tr('无痕浏览'), first: true),
       SettingsCard(
         children: [
           ValueTile<String>(
@@ -509,7 +702,8 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
-      if (!television)
+      if (!television) ...[
+        if (desktop) SettingsGroupHeader(tr('封面模糊')),
         SettingsCard(
           children: [
             SwitchTile(
@@ -526,8 +720,10 @@ class SettingsSection extends StatelessWidget {
                   : tr('需先开启封面模糊按钮'),
               value: store.blurCoversButton && store.blurAllCovers,
               onChanged: store.blurCoversButton
-                  ? (value) =>
-                        saveSetting(context, () => store.setBlurAllCovers(value))
+                  ? (value) => saveSetting(
+                      context,
+                      () => store.setBlurAllCovers(value),
+                    )
                   : null,
             ),
             ValueTile<String>(
@@ -544,7 +740,9 @@ class SettingsSection extends StatelessWidget {
             ),
           ],
         ),
-      if (Platform.isWindows || Platform.isMacOS)
+      ],
+      if (Platform.isWindows || Platform.isMacOS) ...[
+        if (desktop) SettingsGroupHeader(tr('老板键与小窗')),
         SettingsCard(
           children: [
             const BossKeySwitchTile(),
@@ -577,10 +775,12 @@ class SettingsSection extends StatelessWidget {
               ),
           ],
         ),
+      ],
     ];
   }
 
   List<Widget> _download(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final canDownload = store.canDownload;
     final admin = store.profile.admin;
     final preferences = store.downloadPreferences;
@@ -589,7 +789,11 @@ class SettingsSection extends StatelessWidget {
     void savePreferences(DownloadPreferences next) =>
         saveSetting(context, () => store.setDownloadPreferences(next));
     return [
-      if (canDownload) StorageView(store: store),
+      if (canDownload) ...[
+        if (desktop) SettingsGroupHeader(tr('存储位置'), first: true),
+        StorageView(store: store),
+      ],
+      if (desktop) SettingsGroupHeader(tr('下载偏好'), first: !canDownload),
       SettingsCard(
         children: [
           ValueTile<int>(
@@ -626,6 +830,7 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
+      if (desktop) SettingsGroupHeader(tr('并发与目录')),
       SettingsCard(
         children: [
           ?_editorError(),
@@ -701,18 +906,26 @@ class SettingsSection extends StatelessWidget {
         await store.setAutoExport(value);
       });
 
-  List<Widget> _data() => [
-    WebDavCard(store: store),
-    _BackupCard(store: store),
-    DataCard(store: store),
-  ];
+  List<Widget> _data(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    return [
+      if (desktop) SettingsGroupHeader(tr('云同步'), first: true),
+      WebDavCard(store: store),
+      if (desktop) SettingsGroupHeader(tr('本地备份')),
+      _BackupCard(store: store),
+      if (desktop) SettingsGroupHeader(tr('缓存与数据')),
+      DataCard(store: store),
+    ];
+  }
 
   List<Widget> _network(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final admin = store.profile.admin;
     final settings = editor.settings;
     final editable = settings != null && !editor.saving;
     final mode = settings?.proxyMode;
     return [
+      if (desktop) SettingsGroupHeader(tr('代理与并发'), first: true),
       if (settings != null && settings.warning.isNotEmpty)
         _Note(settings.warning),
       SettingsCard(
@@ -770,12 +983,16 @@ class SettingsSection extends StatelessWidget {
     ResourceSettings settings,
     bool editable,
   ) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final groups = <String, String>{
       for (final site in SourceSite.allValues) site.groupId: site.groupName,
     };
     if (groups.isEmpty) return const [];
     return [
-      _Note(tr('可为单个站源指定独立连接方式')),
+      if (desktop)
+        SettingsGroupHeader(tr('站源独立连接'))
+      else
+        _Note(tr('可为单个站源指定独立连接方式')),
       SettingsCard(
         children: [
           for (final MapEntry(key: group, value: name) in groups.entries) ...[
@@ -815,11 +1032,16 @@ class SettingsSection extends StatelessWidget {
     ResourceSettings settings,
     String group,
   ) async {
-    final address = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _ProxyDialog(initial: settings.sourceProxies[group]?.url ?? ''),
-    );
+    final initial = settings.sourceProxies[group]?.url ?? '';
+    final address = AppScope.formFactorOf(context) == FormFactor.window
+        ? await showDesktopDialog<String>(
+            context,
+            builder: (_) => _ProxyDialog(initial: initial),
+          )
+        : await showDialog<String>(
+            context: context,
+            builder: (_) => _ProxyDialog(initial: initial),
+          );
     if (address == null || !context.mounted) return;
     await _saveResource(
       context,
@@ -831,10 +1053,15 @@ class SettingsSection extends StatelessWidget {
     BuildContext context,
     ResourceSettings settings,
   ) async {
-    final address = await showDialog<String>(
-      context: context,
-      builder: (_) => _ProxyDialog(initial: settings.proxyUrl),
-    );
+    final address = AppScope.formFactorOf(context) == FormFactor.window
+        ? await showDesktopDialog<String>(
+            context,
+            builder: (_) => _ProxyDialog(initial: settings.proxyUrl),
+          )
+        : await showDialog<String>(
+            context: context,
+            builder: (_) => _ProxyDialog(initial: settings.proxyUrl),
+          );
     if (address == null || !context.mounted) return;
     await _saveResource(
       context,
@@ -843,8 +1070,14 @@ class SettingsSection extends StatelessWidget {
   }
 
   List<Widget> _about(BuildContext context) {
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final version = formatDisplayVersion(AppScope.of(context).version);
+    final visibleLinks = [
+      for (final links in _links)
+        if (links.any((link) => link.$2.isNotEmpty)) links,
+    ];
     return [
+      if (desktop) SettingsGroupHeader(tr('应用信息'), first: true),
       SettingsCard(
         children: [
           SettingsTile(
@@ -867,6 +1100,7 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
+      if (desktop) SettingsGroupHeader(tr('调试')),
       SettingsCard(
         children: [
           SettingsTile(
@@ -876,19 +1110,19 @@ class SettingsSection extends StatelessWidget {
           ),
         ],
       ),
-      for (final links in _links)
-        if (links.any((link) => link.$2.isNotEmpty))
-          SettingsCard(
-            children: [
-              for (final (title, url) in links)
-                if (url.isNotEmpty)
-                  SettingsTile(
-                    title: title,
-                    subtitle: url.replaceFirst('https://', ''),
-                    onTap: () => _openLink(context, url),
-                  ),
-            ],
-          ),
+      if (desktop && visibleLinks.isNotEmpty) SettingsGroupHeader(tr('相关链接')),
+      for (final links in visibleLinks)
+        SettingsCard(
+          children: [
+            for (final (title, url) in links)
+              if (url.isNotEmpty)
+                SettingsTile(
+                  title: title,
+                  subtitle: url.replaceFirst('https://', ''),
+                  onTap: () => _openLink(context, url),
+                ),
+          ],
+        ),
     ];
   }
 
@@ -1084,33 +1318,155 @@ class _ProxyDialogState extends State<_ProxyDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('代理地址')),
-    content: SizedBox(
-      width: 420,
-      child: FormTextField(
-        controller: _address,
-        autofocus: true,
-        url: true,
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          hintText: 'http://127.0.0.1:7890',
-          helperText: tr('支持 HTTP、HTTPS、SOCKS5'),
+  Widget build(BuildContext context) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      final colors = Theme.of(context).colorScheme;
+      final dark = colors.brightness == Brightness.dark;
+      final border = SmoothInputBorder(
+        radius: 9,
+        borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
+      );
+      return DesktopSettingsDialogFrame(
+        title: tr('代理地址'),
+        maxWidth: 420,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            TextField(
+              controller: _address,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              onSubmitted: (_) => _submit(),
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                hintText: 'http://127.0.0.1:7890',
+                hintStyle: TextStyle(
+                  fontSize: 13.5,
+                  color: colors.onSurfaceVariant,
+                ),
+                isDense: true,
+                filled: true,
+                fillColor: dark
+                    ? Colors.black.withValues(alpha: .22)
+                    : Colors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                enabledBorder: border,
+                focusedBorder: SmoothInputBorder(
+                  radius: 9,
+                  borderSide: BorderSide(
+                    color: colors.primary.withValues(alpha: .7),
+                  ),
+                ),
+              ),
+            ),
+            Text(
+              tr('支持 HTTP、HTTPS、SOCKS5'),
+              style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+        actions: [
+          DesktopDialogButton(
+            label: tr('取消'),
+            onPressed: () => Navigator.pop(context),
+          ),
+          DesktopDialogButton(
+            label: tr('保存'),
+            tone: DesktopDialogButtonTone.primary,
+            onPressed: _submit,
+          ),
+        ],
+      );
+    }
+    return AlertDialog(
+      title: Text(tr('代理地址')),
+      content: SizedBox(
+        width: 420,
+        child: FormTextField(
+          controller: _address,
+          autofocus: true,
+          url: true,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            hintText: 'http://127.0.0.1:7890',
+            helperText: tr('支持 HTTP、HTTPS、SOCKS5'),
+          ),
         ),
       ),
-    ),
-    actions: [
-      FocusRing(
-        radius: 20,
-        child: TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(tr('取消')),
+      actions: [
+        FocusRing(
+          radius: 20,
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(tr('取消')),
+          ),
+        ),
+        FocusRing(
+          radius: 20,
+          child: FilledButton(onPressed: _submit, child: Text(tr('保存'))),
+        ),
+      ],
+    );
+  }
+}
+
+class _DanmakuColorDot extends StatelessWidget {
+  const _DanmakuColorDot({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final checkColor =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: AppTheme.overlay(colors.onSurface),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color,
+              border: Border.all(
+                color: selected
+                    ? colors.primary
+                    : desktopSettingsBorderColor(colors),
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: selected
+                ? Icon(Icons.check_rounded, size: 14, color: checkColor)
+                : null,
+          ),
         ),
       ),
-      FocusRing(
-        radius: 20,
-        child: FilledButton(onPressed: _submit, child: Text(tr('保存'))),
-      ),
-    ],
-  );
+    );
+  }
 }

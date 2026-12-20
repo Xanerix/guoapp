@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../app_language.dart';
 import '../../local_store.dart';
 import '../app_scope.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
@@ -92,29 +93,57 @@ class _StorageViewState extends State<StorageView> {
   Future<void> _restore() => _migrate('', tr('应用默认目录'));
 
   Future<void> _migrate(String parent, String destination) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('迁移已下载内容？')),
-        content: Text(
-          tr(
-            '将下载目录里的全部内容迁移到：\n{0}\n\n下载会先暂停，复制成功后清理旧目录。请保证目标有足够空间，并在完成后继续下载。',
-            [destination],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr('迁移')),
-          ),
-        ],
-      ),
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final message = tr(
+      '将下载目录里的全部内容迁移到：\n{0}\n\n下载会先暂停，复制成功后清理旧目录。请保证目标有足够空间，并在完成后继续下载。',
+      [destination],
     );
+    final confirmed = desktop
+        ? await showDesktopDialog<bool>(
+            context,
+            builder: (context) => DesktopSettingsDialogFrame(
+              title: tr('迁移已下载内容？'),
+              maxWidth: 420,
+              content: Text(
+                message,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              actions: [
+                DesktopDialogButton(
+                  label: tr('取消'),
+                  autofocus: true,
+                  onPressed: () => Navigator.pop(context, false),
+                ),
+                DesktopDialogButton(
+                  label: tr('迁移'),
+                  tone: DesktopDialogButtonTone.primary,
+                  onPressed: () => Navigator.pop(context, true),
+                ),
+              ],
+            ),
+          )
+        : await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(tr('迁移已下载内容？')),
+              content: Text(message),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(tr('取消')),
+                ),
+                FilledButton(
+                  autofocus: true,
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(tr('迁移')),
+                ),
+              ],
+            ),
+          );
     if (confirmed != true || !mounted) return;
     final repository = AppScope.of(context).repository;
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -193,6 +222,7 @@ class _StorageViewState extends State<StorageView> {
     }
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final directory = info['directory'] as String? ?? '';
     final admin = widget.store.profile.admin;
     final isDefault = info['default'] == true;
@@ -200,10 +230,15 @@ class _StorageViewState extends State<StorageView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        GroupCard(
+        SettingsCard(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              padding: EdgeInsets.fromLTRB(
+                desktop ? 18 : 16,
+                16,
+                desktop ? 18 : 16,
+                14,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
@@ -212,7 +247,12 @@ class _StorageViewState extends State<StorageView> {
                     tr('已使用 {0}', [
                       storageSize((info['bytes'] as num?)?.toInt() ?? 0),
                     ]),
-                    style: text.headlineSmall,
+                    style: desktop
+                        ? text.titleLarge?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          )
+                        : text.headlineSmall,
                   ),
                   Text(
                     tr('剩余 {0} · {1} 个下载文件', [
@@ -220,34 +260,47 @@ class _StorageViewState extends State<StorageView> {
                       info['files'] ?? 0,
                     ]),
                     style: text.bodyMedium?.copyWith(
+                      fontSize: desktop ? 13 : null,
                       color: colors.onSurfaceVariant,
                     ),
                   ),
                 ],
               ),
             ),
-            const Divider(indent: 16, endIndent: 16),
             SettingsTile(
               title: tr('当前下载目录'),
               subtitle: directory,
-              trailing: FocusRing(
-                radius: 999,
-                child: IconButton(
-                  tooltip: tr('复制路径'),
-                  onPressed: () =>
-                      Clipboard.setData(ClipboardData(text: directory)),
-                  icon: const Icon(Icons.copy_rounded),
-                ),
-              ),
+              trailing: desktop
+                  ? Tooltip(
+                      message: tr('复制路径'),
+                      child: DesktopToolbarButton(
+                        horizontalPadding: 0,
+                        color: colors.onSurfaceVariant,
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: directory));
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(tr('路径已复制'))));
+                        },
+                        child: const Icon(Icons.copy_rounded, size: 17),
+                      ),
+                    )
+                  : FocusRing(
+                      radius: 999,
+                      child: IconButton(
+                        tooltip: tr('复制路径'),
+                        onPressed: () =>
+                            Clipboard.setData(ClipboardData(text: directory)),
+                        icon: const Icon(Icons.copy_rounded),
+                      ),
+                    ),
             ),
-            const Divider(indent: 16, endIndent: 16),
             SettingsTile(
               title: tr('更改并迁移目录'),
               subtitle: admin ? tr('暂停下载并复制到新目录') : tr('需要管理员'),
               enabled: admin,
               onTap: _move,
             ),
-            const Divider(indent: 16, endIndent: 16),
             SettingsTile(
               title: tr('恢复默认目录'),
               subtitle: !admin
@@ -258,7 +311,6 @@ class _StorageViewState extends State<StorageView> {
               enabled: admin && !isDefault,
               onTap: _restore,
             ),
-            const Divider(indent: 16, endIndent: 16),
             SettingsTile(title: tr('刷新用量'), onTap: _refresh),
           ],
         ),

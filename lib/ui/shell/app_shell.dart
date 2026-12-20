@@ -737,12 +737,6 @@ class AppShellState extends State<AppShell>
           (_) => ModulesPage(store: store),
         ),
       page(
-        'settings',
-        tr('设置'),
-        Icons.settings_outlined,
-        (_) => SettingsPage(store: store),
-      ),
-      page(
         'users',
         store.profile.name,
         Icons.switch_account_outlined,
@@ -821,6 +815,9 @@ class AppShellState extends State<AppShell>
                       pinUser: window,
                       expanded: expanded,
                       progress: progress,
+                      onSettings: window
+                          ? () => openSettings(context, widget.store)
+                          : null,
                       onToggle: !window && roomy
                           ? () => widget.store.setSideBarExpanded(!expanded)
                           : null,
@@ -1130,6 +1127,7 @@ class _SideBar extends StatelessWidget {
     required this.pinUser,
     required this.expanded,
     required this.progress,
+    this.onSettings,
     this.onToggle,
   });
 
@@ -1137,6 +1135,7 @@ class _SideBar extends StatelessWidget {
   final List<_RailDestination> destinations;
   final bool pinUser;
   final bool expanded;
+  final VoidCallback? onSettings;
   final VoidCallback? onToggle;
 
   Widget _items(BuildContext context, List<_RailDestination> items) {
@@ -1191,13 +1190,163 @@ class _SideBar extends StatelessWidget {
                 if (pinUser)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _items(context, [destinations.last]),
+                    child: _UserSettingsFooter(
+                      user: destinations.last,
+                      onSettings: onSettings,
+                    ),
                   ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _UserSettingsFooter extends StatelessWidget {
+  const _UserSettingsFooter({required this.user, required this.onSettings});
+
+  final _RailDestination user;
+  final VoidCallback? onSettings;
+
+  static const _fade = Duration(milliseconds: 220);
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).colorScheme;
+    final selected = user.selected;
+    final shape = smoothShape(AppRadius.item);
+    final selectedColor = palette.accentOn(palette.surface);
+    final duration = Motion.of(context, _fade);
+    final iconColor = selected ? palette.primary : palette.onSurfaceVariant;
+
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _RailMetrics.horizontalPadding,
+            vertical: _RailMetrics.itemGap,
+          ),
+          child: Row(
+            spacing: 6,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  label: user.label,
+                  onTap: user.onTap,
+                  excludeSemantics: true,
+                  child: FocusRing(
+                    radius: AppRadius.item,
+                    child: AnimatedContainer(
+                      duration: duration,
+                      curve: Curves.easeOut,
+                      height: _RailMetrics.itemHeight,
+                      decoration: ShapeDecoration(
+                        color: selected
+                            ? selectedColor
+                            : selectedColor.withAlpha(0),
+                        shape: shape,
+                      ),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          key: ValueKey('nav-${user.name}'),
+                          onTap: user.onTap,
+                          customBorder: shape,
+                          splashFactory: NoSplash.splashFactory,
+                          overlayColor: AppTheme.overlay(palette.onSurface),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: _RailMetrics.iconWidth,
+                                child: Center(
+                                  child: TweenAnimationBuilder<Color?>(
+                                    tween: ColorTween(end: iconColor),
+                                    duration: duration,
+                                    builder: (context, c, _) => Icon(
+                                      selected
+                                          ? user.selectedIcon ?? user.icon
+                                          : user.icon,
+                                      color: c,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 10),
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: duration,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge!
+                                        .copyWith(
+                                          color: selected
+                                              ? palette.primary
+                                              : palette.onSurface,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                    child: Text(
+                                      user.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (onSettings case final open?)
+                Tooltip(
+                  message: tr('设置'),
+                  excludeFromSemantics: true,
+                  child: Semantics(
+                    button: true,
+                    label: tr('设置'),
+                    onTap: open,
+                    excludeSemantics: true,
+                    child: FocusRing(
+                      radius: AppRadius.item,
+                      child: SizedBox.square(
+                        dimension: _RailMetrics.itemHeight,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            key: const ValueKey('nav-settings'),
+                            onTap: open,
+                            customBorder: shape,
+                            splashFactory: NoSplash.splashFactory,
+                            overlayColor: AppTheme.overlay(palette.onSurface),
+                            child: Center(
+                              child: Icon(
+                                Icons.settings_outlined,
+                                color: palette.onSurfaceVariant,
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (selected) _RailIndicator(index: 0, color: palette.primary),
+      ],
     );
   }
 }

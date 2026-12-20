@@ -4,9 +4,29 @@ import '../../app_language.dart';
 import '../../catalog_sort.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
+import '../app_scope.dart';
+import '../settings/settings_rows.dart';
+import '../theme/app_theme.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/slider_tile.dart';
+
+Future<List<String>?> showDanmakuWordsDialog(
+  BuildContext context,
+  List<String> initial,
+) {
+  if (AppScope.formFactorOf(context) == FormFactor.window) {
+    return showDesktopDialog<List<String>>(
+      context,
+      builder: (_) => _WordsDialog(initial: initial),
+    );
+  }
+  return showDialog<List<String>>(
+    context: context,
+    builder: (_) => _WordsDialog(initial: initial),
+  );
+}
 
 List<String> get _colorLabels => [
   tr('白色'),
@@ -181,9 +201,9 @@ class DanmakuSettings extends StatelessWidget {
   }
 
   Future<void> _editWords(BuildContext context) async {
-    final words = await showDialog<List<String>>(
-      context: context,
-      builder: (_) => _WordsDialog(initial: _preferences.danmakuWords),
+    final words = await showDanmakuWordsDialog(
+      context,
+      _preferences.danmakuWords,
     );
     if (words == null) return;
     await _apply(
@@ -388,6 +408,169 @@ class _WordsDialogState extends State<_WordsDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      final dark = colors.brightness == Brightness.dark;
+      final border = SmoothInputBorder(
+        radius: 9,
+        borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
+      );
+      return DesktopSettingsDialogFrame(
+        title: tr('弹幕屏蔽词'),
+        maxWidth: 440,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 36,
+                    child: TextField(
+                      controller: _controller,
+                      maxLength: danmakuWordLength,
+                      onSubmitted: (_) => _add(),
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: InputDecoration(
+                        hintText: tr('输入要屏蔽的词'),
+                        hintStyle: TextStyle(
+                          fontSize: 13.5,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        counterText: '',
+                        isDense: true,
+                        filled: true,
+                        fillColor: dark
+                            ? Colors.black.withValues(alpha: .22)
+                            : Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        enabledBorder: border,
+                        focusedBorder: SmoothInputBorder(
+                          radius: 9,
+                          borderSide: BorderSide(
+                            color: colors.primary.withValues(alpha: .7),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                DesktopDialogButton(
+                  label: tr('添加'),
+                  tone: DesktopDialogButtonTone.primary,
+                  onPressed: _add,
+                ),
+              ],
+            ),
+            Text(
+              tr('屏蔽词 {0} 条', [_words.length]),
+              style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+            ),
+            if (_error case final error?)
+              Text(
+                error,
+                style: TextStyle(fontSize: 12.5, color: colors.error),
+              ),
+            if (_words.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  tr('还没有屏蔽词'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              SizedBox(
+                height: (_words.length * 40).clamp(40, 240).toDouble(),
+                child: Container(
+                  decoration: ShapeDecoration(
+                    color: desktopSettingsCardColor(colors),
+                    shape: smoothShape(
+                      10,
+                      side: BorderSide(
+                        color: desktopSettingsBorderColor(colors),
+                      ),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Scrollbar(
+                    controller: _wordsScrollController,
+                    thumbVisibility: true,
+                    child: ListView.separated(
+                      controller: _wordsScrollController,
+                      primary: false,
+                      itemCount: _words.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        indent: 12,
+                        endIndent: 12,
+                        color: desktopSettingsDividerColor(colors),
+                      ),
+                      itemBuilder: (context, index) {
+                        final word = _words[index];
+                        return SizedBox(
+                          height: 40,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 12, right: 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Tooltip(
+                                    message: word,
+                                    child: Text(
+                                      word,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13.5),
+                                    ),
+                                  ),
+                                ),
+                                DesktopToolbarButton(
+                                  horizontalPadding: 0,
+                                  color: colors.onSurfaceVariant,
+                                  onPressed: () => setState(
+                                    () => _words = [
+                                      for (final entry in _words)
+                                        if (entry != word) entry,
+                                    ],
+                                  ),
+                                  child: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          DesktopDialogButton(
+            label: tr('取消'),
+            onPressed: () => Navigator.pop(context),
+          ),
+          DesktopDialogButton(
+            label: tr('保存'),
+            tone: DesktopDialogButtonTone.primary,
+            onPressed: () => Navigator.pop(context, _words),
+          ),
+        ],
+      );
+    }
     return AlertDialog(
       title: Text(tr('弹幕屏蔽词')),
       content: SizedBox(

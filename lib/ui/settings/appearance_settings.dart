@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -49,6 +50,9 @@ class AppearanceSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return _buildDesktop(context);
+    }
     final scope = AppScope.of(context);
     final following = scope.systemColorAvailable && store.followSystemColor;
     final colors = Theme.of(context).colorScheme;
@@ -247,6 +251,243 @@ class AppearanceSettings extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildDesktop(BuildContext context) {
+    final scope = AppScope.of(context);
+    final following = scope.systemColorAvailable && store.followSystemColor;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+
+    Widget modeSegment(String key, String label) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: store.themeMode == key
+              ? colors.onSurface
+              : colors.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    return DesktopStaggeredColumn(
+      children: [
+        SettingsGroupHeader(tr('主题'), first: true),
+        SettingsCard(
+          children: [
+            SettingsTile(
+              title: tr('主题模式'),
+              subtitle: tr('切换浅色、深色或跟随系统'),
+              trailing: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: CupertinoSlidingSegmentedControl<String>(
+                  groupValue: store.themeMode,
+                  proportionalWidth: true,
+                  padding: const EdgeInsets.all(3),
+                  backgroundColor: colors.onSurface.withValues(
+                    alpha: dark ? .07 : .06,
+                  ),
+                  thumbColor: dark
+                      ? Colors.white.withValues(alpha: .14)
+                      : Colors.white,
+                  onValueChanged: (value) {
+                    if (value != null && value != store.themeMode) {
+                      saveSetting(context, () => store.setThemeMode(value));
+                    }
+                  },
+                  children: {
+                    for (final entry in themeModes.entries)
+                      entry.key: modeSegment(entry.key, entry.value),
+                  },
+                ),
+              ),
+            ),
+            SwitchTile(
+              title: tr('纯黑深色'),
+              subtitle: tr('深色模式背景改为纯黑，适合 OLED'),
+              value: store.pureBlack,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setPureBlack(value)),
+            ),
+          ],
+        ),
+        SettingsGroupHeader(tr('主题色')),
+        SettingsCard(
+          children: [
+            SwitchTile(
+              title: tr('跟随系统取色'),
+              subtitle: scope.systemColorAvailable
+                  ? tr('使用系统强调色作为应用主题色')
+                  : tr('本机不支持，使用预设色板'),
+              value: following,
+              onChanged: scope.systemColorAvailable
+                  ? (value) => saveSetting(
+                      context,
+                      () => store.setFollowSystemColor(value),
+                    )
+                  : null,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Row(
+                children: [
+                  for (final color in ThemeColor.values)
+                    Expanded(
+                      child: _DesktopColorSwatch(
+                        color: color,
+                        selected: !following && store.themeColor == color,
+                        onTap: () => saveSetting(
+                          context,
+                          () => store.setThemeColor(color, usePreset: true),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupHeader(tr('界面与语言')),
+        SettingsCard(
+          children: [
+            ValueTile(
+              title: tr('语言'),
+              options: {
+                for (final key in appLanguages.keys) key: _languageLabel(key),
+              },
+              value: store.language,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setLanguage(value)),
+            ),
+            if (englishActive && ContentTranslation.supported)
+              TranslationTile(store: store),
+            ValueTile(
+              title: tr('界面模式'),
+              options: availableDisplayModes,
+              value: platformDisplayMode(store.displayMode),
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setDisplayMode(value)),
+            ),
+            ValueTile(
+              title: tr('页面动画'),
+              options: {
+                for (final mode in PageAnimation.values) mode: mode.label,
+              },
+              value: store.pageAnimation,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setPageAnimation(value)),
+            ),
+          ],
+        ),
+        SettingsGroupHeader(tr('页面内容')),
+        SettingsCard(
+          children: [
+            SwitchTile(
+              title: tr('发现页横幅'),
+              subtitle: tr('显示继续观看与今日推荐'),
+              value: store.exploreBanner,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setExploreBanner(value)),
+            ),
+            SwitchTile(
+              title: tr('底栏显示历史'),
+              subtitle: tr('关闭后仍可在「我的」查看'),
+              value: store.historyTab,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setHistoryTab(value)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DesktopColorSwatch extends StatelessWidget {
+  const _DesktopColorSwatch({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ThemeColor color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final swatch = Color(color.seed);
+    final checkColor =
+        ThemeData.estimateBrightnessForColor(swatch) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final shape = smoothShape(10);
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: color.label,
+      child: FocusRing(
+        radius: 10,
+        child: Material(
+          color: selected
+              ? colors.onSurface.withValues(
+                  alpha: colors.brightness == Brightness.dark ? .08 : .06,
+                )
+              : Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: shape,
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: AppTheme.overlay(colors.onSurface),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              child: Column(
+                spacing: 6,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: swatch,
+                      border: Border.all(
+                        color: selected
+                            ? colors.onSurface.withValues(alpha: .65)
+                            : desktopSettingsBorderColor(colors),
+                        width: selected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: selected
+                        ? Icon(Icons.check_rounded, size: 15, color: checkColor)
+                        : null,
+                  ),
+                  Text(
+                    color.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11.5,
+                      color: selected
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

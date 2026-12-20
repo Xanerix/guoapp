@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import 'contained_slider.dart';
 
 class SliderTile extends StatefulWidget {
@@ -46,14 +48,35 @@ class _SliderTileState extends State<SliderTile> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final dark = colors.brightness == Brightness.dark;
     final value = _draft ?? widget.value;
-    final label = Text(
-      widget.label?.call(value) ?? '${(value * 100).round()}%',
-      style: theme.textTheme.bodyMedium?.copyWith(
-        color: colors.onSurfaceVariant,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
+    final valueText = widget.label?.call(value) ?? '${(value * 100).round()}%';
+    final label = desktop
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: ShapeDecoration(
+              color: (dark ? Colors.white : Colors.black).withValues(
+                alpha: dark ? .07 : .05,
+              ),
+              shape: smoothShape(7),
+            ),
+            child: Text(
+              valueText,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 12.5,
+                color: colors.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          )
+        : Text(
+            valueText,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          );
     return Padding(
       padding: widget.padding,
       child: Column(
@@ -67,11 +90,20 @@ class _SliderTileState extends State<SliderTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 2,
                   children: [
-                    Text(widget.title, style: theme.textTheme.bodyLarge),
+                    Text(
+                      widget.title,
+                      style: desktop
+                          ? theme.textTheme.titleSmall?.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w500,
+                            )
+                          : theme.textTheme.bodyLarge,
+                    ),
                     if (widget.subtitle case final subtitle?)
                       Text(
                         subtitle,
                         style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: desktop ? 12.5 : null,
                           color: colors.onSurfaceVariant,
                         ),
                       ),
@@ -82,12 +114,25 @@ class _SliderTileState extends State<SliderTile> {
             ],
           ),
           SizedBox(
-            height: 40,
+            height: desktop ? 34 : 40,
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                tickMarkShape: desktop ? SliderTickMarkShape.noTickMark : null,
+                inactiveTrackColor: desktop
+                    ? (dark ? Colors.white : Colors.black).withValues(
+                        alpha: dark ? .12 : .10,
+                      )
+                    : null,
+                overlayColor: desktop
+                    ? colors.primary.withValues(alpha: .14)
+                    : null,
+                thumbShape: RoundSliderThumbShape(
+                  enabledThumbRadius: desktop ? 7 : 8,
+                ),
+                overlayShape: RoundSliderOverlayShape(
+                  overlayRadius: desktop ? 13 : 16,
+                ),
               ),
               child: MediaQuery(
                 data: MediaQuery.of(

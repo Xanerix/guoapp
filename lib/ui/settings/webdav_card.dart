@@ -6,6 +6,9 @@ import '../../local_store.dart';
 import '../../webdav_sync.dart';
 import '../../webdav_sync_data.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
+import '../widgets/desktop_page_header.dart';
+import '../widgets/destructive_confirmation.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
@@ -24,15 +27,21 @@ class WebDavCard extends StatelessWidget {
     WebDavConfig? draft,
     bool fromLan = false,
   }) async {
-    final result = await showDialog<_ConfigResult>(
-      context: context,
-      builder: (_) => _WebDavConfigDialog(
-        controller: controller,
-        initial: draft ?? controller.config,
-        hasExisting: controller.configured,
-        fromLan: fromLan,
-      ),
+    Widget dialogBuilder(BuildContext _) => _WebDavConfigDialog(
+      controller: controller,
+      initial: draft ?? controller.config,
+      hasExisting: controller.configured,
+      fromLan: fromLan,
     );
+    final result = AppScope.formFactorOf(context) == FormFactor.window
+        ? await showDesktopDialog<_ConfigResult>(
+            context,
+            builder: dialogBuilder,
+          )
+        : await showDialog<_ConfigResult>(
+            context: context,
+            builder: dialogBuilder,
+          );
     if (result == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -100,33 +109,13 @@ class WebDavCard extends StatelessWidget {
     WebDavSyncController controller, {
     required bool push,
   }) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(push ? tr('用本机覆盖云端？') : tr('用云端覆盖本机？')),
-        content: Text(
-          push
-              ? tr('将使用当前用户本机的追剧、更新状态、观看记录和搜索历史直接替换云端文件，其他设备未合并的改动会被覆盖。')
-              : tr('将使用云端文件直接替换当前用户本机的追剧、更新状态、观看记录和搜索历史，本机未同步的改动会丢失。'),
-        ),
-        actions: [
-          FocusRing(
-            radius: 20,
-            child: TextButton(
-              autofocus: true,
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr('取消')),
-            ),
-          ),
-          FocusRing(
-            radius: 20,
-            child: FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(push ? tr('覆盖云端') : tr('覆盖本机')),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showDestructiveConfirmation(
+      context,
+      title: push ? tr('用本机覆盖云端？') : tr('用云端覆盖本机？'),
+      message: push
+          ? tr('将使用当前用户本机的追剧、更新状态、观看记录和搜索历史直接替换云端文件，其他设备未合并的改动会被覆盖。')
+          : tr('将使用云端文件直接替换当前用户本机的追剧、更新状态、观看记录和搜索历史，本机未同步的改动会丢失。'),
+      action: push ? tr('覆盖云端') : tr('覆盖本机'),
     );
     if (confirmed != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -214,8 +203,10 @@ class WebDavCard extends StatelessWidget {
                     : adminOnly,
                 value: controller.config.autoSync,
                 onChanged: admin
-                    ? (value) =>
-                          saveSetting(context, () => controller.setAutoSync(value))
+                    ? (value) => saveSetting(
+                        context,
+                        () => controller.setAutoSync(value),
+                      )
                     : null,
               ),
               SettingsTile(
@@ -238,18 +229,11 @@ class WebDavCard extends StatelessWidget {
                   final choice = await showOptionDialog<String>(
                     context,
                     title: tr('选择覆盖方向'),
-                    options: {
-                      'push': tr('用本机覆盖云端'),
-                      'pull': tr('用云端覆盖本机'),
-                    },
+                    options: {'push': tr('用本机覆盖云端'), 'pull': tr('用云端覆盖本机')},
                     selected: null,
                   );
                   if (choice == null || !context.mounted) return;
-                  await _overwrite(
-                    context,
-                    controller,
-                    push: choice == 'push',
-                  );
+                  await _overwrite(context, controller, push: choice == 'push');
                 },
               ),
             ],
@@ -365,6 +349,156 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      final dark = colors.brightness == Brightness.dark;
+      final border = SmoothInputBorder(
+        radius: 9,
+        borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
+      );
+      Widget field({
+        required String label,
+        required TextEditingController controller,
+        String? hint,
+        bool url = false,
+        bool obscure = false,
+        bool autofocus = false,
+      }) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 5,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          TextField(
+            controller: controller,
+            enabled: !_testing,
+            autofocus: autofocus,
+            obscureText: obscure,
+            keyboardType: url ? TextInputType.url : null,
+            style: const TextStyle(fontSize: 13.5),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(
+                fontSize: 13.5,
+                color: colors.onSurfaceVariant.withValues(alpha: .7),
+              ),
+              isDense: true,
+              filled: true,
+              fillColor: dark
+                  ? Colors.black.withValues(alpha: .22)
+                  : Colors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              enabledBorder: border,
+              disabledBorder: border,
+              focusedBorder: SmoothInputBorder(
+                radius: 9,
+                borderSide: BorderSide(
+                  color: colors.primary.withValues(alpha: .7),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      return DesktopSettingsDialogFrame(
+        title: widget.fromLan ? tr('确认局域网收到的配置') : tr('WebDAV 服务器配置'),
+        maxWidth: 460,
+        canClose: !_testing,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            field(
+              label: tr('服务器地址'),
+              controller: _url,
+              hint: 'https://dav.jianguoyun.com/dav/',
+              url: true,
+              autofocus: !widget.fromLan,
+            ),
+            field(label: tr('远程目录'), controller: _directory, hint: appSlug),
+            Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: field(
+                    label: tr('用户名'),
+                    controller: _username,
+                    hint: tr('选填'),
+                  ),
+                ),
+                Expanded(
+                  child: field(
+                    label: tr('密码 / 应用密码'),
+                    controller: _password,
+                    hint: tr('选填，仅存本机'),
+                    obscure: true,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              tr('WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。旧版无法读取压缩文件，请先将所有设备升级到新版。'),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            if (_status case final message?)
+              Text(
+                message,
+                style: TextStyle(
+                  color: _statusError ? colors.error : colors.primary,
+                  fontSize: 13,
+                ),
+              ),
+          ],
+        ),
+        leadingAction: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            if (widget.hasExisting && !widget.fromLan)
+              DesktopToolbarButton(
+                onPressed: _testing
+                    ? null
+                    : () => Navigator.pop(
+                        context,
+                        const _ConfigResult(cleared: true),
+                      ),
+                color: colors.error,
+                child: Text(tr('清除')),
+              ),
+            DesktopToolbarButton(
+              onPressed: _testing ? null : _test,
+              color: colors.primary,
+              child: Text(_testing ? tr('测试中…') : tr('测试连接')),
+            ),
+          ],
+        ),
+        actions: [
+          DesktopDialogButton(
+            label: tr('取消'),
+            onPressed: _testing ? null : () => Navigator.pop(context),
+          ),
+          DesktopDialogButton(
+            label: tr('保存'),
+            tone: DesktopDialogButtonTone.primary,
+            autofocus: widget.fromLan,
+            onPressed: _testing ? null : _save,
+          ),
+        ],
+      );
+    }
     return AlertDialog(
       title: Text(widget.fromLan ? tr('确认局域网收到的配置') : tr('WebDAV 服务器配置')),
       content: SizedBox(
@@ -411,12 +545,10 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
                 ),
               ),
               Text(
-                tr(
-                  'WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。旧版无法读取压缩文件，请先将所有设备升级到新版。',
-                ),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+                tr('WebDAV 仅同步当前用户的追剧、历史和搜索，密码仅存本机。旧版无法读取压缩文件，请先将所有设备升级到新版。'),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
               ),
               if (_status case final message?)
                 Text(

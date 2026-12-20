@@ -1,29 +1,47 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_build.dart';
 import '../../app_language.dart';
 import '../../app_update.dart';
 import '../../local_store.dart';
+import '../../page_animation.dart';
 import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../shell/page_transition.dart';
-import '../../page_animation.dart';
+import '../theme/app_theme.dart';
 import '../users/users_view.dart';
 import '../widgets/bar_button.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import 'appearance_settings.dart';
 import 'settings_rows.dart';
 import 'settings_sections.dart';
 
-Future<void> openSettings(BuildContext context, LocalStore store) =>
-    Navigator.of(
+Future<void> openSettings(
+  BuildContext context,
+  LocalStore store, {
+  SettingsGroup initialGroup = SettingsGroup.appearance,
+}) {
+  if (AppScope.formFactorOf(context) == FormFactor.window &&
+      AppScope.roomyOf(context)) {
+    return showDesktopDialog<void>(
       context,
-      rootNavigator: true,
-    ).push<void>(MaterialPageRoute(builder: (_) => SettingsPage(store: store)));
+      builder: (_) =>
+          _DesktopSettingsDialog(store: store, initialGroup: initialGroup),
+    );
+  }
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute(
+      builder: (_) => SettingsPage(store: store, initialGroup: initialGroup),
+    ),
+  );
+}
 
 typedef _Subpage = ({String title, WidgetBuilder body});
 
@@ -668,4 +686,827 @@ class _DetailHeader extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _DesktopSettingsDialog extends StatefulWidget {
+  const _DesktopSettingsDialog({
+    required this.store,
+    this.initialGroup = SettingsGroup.appearance,
+  });
+
+  final LocalStore store;
+  final SettingsGroup initialGroup;
+
+  @override
+  State<_DesktopSettingsDialog> createState() => _DesktopSettingsDialogState();
+}
+
+typedef _SettingIndexEntry = ({
+  SettingsGroup group,
+  String title,
+  String keywords,
+});
+
+class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
+  static final _groups = SettingsGroup.values
+      .where((g) => g.visibleFor(television: false) && g != SettingsGroup.users)
+      .toList(growable: false);
+
+  ResourceSettingsEditor? _editor;
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  late SettingsGroup _group = _groups.contains(widget.initialGroup)
+      ? widget.initialGroup
+      : _groups.first;
+  _Subpage? _subpage;
+  String _query = '';
+
+  List<_SettingIndexEntry> _searchIndex() => [
+    (
+      group: SettingsGroup.appearance,
+      title: tr('主题模式'),
+      keywords: tr('浅色 深色 跟随系统 外观 主题'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('纯黑深色'),
+      keywords: tr('OLED 纯黑 深色 外观'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('主题色'),
+      keywords: tr('跟随系统取色 配色 颜色 外观'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('语言'),
+      keywords: tr('中文 English 界面与语言 翻译'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('界面模式'),
+      keywords: tr('窗口 平板 手机 电视 自动识别'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('页面动画'),
+      keywords: tr('动画 过渡 流畅'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('发现页横幅'),
+      keywords: tr('继续观看 今日推荐 页面内容'),
+    ),
+    (
+      group: SettingsGroup.appearance,
+      title: tr('底栏显示历史'),
+      keywords: tr('历史 侧栏 页面内容'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('默认倍速'),
+      keywords: tr('播放 速度 长按倍速'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('默认清晰度'),
+      keywords: tr('画质 1080P 720P 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('默认画面比例'),
+      keywords: tr('拉伸 铺满 原始 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('解码方式'),
+      keywords: tr('硬解 软解 兼容 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('自动播放下一集'),
+      keywords: tr('连播 预加载 预开 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('过滤 HLS 广告'),
+      keywords: tr('去广告 切片 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('点开剧集直接播放'),
+      keywords: tr('跳过详情页 横屏视频竖屏看 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('全屏显示时间与网速'),
+      keywords: tr('时钟 网速 画面信息 播放'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('后台播放'),
+      keywords: tr('最小化 退出后继续播放 播音'),
+    ),
+    (
+      group: SettingsGroup.playback,
+      title: tr('窗口置顶'),
+      keywords: tr('小窗置顶 置顶 窗口'),
+    ),
+    (
+      group: SettingsGroup.danmaku,
+      title: tr('显示弹幕'),
+      keywords: tr('弹幕 字号 透明度 速度 区域 屏蔽词'),
+    ),
+    (
+      group: SettingsGroup.bindings,
+      title: tr('播放器键位与鼠标控制'),
+      keywords: tr('快捷键 键盘 鼠标 滚轮 恢复默认键位 控制'),
+    ),
+    (
+      group: SettingsGroup.privacy,
+      title: tr('无痕浏览'),
+      keywords: tr('隐私 历史 搜索 缓存'),
+    ),
+    (
+      group: SettingsGroup.privacy,
+      title: tr('封面模糊'),
+      keywords: tr('封面模糊按钮 全局模糊封面 开屏自动模糊 隐私'),
+    ),
+    (
+      group: SettingsGroup.privacy,
+      title: tr('老板键与小窗贴边隐藏'),
+      keywords: tr('老板键 贴边自动暂停 隐藏 隐私'),
+    ),
+    (
+      group: SettingsGroup.download,
+      title: tr('存储位置'),
+      keywords: tr('下载 目录 文件夹 空间'),
+    ),
+    (
+      group: SettingsGroup.download,
+      title: tr('默认画质'),
+      keywords: tr('下载 VIP 集 同时缓存弹幕'),
+    ),
+    (
+      group: SettingsGroup.download,
+      title: tr('同时下载数量'),
+      keywords: tr('下载 并发 按站源分类保存'),
+    ),
+    (
+      group: SettingsGroup.network,
+      title: tr('连接方式与代理'),
+      keywords: tr('网络 代理 HTTP HTTPS SOCKS5 直连 站源'),
+    ),
+    (
+      group: SettingsGroup.network,
+      title: tr('目录并发数'),
+      keywords: tr('网络 并发 站源'),
+    ),
+    (
+      group: SettingsGroup.data,
+      title: tr('WebDAV 同步'),
+      keywords: tr('云同步 数据 局域网 自动同步'),
+    ),
+    (group: SettingsGroup.data, title: tr('导出与恢复备份'), keywords: tr('备份 恢复 数据')),
+    (
+      group: SettingsGroup.data,
+      title: tr('缓存与删除全部数据'),
+      keywords: tr('清理缓存 重置 数据'),
+    ),
+    (
+      group: SettingsGroup.about,
+      title: tr('检查更新'),
+      keywords: tr('版本 启动时检查更新 匿名使用统计 关于'),
+    ),
+    (
+      group: SettingsGroup.about,
+      title: tr('播放调试日记'),
+      keywords: tr('日志 调试 关于 GitHub Telegram'),
+    ),
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _editor ??= ResourceSettingsEditor(
+      AppScope.of(context).repository,
+      widget.store,
+    )..load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    _editor?.dispose();
+    super.dispose();
+  }
+
+  void _select(SettingsGroup group) {
+    final hadQuery = _query.isNotEmpty;
+    if (group == _group && _subpage == null && !hadQuery) return;
+    if (hadQuery) _searchController.clear();
+    setState(() {
+      _group = group;
+      _subpage = null;
+      _query = '';
+    });
+  }
+
+  void _open(String title, WidgetBuilder body) =>
+      setState(() => _subpage = (title: title, body: body));
+
+  void _closeSubpage() => setState(() => _subpage = null);
+
+  Widget _buildSearchBox(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final borderSide = BorderSide(color: desktopSettingsBorderColor(colors));
+    final border = SmoothInputBorder(radius: 9, borderSide: borderSide);
+    return SizedBox(
+      height: 34,
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocus,
+        onChanged: (value) => setState(() => _query = value.trim()),
+        textAlignVertical: TextAlignVertical.center,
+        style: const TextStyle(fontSize: 13),
+        decoration: InputDecoration(
+          hintText: tr('搜索设置项…'),
+          hintStyle: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+          isDense: true,
+          filled: true,
+          fillColor: dark
+              ? Colors.black.withValues(alpha: .22)
+              : Colors.white.withValues(alpha: .85),
+          hoverColor: Colors.transparent,
+          enabledBorder: border,
+          focusedBorder: SmoothInputBorder(
+            radius: 9,
+            borderSide: BorderSide(
+              color: colors.primary.withValues(alpha: .65),
+            ),
+          ),
+          contentPadding: EdgeInsetsDirectional.only(
+            end: _query.isNotEmpty ? 0 : 10,
+          ),
+          prefixIconConstraints: const BoxConstraints.tightFor(
+            width: 32,
+            height: 34,
+          ),
+          prefixIcon: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10, end: 6),
+            child: Icon(
+              Icons.search_rounded,
+              size: 16,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: 30,
+            height: 30,
+          ),
+          suffixIcon: _query.isNotEmpty
+              ? IconButton(
+                  tooltip: tr('清除'),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.cancel_rounded, size: 15),
+                  color: colors.onSurfaceVariant,
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                    _searchFocus.requestFocus();
+                  },
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchResults(BuildContext context) {
+    final needle = _query.toLowerCase();
+    final matches = [
+      for (final entry in _searchIndex())
+        if (entry.title.toLowerCase().contains(needle) ||
+            entry.keywords.toLowerCase().contains(needle) ||
+            entry.group.label.toLowerCase().contains(needle))
+          entry,
+    ];
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (matches.isEmpty) {
+      return Center(
+        child: Text(
+          tr('未找到相关设置'),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(26, 20, 28, 26),
+      child: DesktopStaggeredColumn(
+        children: [
+          SettingsGroupHeader(tr('搜索结果'), first: true),
+          SettingsCard(
+            children: [
+              for (final entry in matches)
+                SettingsTile(
+                  icon: entry.group.icon,
+                  title: entry.title,
+                  value: entry.group.label,
+                  onTap: () => _select(entry.group),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final leftSurface = desktopSettingsLeftSurface(colors);
+    final rightSurface = desktopSettingsRightSurface(colors);
+    final dividerColor = desktopSettingsDividerColor(colors);
+    final version = formatDisplayVersion(AppScope.of(context).version);
+    final subpage = _subpage;
+
+    return PopScope(
+      canPop: subpage == null && _query.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_query.isNotEmpty) {
+          _searchController.clear();
+          setState(() => _query = '');
+        } else if (_subpage != null) {
+          _closeSubpage();
+        }
+      },
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+        backgroundColor: rightSurface,
+        elevation: 24,
+        shadowColor: Colors.black.withValues(alpha: dark ? .65 : .22),
+        surfaceTintColor: Colors.transparent,
+        shape: smoothShape(
+          18,
+          side: BorderSide(
+            color: (dark ? Colors.white : Colors.black).withValues(
+              alpha: dark ? .10 : .08,
+            ),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = math.min(880.0, constraints.maxWidth);
+            final height = math.min(620.0, constraints.maxHeight);
+            return SizedBox(
+              width: width,
+              height: height,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 224,
+                    child: ColoredBox(
+                      color: leftSurface,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 22, 16, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 3,
+                              children: [
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    tr('设置'),
+                                    style: theme.textTheme.headlineSmall
+                                        ?.copyWith(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ),
+                                Text(
+                                  tr('外观、播放与系统配置'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: _buildSearchBox(context),
+                          ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                              child: Stack(
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (final group in _groups)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: _SettingsNavMetrics.gap,
+                                          ),
+                                          child: _DesktopSettingsNavItem(
+                                            key: ValueKey(
+                                              'settings-${group.name}',
+                                            ),
+                                            group: group,
+                                            selected:
+                                                _query.isEmpty &&
+                                                group == _group,
+                                            onTap: () => _select(group),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (_query.isEmpty)
+                                    _SettingsNavIndicator(
+                                      index: _groups.indexOf(_group),
+                                      color: colors.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                            child: InkWell(
+                              onTap: () => _select(SettingsGroup.about),
+                              customBorder: smoothShape(8),
+                              splashFactory: NoSplash.splashFactory,
+                              overlayColor: AppTheme.overlay(colors.onSurface),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        appName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              fontSize: 12,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                    if (version.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: ShapeDecoration(
+                                          color: colors.onSurface.withValues(
+                                            alpha: dark ? .08 : .06,
+                                          ),
+                                          shape: smoothShape(6),
+                                        ),
+                                        child: Text(
+                                          'v$version',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                fontSize: 10.5,
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: _query.isNotEmpty
+                              ? DesktopStaggerScope(
+                                  key: ValueKey('search-$_query'),
+                                  child: _buildSearchResults(context),
+                                )
+                              : subpage != null
+                              ? DesktopStaggerScope(
+                                  key: ValueKey('subpage-${subpage.title}'),
+                                  child: DesktopStaggerItem(
+                                    slot: 0,
+                                    offsetY: 10,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            18,
+                                            14,
+                                            52,
+                                            8,
+                                          ),
+                                          child: Row(
+                                            spacing: 6,
+                                            children: [
+                                              Tooltip(
+                                                message: tr('返回'),
+                                                child: DesktopToolbarButton(
+                                                  onPressed: _closeSubpage,
+                                                  horizontalPadding: 0,
+                                                  child: const Icon(
+                                                    Icons.arrow_back_rounded,
+                                                    size: 18,
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                child: Semantics(
+                                                  header: true,
+                                                  child: Text(
+                                                    subpage.title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: theme
+                                                        .textTheme
+                                                        .titleMedium
+                                                        ?.copyWith(
+                                                          fontSize: 17,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              18,
+                                              0,
+                                              18,
+                                              16,
+                                            ),
+                                            child: subpage.body(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : DesktopStaggerScope(
+                                  key: ValueKey('group-${_group.name}'),
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      26,
+                                      20,
+                                      28,
+                                      26,
+                                    ),
+                                    child: SettingsSection(
+                                      group: _group,
+                                      store: widget.store,
+                                      editor: _editor!,
+                                      open: _open,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        Positioned(
+                          top: 10,
+                          right: 10,
+                          child: Tooltip(
+                            message: tr('关闭'),
+                            child: DesktopToolbarButton(
+                              onPressed: () => Navigator.pop(context),
+                              horizontalPadding: 0,
+                              color: colors.onSurfaceVariant,
+                              child: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+abstract final class _SettingsNavMetrics {
+  static const double itemHeight = 40;
+  static const double gap = 3;
+  static const double extent = itemHeight + gap;
+  static const double indicatorHeight = 18;
+  static const double indicatorWidth = 3;
+
+  static (double, double) indicatorSpan(int index) {
+    final center = index * extent + itemHeight / 2;
+    return (center - indicatorHeight / 2, center + indicatorHeight / 2);
+  }
+}
+
+class _SettingsNavIndicator extends StatefulWidget {
+  const _SettingsNavIndicator({required this.index, required this.color});
+
+  final int index;
+  final Color color;
+
+  @override
+  State<_SettingsNavIndicator> createState() => _SettingsNavIndicatorState();
+}
+
+class _SettingsNavIndicatorState extends State<_SettingsNavIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: PageMotion.railIndicatorDuration,
+    value: 1,
+  );
+  late (double, double) _from = _SettingsNavMetrics.indicatorSpan(widget.index);
+  late (double, double) _to = _from;
+
+  static const _lead = Interval(0, 0.62);
+  static const _trail = Interval(0.32, 1);
+
+  (double, double) get _span {
+    final t = _controller.value;
+    double lerp(double a, double b, Interval interval) =>
+        a +
+        (b - a) *
+            PageMotion.railIndicatorCurve.transform(interval.transform(t));
+    final down = _to.$1 > _from.$1;
+    return (
+      lerp(_from.$1, _to.$1, down ? _trail : _lead),
+      lerp(_from.$2, _to.$2, down ? _lead : _trail),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (PageAnimationScope.of(context) == PageAnimation.none) {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void didUpdateWidget(_SettingsNavIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index == widget.index) return;
+    final target = _SettingsNavMetrics.indicatorSpan(widget.index);
+    if (PageAnimationScope.of(context) == PageAnimation.none) {
+      _from = _to = target;
+      _controller.value = 1;
+      return;
+    }
+    _from = _span;
+    _to = target;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, _) {
+      final (top, bottom) = _span;
+      return Positioned(
+        left: 0,
+        top: top,
+        width: _SettingsNavMetrics.indicatorWidth,
+        height: bottom - top,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: widget.color,
+              shape: smoothShape(2),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _DesktopSettingsNavItem extends StatelessWidget {
+  const _DesktopSettingsNavItem({
+    super.key,
+    required this.group,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SettingsGroup group;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final shape = smoothShape(10);
+    final fill = selected
+        ? (dark ? Colors.white : Colors.black).withValues(
+            alpha: dark ? .085 : .06,
+          )
+        : Colors.transparent;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: FocusRing(
+        radius: 10,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          height: _SettingsNavMetrics.itemHeight,
+          decoration: ShapeDecoration(color: fill, shape: shape),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              splashFactory: NoSplash.splashFactory,
+              overlayColor: AppTheme.overlay(colors.onSurface),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  spacing: 11,
+                  children: [
+                    Icon(
+                      group.icon,
+                      size: 18,
+                      color: selected
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
+                    ),
+                    Expanded(
+                      child: Transform.translate(
+                        offset: const Offset(0, -1.0),
+                        child: Text(
+                          group.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selected
+                                ? colors.onSurface
+                                : colors.onSurface.withValues(alpha: .82),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

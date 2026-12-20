@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_scope.dart';
 import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 
@@ -8,21 +9,42 @@ class GroupCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainer,
-    shape: smoothShape(AppRadius.card),
-    clipBehavior: Clip.antiAlias,
-    child: ListTileTheme.merge(
-      titleTextStyle: Theme.of(context).textTheme.titleSmall,
-      child: Column(children: children),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final dark = colors.brightness == Brightness.dark;
+    final cardColor = !desktop
+        ? colors.surfaceContainer
+        : !dark
+        ? Colors.white
+        : colors.surface == Colors.black
+        ? const Color(0xFF18181B)
+        : Color.lerp(colors.surface, colors.surfaceContainer, .72)!;
+    final side = desktop
+        ? BorderSide(
+            color: (dark ? Colors.white : Colors.black).withValues(alpha: .075),
+          )
+        : BorderSide.none;
+    return Material(
+      color: cardColor,
+      shape: smoothShape(
+        desktop ? AppRadius.control : AppRadius.card,
+        side: side,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTileTheme.merge(
+        titleTextStyle: Theme.of(context).textTheme.titleSmall,
+        child: Column(children: children),
+      ),
+    );
+  }
 }
 
 class SettingsTile extends StatelessWidget {
   const SettingsTile({
     super.key,
     required this.title,
+    this.titleColor,
     this.subtitle,
     this.icon,
     this.value,
@@ -31,6 +53,7 @@ class SettingsTile extends StatelessWidget {
     this.enabled = true,
   });
   final String title;
+  final Color? titleColor;
   final String? subtitle;
   final IconData? icon;
   final String? value;
@@ -40,7 +63,92 @@ class SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (AppScope.formFactorOf(context) == FormFactor.window) {
+      return TileFocus(
+        builder: (focusNode) => InkWell(
+          focusNode: focusNode,
+          onTap: enabled ? onTap : null,
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: AppTheme.overlay(colors.onSurface),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 60),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              child: Row(
+                spacing: 14,
+                children: [
+                  if (icon != null)
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: ShapeDecoration(
+                        color: colors.surfaceContainerHighest,
+                        shape: smoothShape(9),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: 18,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        Text(
+                          title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                            color: !enabled
+                                ? colors.onSurfaceVariant
+                                : titleColor,
+                          ),
+                        ),
+                        if (subtitle case final subtitle?)
+                          Text(
+                            subtitle,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (trailing case final trailing?)
+                    trailing
+                  else if (value != null || onTap != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        if (value case final value?)
+                          Text(
+                            value,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: 13.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        if (onTap != null)
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return TileFocus(
       builder: (focusNode) => ListTile(
         focusNode: focusNode,
@@ -60,7 +168,7 @@ class SettingsTile extends StatelessWidget {
               ),
         titleTextStyle:
             ListTileTheme.of(context).titleTextStyle ??
-            Theme.of(context).textTheme.titleSmall,
+            theme.textTheme.titleSmall,
         title: Text(title),
         subtitle: subtitle == null ? null : Text(subtitle!),
         trailing:
@@ -74,8 +182,9 @@ class SettingsTile extends StatelessWidget {
                       if (value case final value?)
                         Text(
                           value,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: colors.onSurfaceVariant),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
                       if (onTap != null)
                         Icon(
