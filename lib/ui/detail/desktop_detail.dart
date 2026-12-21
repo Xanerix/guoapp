@@ -2528,7 +2528,6 @@ class _LeftAnchoredLayout extends SingleChildLayoutDelegate {
 class _TimelineStateNotifier extends ChangeNotifier {
   double lensCenter = 0;
   int windowStart = 0;
-  bool live = false;
   double? aimRatio;
   int? aimEpisodeNumber;
 
@@ -2562,10 +2561,10 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
   final _model = _TimelineStateNotifier();
   late final Ticker _ticker = createTicker(_onTick);
   Timer? _wheelSnapTimer;
-  double _velocity = 0;
-  double _lastX = 0;
-  int _lastMs = 0;
-  Duration _prevTick = Duration.zero;
+  double _snapFrom = 0;
+  double _snapTo = 0;
+  Duration _snapDuration = Duration.zero;
+  Curve _snapCurve = Curves.easeOutCubic;
   double _width = 1;
   bool _hovered = false;
   bool _dragging = false;
@@ -2589,7 +2588,8 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
   void didUpdateWidget(_EpisodeTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.dramaId != widget.dramaId ||
-        oldWidget.windowSize != widget.windowSize) {
+        oldWidget.windowSize != widget.windowSize ||
+        oldWidget.episodes.length != widget.episodes.length) {
       _stopMotion();
       _dragging = false;
       _model
@@ -2597,18 +2597,12 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
         ..lensCenter = _centerForWindow(widget.windowStart)
         ..aimRatio = null
         ..aimEpisodeNumber = null
-        ..live = false
         ..emit();
       return;
     }
-    if (oldWidget.windowStart != widget.windowStart && !_model.live) {
-      _model
-        ..windowStart = widget.windowStart
-        ..lensCenter = _centerForWindow(widget.windowStart)
-        ..emit();
-    } else if (oldWidget.currentIndex != widget.currentIndex ||
-        oldWidget.episodes.length != widget.episodes.length) {
-      _model.emit();
+    if (oldWidget.windowStart != widget.windowStart &&
+        widget.windowStart != _model.windowStart) {
+      syncSnap(widget.windowStart);
     }
   }
 
@@ -2626,14 +2620,12 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
     _model
       ..windowStart = start
       ..lensCenter = _centerForWindow(start)
-      ..live = false
       ..emit();
   }
 
   void _stopMotion() {
     if (_ticker.isActive) _ticker.stop();
     _wheelSnapTimer?.cancel();
-    _velocity = 0;
   }
 
   int _snapFor(double index) {
@@ -2664,16 +2656,10 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
     final ratio = (dx / _width).clamp(0.0, 1.0);
     final center = ratio * math.max(0, _total - 1);
     final idx = center.round().clamp(0, _total - 1);
-    final snapped = _snapFor(center);
-    final changed = snapped != _model.windowStart;
     _model
-      ..lensCenter = center
-      ..windowStart = snapped
       ..aimRatio = ratio
-      ..aimEpisodeNumber = widget.episodes[idx].number
-      ..live = true
-      ..emit();
-    if (changed) widget.onWindowChanged(snapped);
+      ..aimEpisodeNumber = widget.episodes[idx].number;
+    _moveLens(center);
   }
 
   void _onDragDown(DragDownDetails details) {
@@ -2684,92 +2670,67 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
   void _onDragStart(DragStartDetails details) {
     _stopMotion();
     if (!_dragging) setState(() => _dragging = true);
-    _lastX = details.localPosition.dx;
-    _lastMs = DateTime.now().millisecondsSinceEpoch;
-    _velocity = 0;
     _scrubToX(details.localPosition.dx);
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    if (!_dragging || _width <= 0) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final dx = details.localPosition.dx - _lastX;
-    final dt = math.max(1, now - _lastMs);
-    final delta = (dx / _width) * math.max(1, _total - 1);
-    final nextCenter = (_model.lensCenter + delta).clamp(
-      0.0,
-      math.max(0, _total - 1).toDouble(),
-    );
-    _velocity = delta / dt;
-    _lastX = details.localPosition.dx;
-    _lastMs = now;
-
-    final ratio = (details.localPosition.dx / _width).clamp(0.0, 1.0);
-    final aimIdx = (ratio * (_total - 1)).round().clamp(0, _total - 1);
-    final snapped = _snapFor(nextCenter);
-    final changed = snapped != _model.windowStart;
-
-    _model
-      ..lensCenter = nextCenter
-      ..windowStart = snapped
-      ..aimRatio = ratio
-      ..aimEpisodeNumber = widget.episodes[aimIdx].number
-      ..live = true
-      ..emit();
-    if (changed) widget.onWindowChanged(snapped);
+    if (_dragging) _scrubToX(details.localPosition.dx);
   }
 
-  void _onDragEnd() {
-    if (!_dragging) {
-      _finishSnap();
-      return;
-    }
+  void _onDragEnd(DragEndDetails details) {
+    if (!_dragging) return;
     setState(() => _dragging = false);
-    final reduced = Motion.of(context, Motion.medium) == Duration.zero;
-    if (reduced || _velocity.abs() <= 0.015) {
-      _finishSnap();
+    _finishSnap(velocity: details.primaryVelocity ?? 0);
+  }
+
+  void _onDragCancel() {
+    if (_dragging) setState(() => _dragging = false);
+    _finishSnap();
+  }
+
+  void _finishSnap({double velocity = 0}) {
+    if (_ticker.isActive || _total == 0) return;
+    _wheelSnapTimer?.cancel();
+    if (!_hovered) _clearAim();
+    final reduced = Motion.reduced(context);
+    final limit = widget.windowSize * .65;
+    final travel = reduced
+        ? 0.0
+        : (velocity * .05 / _width * (_total - 1)).clamp(-limit, limit);
+    final target = _snapFor(_model.lensCenter + travel);
+    _snapFrom = _model.lensCenter;
+    _snapTo = _centerForWindow(target);
+    final distance = _snapTo - _snapFrom;
+    if (reduced || distance.abs() < .001) {
+      _moveLens(_snapTo);
       return;
     }
-    _prevTick = Duration.zero;
+    final pages = (distance.abs() / widget.windowSize).clamp(0.0, 1.0);
+    _snapDuration = Duration(milliseconds: (140 + 80 * pages).round());
+    _snapCurve = velocity * distance > 0
+        ? Curves.easeOutCubic
+        : Curves.easeInOut;
     _ticker.start();
   }
 
   void _onTick(Duration elapsed) {
-    final dtMs = _prevTick == Duration.zero
-        ? 16.0
-        : (elapsed - _prevTick).inMicroseconds / 1000.0;
-    _prevTick = elapsed;
-    final clampedDt = dtMs.clamp(1.0, 32.0);
-    if (_velocity.abs() > 0.015) {
-      final nextCenter = (_model.lensCenter + _velocity * clampedDt).clamp(
-        0.0,
-        math.max(0, _total - 1).toDouble(),
-      );
-      _velocity *= math.pow(0.91, clampedDt / 16.0).toDouble();
-      final snapped = _snapFor(nextCenter);
-      final changed = snapped != _model.windowStart;
-      _model
-        ..lensCenter = nextCenter
-        ..windowStart = snapped
-        ..live = true
-        ..emit();
-      if (changed) widget.onWindowChanged(snapped);
-    } else {
+    final t = elapsed.inMicroseconds / _snapDuration.inMicroseconds;
+    if (t >= 1) {
       _ticker.stop();
-      _finishSnap();
+      _moveLens(_snapTo);
+      return;
     }
+    _moveLens(_snapFrom + (_snapTo - _snapFrom) * _snapCurve.transform(t));
   }
 
-  void _finishSnap() {
-    final target = _snapFor(_model.lensCenter);
-    final changed = target != _model.windowStart;
+  void _moveLens(double center) {
+    final snapped = _snapFor(center);
+    final changed = snapped != _model.windowStart;
     _model
-      ..windowStart = target
-      ..lensCenter = _centerForWindow(target)
-      ..live = false
+      ..lensCenter = center
+      ..windowStart = snapped
       ..emit();
-    if (changed) widget.onWindowChanged(target);
-    if (!_hovered) _clearAim();
+    if (changed) widget.onWindowChanged(snapped);
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
@@ -2783,19 +2744,13 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
       final stepScale = math.max(widget.windowSize * 0.65, _total * 0.05);
       final nextCenter = (_model.lensCenter + (delta / 120.0) * stepScale)
           .clamp(0.0, math.max(0, _total - 1).toDouble());
-      final snapped = _snapFor(nextCenter);
-      final changed = snapped != _model.windowStart;
       final idx = nextCenter.round().clamp(0, _total - 1);
       _model
-        ..lensCenter = nextCenter
-        ..windowStart = snapped
         ..aimRatio = _total > 1 ? idx / (_total - 1) : 0
-        ..aimEpisodeNumber = widget.episodes[idx].number
-        ..live = true
-        ..emit();
-      if (changed) widget.onWindowChanged(snapped);
+        ..aimEpisodeNumber = widget.episodes[idx].number;
+      _moveLens(nextCenter);
 
-      _wheelSnapTimer = Timer(const Duration(milliseconds: 170), () {
+      _wheelSnapTimer = Timer(const Duration(milliseconds: 100), () {
         if (!mounted) return;
         _finishSnap();
       });
@@ -2876,8 +2831,8 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
                       onHorizontalDragDown: _onDragDown,
                       onHorizontalDragStart: _onDragStart,
                       onHorizontalDragUpdate: _onDragUpdate,
-                      onHorizontalDragEnd: (_) => _onDragEnd(),
-                      onHorizontalDragCancel: _onDragEnd,
+                      onHorizontalDragEnd: _onDragEnd,
+                      onHorizontalDragCancel: _onDragCancel,
                       onTapUp: (_) => _finishSnap(),
                       child: DecoratedBox(
                         position: DecorationPosition.foreground,
@@ -3008,7 +2963,7 @@ class _TimelinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final total = episodes.length;
-    if (total <= 0 || size.width < 10 || size.height < 10) return;
+    if (total <= 0 || size.width < 26 || size.height < 10) return;
 
     final w = size.width;
     final h = size.height;
@@ -3019,50 +2974,31 @@ class _TimelinePainter extends CustomPainter {
     final winStart = model.windowStart;
     final winEnd = math.min(total, winStart + windowSize);
 
-    final double lensLeft;
-    final double lensW;
-    if (model.live) {
-      lensW = math.max(26.0, (windowSize / total) * w).clamp(26.0, w);
-      final idealLeft = ((model.lensCenter + 0.5) / total) * w - lensW / 2;
-      lensLeft = idealLeft.clamp(0.0, math.max(0.0, w - lensW));
-    } else {
-      final rawLeft = (winStart / total) * w;
-      final rawRight = (winEnd / total) * w;
-      lensW = math.max(26.0, rawRight - rawLeft).clamp(26.0, w);
-      final center = (rawLeft + rawRight) / 2;
-      lensLeft = (center - lensW / 2).clamp(0.0, math.max(0.0, w - lensW));
-    }
+    final lastStart = ((total - 1) ~/ windowSize) * windowSize;
+    final lastSize = total - lastStart;
+    final center = model.lensCenter + .5;
+    final lastFraction =
+        ((center - (lastStart - windowSize / 2)) /
+                ((windowSize + lastSize) / 2))
+            .clamp(0.0, 1.0);
+    final span = windowSize + (lastSize - windowSize) * lastFraction;
+    final lensW = (span / total * w).clamp(26.0, w);
+    final lensLeft = (center / total * w - lensW / 2).clamp(0.0, w - lensW);
     final lensRect = Rect.fromLTWH(lensLeft, 0, lensW, h);
-
-    canvas.drawRect(
-      lensRect,
+    final lens = RSuperellipse.fromRectAndRadius(
+      lensRect.deflate(.5),
+      const Radius.circular(DesktopTokens.controlRadius - .5),
+    );
+    canvas.drawRSuperellipse(
+      lens,
+      Paint()..color = colors.primary.withValues(alpha: dark ? .16 : .11),
+    );
+    canvas.drawRSuperellipse(
+      lens,
       Paint()
-        ..color = colors.primary.withValues(
-          alpha: model.live ? (dark ? .22 : .18) : (dark ? .15 : .11),
-        ),
-    );
-    final lensBorder = Paint()
-      ..color = colors.primary.withValues(alpha: dark ? .72 : .65)
-      ..strokeWidth = 1;
-    canvas.drawLine(
-      Offset(lensLeft + 0.5, 0),
-      Offset(lensLeft + 0.5, h),
-      lensBorder,
-    );
-    canvas.drawLine(
-      Offset(lensLeft + lensW - 0.5, 0),
-      Offset(lensLeft + lensW - 0.5, h),
-      lensBorder,
-    );
-    canvas.drawLine(
-      Offset(lensLeft, 0.5),
-      Offset(lensLeft + lensW, 0.5),
-      lensBorder,
-    );
-    canvas.drawLine(
-      Offset(lensLeft, h - 0.5),
-      Offset(lensLeft + lensW, h - 0.5),
-      lensBorder,
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = colors.primary.withValues(alpha: dark ? .68 : .62),
     );
 
     canvas.drawRect(
