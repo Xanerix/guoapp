@@ -413,13 +413,13 @@ class _DesktopColorSwatch extends StatelessWidget {
         ThemeData.estimateBrightnessForColor(swatch) == Brightness.dark
         ? Colors.white
         : Colors.black;
-    final shape = smoothShape(10);
+    final shape = smoothShape(AppRadius.item);
     return Semantics(
       selected: selected,
       button: true,
       label: color.label,
       child: FocusRing(
-        radius: 10,
+        radius: AppRadius.item,
         child: Material(
           color: selected
               ? colors.onSurface.withValues(

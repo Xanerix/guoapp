@@ -352,7 +352,6 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
     if (AppScope.formFactorOf(context) == FormFactor.window) {
       final dark = colors.brightness == Brightness.dark;
       final border = SmoothInputBorder(
-        radius: 9,
         borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
       );
       Widget field({
@@ -398,8 +397,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
               ),
               enabledBorder: border,
               disabledBorder: border,
-              focusedBorder: SmoothInputBorder(
-                radius: 9,
+              focusedBorder: border.copyWith(
                 borderSide: BorderSide(
                   color: colors.primary.withValues(alpha: .7),
                 ),

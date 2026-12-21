@@ -411,7 +411,6 @@ class _WordsDialogState extends State<_WordsDialog> {
     if (AppScope.formFactorOf(context) == FormFactor.window) {
       final dark = colors.brightness == Brightness.dark;
       final border = SmoothInputBorder(
-        radius: 9,
         borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
       );
       return DesktopSettingsDialogFrame(
@@ -450,8 +449,7 @@ class _WordsDialogState extends State<_WordsDialog> {
                           vertical: 9,
                         ),
                         enabledBorder: border,
-                        focusedBorder: SmoothInputBorder(
-                          radius: 9,
+                        focusedBorder: border.copyWith(
                           borderSide: BorderSide(
                             color: colors.primary.withValues(alpha: .7),
                           ),
@@ -494,7 +492,7 @@ class _WordsDialogState extends State<_WordsDialog> {
                   decoration: ShapeDecoration(
                     color: desktopSettingsCardColor(colors),
                     shape: smoothShape(
-                      10,
+                      AppRadius.item,
                       side: BorderSide(
                         color: desktopSettingsBorderColor(colors),
                       ),

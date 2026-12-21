@@ -155,7 +155,7 @@ class _DiaryViewState extends State<DiaryView> {
                         : colors.surfaceContainer,
                     shape: desktop
                         ? smoothShape(
-                            12,
+                            AppRadius.item,
                             side: BorderSide(
                               color: focusVisible(_focused)
                                   ? colors.primary

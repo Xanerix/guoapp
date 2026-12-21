@@ -18,6 +18,10 @@ Future<T?> showDesktopDialog<T>(
   bool useRootNavigator = true,
 }) {
   final dark = Theme.of(context).brightness == Brightness.dark;
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context, rootNavigator: useRootNavigator).context,
+  );
   return showGeneralDialog<T>(
     context: context,
     useRootNavigator: useRootNavigator,
@@ -27,7 +31,7 @@ Future<T?> showDesktopDialog<T>(
         : null,
     barrierColor: Colors.black.withValues(alpha: dark ? .48 : .26),
     transitionDuration: Duration.zero,
-    pageBuilder: (context, _, _) => builder(context),
+    pageBuilder: (context, _, _) => themes.wrap(Builder(builder: builder)),
   );
 }
 
@@ -219,11 +223,10 @@ class DesktopKeyCap extends StatelessWidget {
   }
 }
 
-Color desktopSettingsLeftSurface(ColorScheme colors) {
-  if (colors.brightness != Brightness.dark) return const Color(0xFFF3F4F7);
-  if (colors.surface == Colors.black) return const Color(0xFF161618);
-  return Color.lerp(colors.surface, colors.surfaceContainer, .55)!;
-}
+Color desktopSettingsLeftSurface(ColorScheme colors) =>
+    colors.brightness == Brightness.dark
+    ? const Color(0xFF161618)
+    : const Color(0xFFF3F4F7);
 
 Color desktopSettingsRightSurface(ColorScheme colors) {
   if (colors.brightness != Brightness.dark) return const Color(0xFFF9FAFC);
@@ -339,7 +342,7 @@ Future<T?> showOptionDialog<T>(
                             alpha: dark ? .09 : .06,
                           )
                         : Colors.transparent,
-                    shape: smoothShape(9),
+                    shape: smoothShape(AppRadius.control),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       focusNode: focusNode,
@@ -625,7 +628,7 @@ class _ValueTileState<T> extends State<ValueTile<T>> {
                 ? Colors.white.withValues(alpha: _open ? .06 : .035)
                 : Colors.black.withValues(alpha: _open ? .04 : .025),
             shape: smoothShape(
-              9,
+              AppRadius.control,
               side: BorderSide(color: borderColor, width: _open ? 1.15 : 1),
             ),
             shadows: _open
@@ -784,7 +787,7 @@ class _DesktopDropdownPanel<T> extends StatelessWidget {
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final shape = smoothShape(
-      10,
+      AppRadius.item,
       side: BorderSide(
         color: (dark ? Colors.white : Colors.black).withValues(
           alpha: dark ? .12 : .09,
@@ -795,7 +798,7 @@ class _DesktopDropdownPanel<T> extends StatelessWidget {
 
     return DecoratedBox(
       decoration: ShapeDecoration(
-        shape: smoothShape(10),
+        shape: shape.copyWith(side: BorderSide.none),
         shadows: [
           BoxShadow(
             color: Colors.black.withValues(alpha: dark ? .45 : .14),
@@ -853,7 +856,7 @@ class _DesktopDropdownItem<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final itemShape = smoothShape(7);
+    final itemShape = smoothShape(9);
     final selectedFill = (dark ? Colors.white : Colors.black).withValues(
       alpha: dark ? .10 : .06,
     );

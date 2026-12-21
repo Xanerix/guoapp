@@ -13,6 +13,9 @@ class GroupCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final dark = colors.brightness == Brightness.dark;
+    final localTheme = desktop
+        ? context.dependOnInheritedWidgetOfExactType<CardTheme>()?.data
+        : null;
     final cardColor = !desktop
         ? colors.surfaceContainer
         : !dark
@@ -26,11 +29,10 @@ class GroupCard extends StatelessWidget {
           )
         : BorderSide.none;
     return Material(
-      color: cardColor,
-      shape: smoothShape(
-        desktop ? AppRadius.control : AppRadius.card,
-        side: side,
-      ),
+      color: localTheme?.color ?? cardColor,
+      shape:
+          localTheme?.shape ??
+          smoothShape(desktop ? AppRadius.control : AppRadius.card, side: side),
       clipBehavior: Clip.antiAlias,
       child: ListTileTheme.merge(
         titleTextStyle: Theme.of(context).textTheme.titleSmall,

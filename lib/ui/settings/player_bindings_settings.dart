@@ -313,7 +313,7 @@ class _InputDialogState extends State<_InputDialog> {
                   decoration: ShapeDecoration(
                     color: desktopSettingsCardColor(colors),
                     shape: smoothShape(
-                      12,
+                      AppRadius.item,
                       side: BorderSide(
                         color: _error != null
                             ? colors.error.withValues(alpha: .6)
@@ -403,7 +403,7 @@ class _SlotCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final shape = smoothShape(
-      11,
+      AppRadius.item,
       side: BorderSide(
         color: selected
             ? colors.primary.withValues(alpha: .7)

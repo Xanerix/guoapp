@@ -178,6 +178,16 @@ abstract final class AppTheme {
         return null;
       });
 
+  static ColorScheme pureBlackSurfaces(ColorScheme scheme) => scheme.copyWith(
+    surface: Colors.black,
+    surfaceDim: Colors.black,
+    surfaceContainerLowest: Colors.black,
+    surfaceContainerLow: const Color(0xFF0B0B0B),
+    surfaceContainer: const Color(0xFF121212),
+    surfaceContainerHigh: const Color(0xFF1A1A1A),
+    surfaceContainerHighest: const Color(0xFF242424),
+  );
+
   static ThemeData build(
     Color seed,
     Brightness brightness, {
@@ -219,17 +229,7 @@ abstract final class AppTheme {
       error: dark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
       onError: dark ? const Color(0xFF2B0E0E) : Colors.white,
     );
-    if (pureBlack && dark) {
-      scheme = scheme.copyWith(
-        surface: Colors.black,
-        surfaceDim: Colors.black,
-        surfaceContainerLowest: Colors.black,
-        surfaceContainerLow: const Color(0xFF0B0B0B),
-        surfaceContainer: const Color(0xFF121212),
-        surfaceContainerHigh: const Color(0xFF1A1A1A),
-        surfaceContainerHighest: const Color(0xFF242424),
-      );
-    }
+    if (pureBlack && dark) scheme = pureBlackSurfaces(scheme);
     final field = dark ? const Color(0xFF303135) : const Color(0xFFF1F3F6);
     final hover = dark ? const Color(0xFF37383C) : const Color(0xFFE9ECF0);
     final disabled = dark ? const Color(0xFF6E727A) : const Color(0xFFA7B1BE);

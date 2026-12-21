@@ -132,7 +132,7 @@ class _BossKeyDialogState extends State<_BossKeyDialog> {
                 decoration: ShapeDecoration(
                   color: desktopSettingsCardColor(colors),
                   shape: smoothShape(
-                    12,
+                    AppRadius.item,
                     side: BorderSide(
                       color: colors.primary.withValues(alpha: .35),
                     ),

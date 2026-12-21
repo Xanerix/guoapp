@@ -31,13 +31,49 @@ Future<void> openSettings(
       AppScope.roomyOf(context)) {
     return showDesktopDialog<void>(
       context,
-      builder: (_) =>
-          _DesktopSettingsDialog(store: store, initialGroup: initialGroup),
+      builder: (context) => _settingsTheme(
+        context,
+        _DesktopSettingsDialog(store: store, initialGroup: initialGroup),
+      ),
     );
   }
   return Navigator.of(context, rootNavigator: true).push<void>(
     MaterialPageRoute(
-      builder: (_) => SettingsPage(store: store, initialGroup: initialGroup),
+      builder: (context) => _settingsTheme(
+        context,
+        SettingsPage(store: store, initialGroup: initialGroup),
+      ),
+    ),
+  );
+}
+
+Widget _settingsTheme(BuildContext context, Widget child) {
+  if (AppScope.formFactorOf(context) != FormFactor.window) return child;
+  final theme = Theme.of(context);
+  final dark = theme.brightness == Brightness.dark;
+  final colors = dark
+      ? AppTheme.pureBlackSurfaces(theme.colorScheme)
+      : theme.colorScheme;
+  return Theme(
+    data: dark
+        ? theme.copyWith(
+            colorScheme: colors,
+            scaffoldBackgroundColor: colors.surface,
+            canvasColor: colors.surfaceContainer,
+            appBarTheme: theme.appBarTheme.copyWith(
+              backgroundColor: colors.surface,
+            ),
+          )
+        : theme,
+    child: CardTheme(
+      data: CardTheme.of(context).copyWith(
+        color: desktopSettingsCardColor(colors),
+        shape: smoothShape(
+          18,
+          side: BorderSide(color: desktopSettingsBorderColor(colors)),
+        ),
+      ),
+      child: child,
     ),
   );
 }
@@ -67,7 +103,10 @@ Widget usersPage(BuildContext context, LocalStore store) =>
       );
 
 Future<void> openNetworkSettings(BuildContext context, LocalStore store) =>
-    openPage<void>(context, (_) => _NetworkSettingsPage(store: store));
+    openPage<void>(
+      context,
+      (context) => _settingsTheme(context, _NetworkSettingsPage(store: store)),
+    );
 
 class _NetworkSettingsPage extends StatefulWidget {
   const _NetworkSettingsPage({required this.store});
@@ -116,9 +155,12 @@ class _NetworkSettingsPageState extends State<_NetworkSettingsPage> {
 void _openFullPage(BuildContext context, String title, WidgetBuilder body) =>
     openPage<void>(
       context,
-      (context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: body(context),
+      (context) => _settingsTheme(
+        context,
+        Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: body(context),
+        ),
       ),
     );
 
@@ -319,12 +361,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _openGroup(SettingsGroup group) => openPage<void>(
     context,
-    (context) => Scaffold(
-      appBar: AppBar(title: Text(group.label)),
-      body: ListView(
-        dragStartBehavior: AppScope.dragStartOf(context),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [_section(group)],
+    (context) => _settingsTheme(
+      context,
+      Scaffold(
+        appBar: AppBar(title: Text(group.label)),
+        body: ListView(
+          dragStartBehavior: AppScope.dragStartOf(context),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [_section(group)],
+        ),
       ),
     ),
   );
@@ -410,7 +455,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       final labelWidth = (englishActive ? 94 : 32) * scale;
                       final compact =
                           box.maxWidth < groups.length * (labelWidth + 52);
-                      final radius = BorderRadius.circular(14);
+                      final radius = BorderRadius.circular(AppRadius.item);
+                      final shape =
+                          AppScope.formFactorOf(context) == FormFactor.window
+                          ? smoothShape(AppRadius.item)
+                          : RoundedRectangleBorder(borderRadius: radius);
                       const inset = 4.0;
                       const weight = 2.0;
                       final scrollable =
@@ -435,9 +484,9 @@ class _SettingsPageState extends State<SettingsPage> {
                           inset,
                           weight,
                         ),
-                        indicator: BoxDecoration(
+                        indicator: ShapeDecoration(
                           color: colors.primaryContainer,
-                          borderRadius: radius,
+                          shape: shape,
                         ),
                         labelColor: colors.onPrimaryContainer,
                         unselectedLabelColor: colors.onSurfaceVariant,
@@ -452,7 +501,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 selected: _group == group,
                                 compact: compact,
                                 scrollable: scrollable,
-                                radius: radius,
+                                shape: shape,
                               ),
                             ),
                         ],
@@ -577,14 +626,14 @@ class _SettingsTabLabel extends StatefulWidget {
     required this.selected,
     required this.compact,
     required this.scrollable,
-    required this.radius,
+    required this.shape,
   });
 
   final SettingsGroup group;
   final bool selected;
   final bool compact;
   final bool scrollable;
-  final BorderRadius radius;
+  final ShapeBorder shape;
 
   @override
   State<_SettingsTabLabel> createState() => _SettingsTabLabelState();
@@ -603,11 +652,11 @@ class _SettingsTabLabelState extends State<_SettingsTabLabel> {
         width: widget.scrollable ? null : double.infinity,
         height: double.infinity,
         padding: EdgeInsets.symmetric(horizontal: widget.scrollable ? 10 : 0),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: _hovered && !widget.selected
               ? colors.onSurface.withValues(alpha: .08)
               : null,
-          borderRadius: widget.radius,
+          shape: widget.shape,
         ),
         child: Flex(
           direction: widget.compact ? Axis.vertical : Axis.horizontal,
@@ -920,7 +969,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final borderSide = BorderSide(color: desktopSettingsBorderColor(colors));
-    final border = SmoothInputBorder(radius: 9, borderSide: borderSide);
+    final border = SmoothInputBorder(borderSide: borderSide);
     return SizedBox(
       height: 34,
       child: TextField(
@@ -944,8 +993,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
               : Colors.white.withValues(alpha: .85),
           hoverColor: Colors.transparent,
           enabledBorder: border,
-          focusedBorder: SmoothInputBorder(
-            radius: 9,
+          focusedBorder: border.copyWith(
             borderSide: BorderSide(
               color: colors.primary.withValues(alpha: .65),
             ),
@@ -1061,7 +1109,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
         shadowColor: Colors.black.withValues(alpha: dark ? .65 : .22),
         surfaceTintColor: Colors.transparent,
         shape: smoothShape(
-          18,
+          AppRadius.card,
           side: BorderSide(
             color: (dark ? Colors.white : Colors.black).withValues(
               alpha: dark ? .10 : .08,
@@ -1143,7 +1191,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                             padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
                             child: InkWell(
                               onTap: () => _select(SettingsGroup.about),
-                              customBorder: smoothShape(8),
+                              customBorder: smoothShape(AppRadius.control),
                               splashFactory: NoSplash.splashFactory,
                               overlayColor: AppTheme.overlay(colors.onSurface),
                               child: Padding(
@@ -1176,7 +1224,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                                           color: colors.onSurface.withValues(
                                             alpha: dark ? .08 : .06,
                                           ),
-                                          shape: smoothShape(6),
+                                          shape: smoothShape(AppRadius.tag),
                                         ),
                                         child: Text(
                                           'v$version',
@@ -1445,7 +1493,7 @@ class _DesktopSettingsNavItem extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final shape = smoothShape(10);
+    final shape = smoothShape(AppRadius.item);
     final fill = selected
         ? (dark ? Colors.white : Colors.black).withValues(
             alpha: dark ? .085 : .06,
@@ -1455,7 +1503,7 @@ class _DesktopSettingsNavItem extends StatelessWidget {
       selected: selected,
       button: true,
       child: FocusRing(
-        radius: 10,
+        radius: AppRadius.item,
         child: Container(
           height: _SettingsNavMetrics.itemHeight,
           decoration: ShapeDecoration(color: fill, shape: shape),

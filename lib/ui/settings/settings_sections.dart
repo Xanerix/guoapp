@@ -1322,7 +1322,6 @@ class _ProxyDialogState extends State<_ProxyDialog> {
       final colors = Theme.of(context).colorScheme;
       final dark = colors.brightness == Brightness.dark;
       final border = SmoothInputBorder(
-        radius: 9,
         borderSide: BorderSide(color: desktopSettingsBorderColor(colors)),
       );
       return DesktopSettingsDialogFrame(
@@ -1355,8 +1354,7 @@ class _ProxyDialogState extends State<_ProxyDialog> {
                   vertical: 11,
                 ),
                 enabledBorder: border,
-                focusedBorder: SmoothInputBorder(
-                  radius: 9,
+                focusedBorder: border.copyWith(
                   borderSide: BorderSide(
                     color: colors.primary.withValues(alpha: .7),
                   ),
