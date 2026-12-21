@@ -16,10 +16,10 @@ import 'motion/motion_widgets.dart';
 (int, double, double) desktopGridMetrics(
   double width, {
   bool progress = false,
+  double columnStride = 164.0,
 }) {
   const gap = 18.0;
-  final target = progress ? 164.0 : 196.0;
-  final columns = math.max(2, ((width + gap) / target).floor());
+  final columns = math.max(2, ((width + gap) / columnStride).floor());
   return (columns, gap, progress ? 22.0 : 24.0);
 }
 

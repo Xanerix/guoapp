@@ -95,7 +95,10 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final contentWidth = math.max(0.0, constraints.maxWidth - inset * 2);
-        final (columns, gap, _) = desktopGridMetrics(contentWidth);
+        final (columns, gap, _) = desktopGridMetrics(
+          contentWidth,
+          columnStride: 196,
+        );
         final tileWidth = (contentWidth - gap * (columns - 1)) / columns;
         final cardWidth = tileWidth * 2 + gap;
         const cardHeight = 158.0;

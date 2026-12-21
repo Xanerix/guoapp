@@ -674,6 +674,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _tap(tab);
       },
       selected: active == null && _tab == tab,
+      startsGroup: window && tab == AppTab.follow,
       selectedIcon: tab.selectedIcon,
       badge: !window && tab == AppTab.mine ? _downloads : null,
     );
@@ -684,12 +685,14 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       IconData icon,
       WidgetBuilder builder, {
       DownloadOverview? badge,
+      bool pinToBottom = false,
     }) => _RailDestination(
       name,
       label,
       icon,
       () => _openRailPage(name, builder),
       selected: active == name,
+      pinToBottom: pinToBottom,
       badge: badge,
     );
     return [
@@ -733,6 +736,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           source.isEmpty ? tr('切换站源') : SourceSite.byId(source).name,
           Icons.swap_horiz_rounded,
           (_) => SourceSwitchPage(store: store, onSelected: _showSourceHome),
+          pinToBottom: true,
         ),
       if (store.profile.admin)
         page(
@@ -740,6 +744,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           tr('模块'),
           Icons.extension_outlined,
           (_) => ModulesPage(store: store),
+          pinToBottom: true,
         ),
       page(
         'users',
@@ -762,10 +767,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ],
     );
     final inset = MediaQuery.paddingOf(context).left;
+    final metrics = window ? _RailMetrics.desktop : _RailMetrics.tablet;
     final edge =
-        inset +
-        _RailMetrics.compactWidth +
-        (expanded ? _RailMetrics.labelWidth : 0);
+        inset + (expanded ? metrics.expandedWidth : metrics.compactWidth);
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
@@ -790,7 +794,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
             width: edge,
             child: _SideBar(
               destinations: destinations,
-              pinUser: window,
+              metrics: metrics,
               expanded: expanded,
               onSettings: window
                   ? () => openSettings(context, widget.store)
@@ -974,6 +978,8 @@ class _RailDestination {
     this.icon,
     this.onTap, {
     this.selected = false,
+    this.startsGroup = false,
+    this.pinToBottom = false,
     this.selectedIcon,
     this.badge,
   });
@@ -983,6 +989,8 @@ class _RailDestination {
   final IconData icon;
   final VoidCallback onTap;
   final bool selected;
+  final bool startsGroup;
+  final bool pinToBottom;
   final IconData? selectedIcon;
   final DownloadOverview? badge;
 }
@@ -990,43 +998,26 @@ class _RailDestination {
 class _SideBar extends StatelessWidget {
   const _SideBar({
     required this.destinations,
-    required this.pinUser,
+    required this.metrics,
     required this.expanded,
     this.onSettings,
     this.onToggle,
   });
 
   final List<_RailDestination> destinations;
-  final bool pinUser;
+  final _RailMetrics metrics;
   final bool expanded;
   final VoidCallback? onSettings;
   final VoidCallback? onToggle;
 
-  Widget _items(BuildContext context, List<_RailDestination> items) {
-    final selected = items.indexWhere((d) => d.selected);
-    return Stack(
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final d in items)
-              _RailItem(destination: d, expanded: expanded),
-          ],
-        ),
-        if (selected >= 0)
-          _RailIndicator(
-            index: selected,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final pinUser = metrics == _RailMetrics.desktop;
     final items = pinUser
-        ? destinations.sublist(0, destinations.length - 1)
+        ? destinations.take(destinations.length - 1)
         : destinations;
+    final mainItems = items.where((item) => !item.pinToBottom);
+    final bottomItems = items.where((item) => item.pinToBottom);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: ColoredBox(
@@ -1044,13 +1035,41 @@ class _SideBar extends StatelessWidget {
                   const SizedBox(height: 12),
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: EdgeInsets.only(
-                      top: pinUser ? 16 - _RailMetrics.itemGap : 4,
-                      bottom: 4,
+                    padding: EdgeInsets.fromLTRB(
+                      _RailMetrics.horizontalPadding,
+                      metrics.listTop,
+                      _RailMetrics.horizontalPadding,
+                      4,
                     ),
-                    child: _items(context, items),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (index, item) in mainItems.indexed) ...[
+                          if (index > 0 && item.startsGroup)
+                            const SizedBox(height: _RailMetrics.groupSpacing),
+                          _RailItem(
+                            destination: item,
+                            expanded: expanded,
+                            metrics: metrics,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
+                for (final item in bottomItems)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _RailMetrics.horizontalPadding,
+                    ),
+                    child: _RailItem(
+                      destination: item,
+                      expanded: expanded,
+                      metrics: metrics,
+                    ),
+                  ),
+                if (bottomItems.isNotEmpty)
+                  const SizedBox(height: _RailMetrics.groupSpacing),
                 if (pinUser)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -1082,224 +1101,37 @@ class _UserSettingsFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = Theme.of(context).colorScheme;
-    final selected = user.selected;
-    final shape = smoothShape(AppRadius.item);
-    final selectedColor = palette.accentOn(palette.surface);
-    final iconColor = selected ? palette.primary : palette.onSurfaceVariant;
-
-    if (!expanded) {
-      return Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: _RailMetrics.horizontalPadding,
-              vertical: _RailMetrics.itemGap,
-            ),
-            child: Column(
-              children: [
-                _footerTile(
-                  context,
-                  shape: shape,
-                  selected: selected,
-                  background: selected
-                      ? selectedColor
-                      : selectedColor.withAlpha(0),
-                  overlayColor: palette.onSurface,
-                  onTap: user.onTap,
-                  key: ValueKey('nav-${user.name}'),
-                  child: Icon(
-                    selected ? user.selectedIcon ?? user.icon : user.icon,
-                    color: iconColor,
-                    size: 24,
-                  ),
-                  tooltip: user.label,
-                ),
-                if (onSettings case final open?)
-                  _footerTile(
-                    context,
-                    shape: shape,
-                    selected: false,
-                    background: selectedColor.withAlpha(0),
-                    overlayColor: palette.onSurface,
-                    onTap: open,
-                    key: const ValueKey('nav-settings'),
-                    child: Icon(
-                      Icons.settings_outlined,
-                      color: palette.onSurfaceVariant,
-                      size: 22,
-                    ),
-                    tooltip: tr('设置'),
-                  ),
-              ],
-            ),
-          ),
-          if (selected) _RailIndicator(index: 0, color: palette.primary),
-        ],
-      );
-    }
-
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: _RailMetrics.horizontalPadding,
-            vertical: _RailMetrics.itemGap,
-          ),
-          child: Row(
-            spacing: 6,
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: selected,
-                  label: user.label,
-                  onTap: user.onTap,
-                  excludeSemantics: true,
-                  child: FocusRing(
-                    radius: AppRadius.item,
-                    child: Container(
-                      height: _RailMetrics.itemHeight,
-                      decoration: ShapeDecoration(
-                        color: selected
-                            ? selectedColor
-                            : selectedColor.withAlpha(0),
-                        shape: shape,
-                      ),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          key: ValueKey('nav-${user.name}'),
-                          onTap: user.onTap,
-                          customBorder: shape,
-                          splashFactory: NoSplash.splashFactory,
-                          overlayColor: AppTheme.overlay(palette.onSurface),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: _RailMetrics.iconWidth,
-                                child: Center(
-                                  child: Icon(
-                                    selected
-                                        ? user.selectedIcon ?? user.icon
-                                        : user.icon,
-                                    color: iconColor,
-                                    size: 24,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 10),
-                                  child: DefaultTextStyle(
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge!
-                                        .copyWith(
-                                          color: selected
-                                              ? palette.primary
-                                              : palette.onSurface,
-                                          fontWeight: selected
-                                              ? FontWeight.w600
-                                              : FontWeight.w500,
-                                        ),
-                                    child: Text(
-                                      user.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (onSettings case final open?)
-                Tooltip(
-                  message: tr('设置'),
-                  excludeFromSemantics: true,
-                  child: Semantics(
-                    button: true,
-                    label: tr('设置'),
-                    onTap: open,
-                    excludeSemantics: true,
-                    child: FocusRing(
-                      radius: AppRadius.item,
-                      child: SizedBox.square(
-                        dimension: _RailMetrics.itemHeight,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: InkWell(
-                            key: const ValueKey('nav-settings'),
-                            onTap: open,
-                            customBorder: shape,
-                            splashFactory: NoSplash.splashFactory,
-                            overlayColor: AppTheme.overlay(palette.onSurface),
-                            child: Center(
-                              child: Icon(
-                                Icons.settings_outlined,
-                                color: palette.onSurfaceVariant,
-                                size: 22,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (selected) _RailIndicator(index: 0, color: palette.primary),
-      ],
+    const metrics = _RailMetrics.desktop;
+    final account = _RailItem(
+      destination: user,
+      expanded: expanded,
+      metrics: metrics,
     );
-  }
-
-  Widget _footerTile(
-    BuildContext context, {
-    required ShapeBorder shape,
-    required bool selected,
-    required Color background,
-    required Color overlayColor,
-    required VoidCallback onTap,
-    required Key key,
-    required Widget child,
-    required String tooltip,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      excludeFromSemantics: true,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: tooltip,
-        onTap: onTap,
-        excludeSemantics: true,
-        child: FocusRing(
-          radius: AppRadius.item,
-          child: Container(
-            width: _RailMetrics.iconWidth,
-            height: _RailMetrics.itemHeight,
-            decoration: ShapeDecoration(color: background, shape: shape),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: key,
-                onTap: onTap,
-                customBorder: shape,
-                splashFactory: NoSplash.splashFactory,
-                overlayColor: AppTheme.overlay(overlayColor),
-                child: Center(child: child),
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: _RailMetrics.horizontalPadding,
+      ),
+      child: Flex(
+        direction: expanded ? Axis.horizontal : Axis.vertical,
+        mainAxisSize: MainAxisSize.min,
+        spacing: expanded ? 6 : 0,
+        children: [
+          if (expanded) Expanded(child: account) else account,
+          if (onSettings case final open?)
+            SizedBox(
+              width: expanded ? metrics.itemHeight : metrics.iconWidth,
+              child: _RailItem(
+                destination: _RailDestination(
+                  'settings',
+                  tr('设置'),
+                  Icons.settings_outlined,
+                  open,
+                ),
+                expanded: false,
+                metrics: metrics,
               ),
             ),
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -1318,7 +1150,7 @@ class _RailHeader extends StatelessWidget {
       child: Align(
         alignment: Alignment.centerLeft,
         child: SizedBox(
-          width: _RailMetrics.compactWidth,
+          width: _RailMetrics.tablet.compactWidth,
           child: Center(
             child: FocusRing(
               radius: AppRadius.control,
@@ -1336,61 +1168,109 @@ class _RailHeader extends StatelessWidget {
   }
 }
 
-abstract final class _RailMetrics {
-  static const double compactWidth = 80;
-  static const double labelWidth = 232 - compactWidth;
-  static const double iconWidth = compactWidth - 2 * horizontalPadding;
-  static const double itemHeight = 52;
-  static const double itemGap = 3;
+enum _RailMetrics {
+  desktop(
+    expandedWidth: 208,
+    compactWidth: 72,
+    itemHeight: 46,
+    iconSize: 22,
+    indicatorHeight: 18,
+  ),
+  tablet(
+    expandedWidth: 232,
+    compactWidth: 80,
+    itemHeight: 52,
+    iconSize: 24,
+    indicatorHeight: 20,
+  );
+
+  const _RailMetrics({
+    required this.expandedWidth,
+    required this.compactWidth,
+    required this.itemHeight,
+    required this.iconSize,
+    required this.indicatorHeight,
+  });
+
   static const double horizontalPadding = 12;
-  static const double indicatorHeight = 20;
+  static const double itemGap = 3;
+  static const double groupSpacing = 20 - itemGap * 2;
   static const double indicatorWidth = 3;
 
-  static const double extent = itemHeight + itemGap * 2;
+  final double expandedWidth;
+  final double compactWidth;
+  final double itemHeight;
+  final double iconSize;
+  final double indicatorHeight;
 
-  static (double, double) indicatorSpan(int index) {
-    final center = index * extent + itemGap + itemHeight / 2;
-    return (center - indicatorHeight / 2, center + indicatorHeight / 2);
-  }
+  double get iconWidth => compactWidth - 2 * horizontalPadding;
+  double get listTop => this == desktop
+      ? DesktopTokens.headerTop +
+            (DesktopTokens.headerHeight - itemHeight) / 2 -
+            itemGap
+      : 4;
 }
 
-class _RailItem extends StatelessWidget {
-  const _RailItem({required this.destination, required this.expanded});
+class _RailItem extends StatefulWidget {
+  const _RailItem({
+    required this.destination,
+    required this.expanded,
+    required this.metrics,
+  });
 
   final _RailDestination destination;
   final bool expanded;
+  final _RailMetrics metrics;
+
+  @override
+  State<_RailItem> createState() => _RailItemState();
+}
+
+class _RailItemState extends State<_RailItem> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
+    final destination = widget.destination;
+    final metrics = widget.metrics;
+    final desktop = metrics == _RailMetrics.desktop;
     final selected = destination.selected;
-    final onTap = destination.onTap;
-    final palette = Theme.of(context).colorScheme;
-    final color = selected ? palette.primary : palette.onSurfaceVariant;
+    final theme = Theme.of(context);
+    final palette = theme.colorScheme;
     final shape = smoothShape(AppRadius.item);
-    final selectedColor = palette.accentOn(palette.surface);
+    final selectedColor = desktop
+        ? palette.accentOn(palette.surface, dark: .12, light: .09)
+        : palette.accentOn(palette.surface);
+    final labelColor = selected
+        ? palette.primary
+        : desktop && !_hovered
+        ? Color.lerp(palette.onSurface, palette.onSurfaceVariant, .5)
+        : palette.onSurface;
     final icon = Icon(
       selected
           ? destination.selectedIcon ?? destination.icon
           : destination.icon,
-      color: color,
-      size: 24,
+      color: selected ? palette.primary : palette.onSurfaceVariant,
+      size: metrics.iconSize,
     );
     final badge = destination.badge;
+    final leading = Center(
+      child: badge == null
+          ? icon
+          : _DownloadBadge(downloads: badge, child: icon),
+    );
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: _RailMetrics.horizontalPadding,
-        vertical: _RailMetrics.itemGap,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: _RailMetrics.itemGap),
       child: Semantics(
         button: true,
         selected: selected,
         label: destination.label,
-        onTap: onTap,
+        onTap: destination.onTap,
         excludeSemantics: true,
         child: FocusRing(
           radius: AppRadius.item,
           child: Container(
-            height: _RailMetrics.itemHeight,
+            height: metrics.itemHeight,
             decoration: ShapeDecoration(
               color: selected ? selectedColor : selectedColor.withAlpha(0),
               shape: shape,
@@ -1399,51 +1279,58 @@ class _RailItem extends StatelessWidget {
               type: MaterialType.transparency,
               child: InkWell(
                 key: ValueKey('nav-${destination.name}'),
-                onTap: onTap,
+                onTap: destination.onTap,
+                onHover: desktop
+                    ? (value) => setState(() => _hovered = value)
+                    : null,
                 customBorder: shape,
+                splashFactory: desktop ? NoSplash.splashFactory : null,
+                overlayColor: desktop
+                    ? AppTheme.overlay(palette.onSurface)
+                    : null,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: _RailMetrics.iconWidth,
-                      child: TooltipVisibility(
-                        visible: !expanded,
-                        child: Tooltip(
-                          message: destination.label,
-                          excludeFromSemantics: true,
-                          child: Center(
-                            child: badge == null
-                                ? icon
-                                : _DownloadBadge(downloads: badge, child: icon),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (expanded)
-                      Positioned(
-                        left: _RailMetrics.iconWidth,
-                        top: 0,
-                        bottom: 0,
-                        width: _RailMetrics.labelWidth - 12,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: DefaultTextStyle(
-                            style: Theme.of(context).textTheme.labelLarge!
-                                .copyWith(
-                                  color: selected
-                                      ? palette.primary
-                                      : palette.onSurface,
+                    if (widget.expanded)
+                      Row(
+                        children: [
+                          SizedBox(width: metrics.iconWidth, child: leading),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Text(
+                                destination.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelLarge!.copyWith(
+                                  color: labelColor,
                                   fontWeight: selected
                                       ? FontWeight.w600
                                       : FontWeight.w500,
                                 ),
-                            child: Text(
-                              destination.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Tooltip(
+                        message: destination.label,
+                        excludeFromSemantics: true,
+                        child: leading,
+                      ),
+                    if (selected)
+                      Positioned(
+                        left: 0,
+                        top: (metrics.itemHeight - metrics.indicatorHeight) / 2,
+                        width: _RailMetrics.indicatorWidth,
+                        height: metrics.indicatorHeight,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            key: const ValueKey('nav-rail-indicator'),
+                            decoration: ShapeDecoration(
+                              color: palette.primary,
+                              shape: smoothShape(2),
                             ),
                           ),
                         ),
@@ -1453,30 +1340,6 @@ class _RailItem extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RailIndicator extends StatelessWidget {
-  const _RailIndicator({required this.index, required this.color});
-
-  final int index;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final (top, bottom) = _RailMetrics.indicatorSpan(index);
-    return Positioned(
-      left: _RailMetrics.horizontalPadding,
-      top: top,
-      width: _RailMetrics.indicatorWidth,
-      height: bottom - top,
-      child: IgnorePointer(
-        child: DecoratedBox(
-          key: const ValueKey('nav-rail-indicator'),
-          decoration: ShapeDecoration(color: color, shape: smoothShape(2)),
         ),
       ),
     );
