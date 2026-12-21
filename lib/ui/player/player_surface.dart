@@ -969,6 +969,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
       return true;
     }
 
+    final showDesktopMini = desktop && hasMini && fits(_iconSlot);
     final showSpeed = fits(speedWidth);
     final showQuality = fits(qualityWidth);
     final showWide = canWide && fits(_iconSlot);
@@ -976,7 +977,9 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final showDanmakuSettings = showDanmaku && fits(_iconSlot);
     final showFit = !_session.audio && fits(_iconSlot);
     final showSkip = fits(_iconSlot);
-    final showMiniWindow = hasMini && fits(_iconSlot);
+    final showMiniWindow = desktop
+        ? showDesktopMini
+        : hasMini && fits(_iconSlot);
     final showSleep = fits(_iconSlot);
     final showBackground = hasBackground && fits(_iconSlot);
     final showCast = castSupported && fits(_iconSlot);
