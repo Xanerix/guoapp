@@ -87,6 +87,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   int _streakTaps = 0;
   bool _holding = false;
   bool _visible = true;
+  bool _desktopPaused = false;
   bool _overBar = false;
   bool _pointer = false;
   _Popup? _popup;
@@ -102,6 +103,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     _seekTimer?.cancel();
     _seekTarget = null;
     _seekValue = null;
+    if (_desktopPaused) _scheduleHide();
   }
 
   @override
@@ -123,6 +125,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
       _session.skipNotice.addListener(_onSkipNotice);
       _bind();
       WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+    } else if (oldWidget.touch != widget.touch) {
+      _bind();
     }
   }
 
@@ -133,6 +137,14 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   void _bind() {
+    final paused = !widget.touch && _session.ready && _session.paused;
+    if (paused != _desktopPaused) {
+      _desktopPaused = paused;
+      if (paused) {
+        _visible = true;
+        _scheduleHide();
+      }
+    }
     final player = _session.player;
     if (identical(player, _bound)) return;
     _bound = player;
@@ -184,7 +196,10 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
 
   bool get _controlsVisible =>
       !_session.locked &&
-      (_visible || _session.paused || _session.stalled || !_session.ready);
+      (_visible ||
+          (widget.touch && _session.paused) ||
+          _session.stalled ||
+          !_session.ready);
 
   bool get _lockable => widget.touch && widget.fullscreen && !desktopPlatform;
 
@@ -208,14 +223,16 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(Duration(milliseconds: widget.touch ? 3000 : 500), () {
+    final delay = _desktopPaused
+        ? const Duration(seconds: 2)
+        : Duration(milliseconds: widget.touch ? 3000 : 500);
+    _hideTimer = Timer(delay, () {
+      if (!mounted) return;
       final state = _session.player.state;
-      if (!mounted ||
-          _overBar ||
-          _popup != null ||
+      if (_popup != null ||
           _seekValue != null ||
-          !state.playing ||
-          state.buffering ||
+          (!_desktopPaused &&
+              (_overBar || !state.playing || state.buffering)) ||
           _session.boosting) {
         return;
       }
@@ -224,6 +241,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   void _movePointer() {
+    if (_desktopPaused && !_overBar) _show();
     if (!_pointer) setState(() => _pointer = true);
     _pointerTimer?.cancel();
     _pointerTimer = Timer(const Duration(seconds: 1), () {
@@ -547,7 +565,9 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                 null => null,
               },
             ),
-            _pausedMark(_session.ready && _session.paused),
+            _pausedMark(
+              _session.ready && _session.paused && (widget.touch || !visible),
+            ),
             FadePresence(
               scaleFrom: .9,
               child: _streak != 0 ? _streakBadge() : null,
@@ -559,8 +579,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                   excluding: !visible,
                   child: AnimatedOpacity(
                     opacity: visible ? 1 : 0,
-                    duration: state.playing
-                        ? const Duration(milliseconds: 180)
+                    duration: state.playing || _desktopPaused
+                        ? Motion.of(context, const Duration(milliseconds: 180))
                         : Duration.zero,
                     child: Listener(
                       onPointerDown: widget.touch
@@ -908,7 +928,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     }
 
     final showSpeed = fits(_textSlot(speed, bold: true));
-    final showQuality = fits(_textSlot(_session.qualityLabel));
+    final qualityLabel = _session.formatQualityLabel(compact: !widget.touch);
+    final showQuality = fits(_textSlot(qualityLabel));
     final showWide =
         !widget.touch &&
         !widget.fullscreen &&
@@ -984,7 +1005,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
           _popupTarget(
             _Popup.quality,
             _text(
-              _session.qualityLabel,
+              qualityLabel,
               tr('清晰度'),
               ready && !_session.local ? () => _open(_Popup.quality) : null,
             ),
@@ -1199,51 +1220,53 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
                   children: [
-                    Row(
-                      spacing: 6,
-                      children: [
-                        const Icon(
-                          Icons.double_arrow_rounded,
-                          size: 16,
-                          color: Colors.white,
-                        ),
-                        Expanded(
-                          child: Text(
-                            tr('跳过片头片尾'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
+                    if (widget.touch)
+                      Row(
+                        spacing: 6,
+                        children: [
+                          const Icon(
+                            Icons.double_arrow_rounded,
+                            size: 16,
+                            color: Colors.white,
                           ),
-                        ),
-                        if (_session.skipRange.enabled)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: dark.colorScheme.primary.withValues(
-                                alpha: .2,
-                              ),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
+                          Expanded(
                             child: Text(
-                              tr('已开启'),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: dark.colorScheme.primary,
+                              tr('跳过片头片尾'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
                               ),
                             ),
                           ),
-                      ],
-                    ),
+                          if (_session.skipRange.enabled)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: dark.colorScheme.primary.withValues(
+                                  alpha: .2,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                tr('已开启'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: dark.colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     SkipSettingsPanel(
                       session: _session,
                       onFailure: _saveFailed,
                       overlay: true,
+                      desktopMenu: !widget.touch,
                       onFeedback: widget.onSay,
                     ),
                   ],

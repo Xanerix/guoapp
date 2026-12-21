@@ -261,6 +261,7 @@ const englishTexts = <String, String>{
   '本地 {0}P': 'Local {0}P',
   '本地': 'Local',
   '自动（{0}P）': 'Auto ({0}P)',
+  '自动 {0}P': 'Auto {0}P',
   '{0}暂时没有可播放的分集': '{0} has no playable episodes yet',
   '画面长时间没有进度': 'The video has been stuck for a long time',
   '视频提前结束': 'The video ended early',

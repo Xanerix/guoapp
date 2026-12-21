@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../app_language.dart';
 import '../../drama_skip_range.dart';
 import '../../playback_session.dart';
+import '../theme/app_theme.dart';
 import 'player_surface.dart';
 
 String skipRangeSummary(DramaSkipRange range) {
@@ -210,7 +211,9 @@ class SkipTimelineBar extends StatelessWidget {
                       color: introColor.withValues(alpha: .88),
                       borderRadius: BorderRadius.horizontal(
                         left: Radius.circular(height / 2),
-                        right: Radius.circular(fractions.intro >= 1 ? height / 2 : 2),
+                        right: Radius.circular(
+                          fractions.intro >= 1 ? height / 2 : 2,
+                        ),
                       ),
                     ),
                   ),
@@ -224,7 +227,9 @@ class SkipTimelineBar extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: outroColor.withValues(alpha: .88),
                       borderRadius: BorderRadius.horizontal(
-                        left: Radius.circular(fractions.outro >= 1 ? height / 2 : 2),
+                        left: Radius.circular(
+                          fractions.outro >= 1 ? height / 2 : 2,
+                        ),
                         right: Radius.circular(height / 2),
                       ),
                     ),
@@ -232,7 +237,10 @@ class SkipTimelineBar extends StatelessWidget {
                 ),
               if (totalMs > 0)
                 Positioned(
-                  left: (markerX - 1.5).clamp(0.0, (width - 3).clamp(0.0, width)),
+                  left: (markerX - 1.5).clamp(
+                    0.0,
+                    (width - 3).clamp(0.0, width),
+                  ),
                   child: Container(
                     width: 3,
                     height: height + 6,
@@ -284,12 +292,14 @@ class SkipSettingsPanel extends StatelessWidget {
     required this.session,
     required this.onFailure,
     this.overlay = false,
+    this.desktopMenu = false,
     this.onFeedback,
   });
 
   final PlaybackSession session;
   final VoidCallback onFailure;
   final bool overlay;
+  final bool desktopMenu;
   final ValueChanged<String>? onFeedback;
 
   Future<void> _apply(Future<void> Function() change, [String? message]) async {
@@ -334,6 +344,7 @@ class SkipSettingsPanel extends StatelessWidget {
             ? Colors.white.withValues(alpha: .07)
             : colors.surfaceContainerHigh.withValues(alpha: .72);
         final muted = colors.onSurfaceVariant;
+        const divider = Divider(height: 1, thickness: 1, color: Colors.white12);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -347,9 +358,10 @@ class SkipSettingsPanel extends StatelessWidget {
               outroTrigger: outroTrigger,
               introIgnored: introIgnored,
               outroIgnored: outroIgnored,
-              cardColor: cardColor,
+              cardColor: desktopMenu ? null : cardColor,
             ),
             _SkipCard(
+              desktopMenu: desktopMenu,
               icon: Icons.first_page_rounded,
               accent: colors.primary,
               title: tr('跳过片头'),
@@ -382,9 +394,11 @@ class SkipSettingsPanel extends StatelessWidget {
               onClear: () =>
                   _apply(() => session.setIntroSeconds(0), tr('已关闭跳过片头')),
             ),
+            if (desktopMenu) divider,
             _SkipCard(
+              desktopMenu: desktopMenu,
               icon: Icons.last_page_rounded,
-              accent: colors.tertiary,
+              accent: desktopMenu ? colors.primary : colors.tertiary,
               title: tr('跳过片尾'),
               seconds: range.outroSeconds,
               detail: outroIgnored
@@ -418,15 +432,25 @@ class SkipSettingsPanel extends StatelessWidget {
               onClear: () =>
                   _apply(() => session.setOutroSeconds(0), tr('已关闭跳过片尾')),
             ),
+            if (desktopMenu) divider,
             Row(
               children: [
+                if (desktopMenu) const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     tr('仅对当前剧集生效'),
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ),
-                if (range.enabled)
+                if (desktopMenu)
+                  TextButton(
+                    style: _menuButtonStyle(colors.primary),
+                    onPressed: range.enabled
+                        ? () => _apply(session.clearSkipRange, tr('已关闭跳过片头片尾'))
+                        : null,
+                    child: Text(tr('重置全部')),
+                  )
+                else if (range.enabled)
                   TextButton.icon(
                     onPressed: () =>
                         _apply(session.clearSkipRange, tr('已关闭跳过片头片尾')),
@@ -471,7 +495,7 @@ class _TimelinePreview extends StatelessWidget {
   final int? outroTrigger;
   final bool introIgnored;
   final bool outroIgnored;
-  final Color cardColor;
+  final Color? cardColor;
 
   @override
   Widget build(BuildContext context) {
@@ -490,7 +514,9 @@ class _TimelinePreview extends StatelessWidget {
         (introEffective > 0 || outroTrigger != null) &&
         contentLength > 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: cardColor == null
+          ? const EdgeInsets.fromLTRB(8, 6, 8, 0)
+          : const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(12),
@@ -503,9 +529,7 @@ class _TimelinePreview extends StatelessWidget {
           Row(
             children: [
               Text(
-                introEffective > 0
-                    ? formatSkipClock(introEffective)
-                    : '00:00',
+                introEffective > 0 ? formatSkipClock(introEffective) : '00:00',
                 style: caption.copyWith(
                   color: introEffective > 0
                       ? colors.primary
@@ -553,8 +577,35 @@ class _TimelinePreview extends StatelessWidget {
   }
 }
 
+ButtonStyle _menuButtonStyle(Color color) =>
+    TextButton.styleFrom(
+      foregroundColor: color,
+      disabledForegroundColor: Colors.white38,
+      minimumSize: const Size(36, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      shape: smoothShape(8),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      splashFactory: NoSplash.splashFactory,
+      textStyle: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    ).copyWith(
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) return Colors.white24;
+        if (states.contains(WidgetState.focused) ||
+            states.contains(WidgetState.hovered)) {
+          return Colors.white.withValues(alpha: .14);
+        }
+        return null;
+      }),
+    );
+
 class _SkipCard extends StatelessWidget {
   const _SkipCard({
+    required this.desktopMenu,
     required this.icon,
     required this.accent,
     required this.title,
@@ -569,6 +620,7 @@ class _SkipCard extends StatelessWidget {
     required this.onClear,
   });
 
+  final bool desktopMenu;
   final IconData icon;
   final Color accent;
   final String title;
@@ -582,9 +634,80 @@ class _SkipCard extends StatelessWidget {
   final VoidCallback onCapture;
   final VoidCallback onClear;
 
+  Widget _desktopSection(ColorScheme colors) {
+    final active = seconds > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text.rich(
+                TextSpan(
+                  text: '$title  ',
+                  children: [
+                    TextSpan(
+                      text: active ? formatSkipClock(seconds) : tr('关闭'),
+                      style: TextStyle(
+                        color: active ? accent : colors.onSurfaceVariant,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            TextButton(
+              style: _menuButtonStyle(accent),
+              onPressed: canCapture ? onCapture : null,
+              child: Text(captureLabel),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            for (final delta in const [-15, -5, 5, 15])
+              _RepeatStepButton(
+                desktopMenu: true,
+                label: '${delta > 0 ? '+' : ''}${delta}s',
+                enabled: delta < 0 ? active : seconds < dramaSkipMaxSeconds,
+                onStep: () => onStep(delta),
+              ),
+            Tooltip(
+              message: '${tr('清除')} · $title',
+              child: TextButton(
+                style: _menuButtonStyle(Colors.white),
+                onPressed: active ? onClear : null,
+                child: const Icon(Icons.close_rounded, size: 17),
+              ),
+            ),
+          ],
+        ),
+        if (warning && detail != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+            child: Text(
+              detail!,
+              style: TextStyle(fontSize: 12, color: colors.error),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (desktopMenu) return _desktopSection(colors);
     final active = seconds > 0;
     return Container(
       padding: const EdgeInsets.all(10),
@@ -637,7 +760,9 @@ class _SkipCard extends StatelessWidget {
                         active ? formatSkipClock(seconds) : tr('关闭'),
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
                           color: active ? accent : colors.onSurfaceVariant,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -798,8 +923,10 @@ class _RepeatStepButton extends StatefulWidget {
     required this.label,
     required this.enabled,
     required this.onStep,
+    this.desktopMenu = false,
   });
 
+  final bool desktopMenu;
   final String label;
   final bool enabled;
   final VoidCallback onStep;
@@ -853,22 +980,33 @@ class _RepeatStepButtonState extends State<_RepeatStepButton> {
         onLongPressStart: widget.enabled ? (_) => _startRepeat() : null,
         onLongPressEnd: (_) => _stop(),
         onLongPressCancel: _stop,
-        child: InkWell(
-          onTap: widget.enabled ? _fire : null,
-          child: Center(
-            child: Text(
-              widget.label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: widget.enabled
-                    ? colors.onSurface
-                    : colors.onSurfaceVariant.withValues(alpha: .38),
-                fontFeatures: const [FontFeature.tabularFigures()],
+        child: widget.desktopMenu
+            ? TextButton(
+                style: _menuButtonStyle(Colors.white).copyWith(
+                  padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                ),
+                onPressed: widget.enabled ? _fire : null,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(widget.label),
+                ),
+              )
+            : InkWell(
+                onTap: widget.enabled ? _fire : null,
+                child: Center(
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: widget.enabled
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant.withValues(alpha: .38),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }

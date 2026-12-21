@@ -579,15 +579,18 @@ class PlaybackSession extends ChangeNotifier {
   DanmakuStyle get danmakuStyle => DanmakuStyle.of(store.playbackPreferences);
   bool get hasPrevious => _index > 0;
   bool get hasNext => _index + 1 < detail.episodes.length;
-  String get qualityLabel {
+  String get qualityLabel => formatQualityLabel();
+
+  String formatQualityLabel({bool compact = false}) {
     final plan = _plan;
     if (plan != null && plan.local) {
       return plan.quality > 0 ? tr('本地 {0}P', [plan.quality]) : tr('本地');
     }
     if (_quality > 0) return '${_quality}P';
-    return plan != null && plan.quality > 0
-        ? tr('自动（{0}P）', [plan.quality])
-        : tr('自动');
+    if (plan == null || plan.quality <= 0) return tr('自动');
+    return compact
+        ? tr('自动 {0}P', [plan.quality])
+        : tr('自动（{0}P）', [plan.quality]);
   }
 
   bool _isUnexpectedPositionDrop(Duration position) {
