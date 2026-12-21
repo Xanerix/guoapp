@@ -59,21 +59,25 @@ class UsersPage extends StatelessWidget {
     if (AppScope.formFactorOf(context) != FormFactor.window) {
       return Scaffold(
         appBar: AppBar(title: Text(tr('用户'))),
-        body: ListView(
-          dragStartBehavior: AppScope.dragStartOf(context),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            UsersView(
-              store: store,
-              open: (title, body) => openPage<void>(
-                context,
-                (context) => Scaffold(
-                  appBar: AppBar(title: Text(title)),
-                  body: body(context),
+        body: StaggerScope(
+          maxWave: 4,
+          offsetY: 16,
+          child: ListView(
+            dragStartBehavior: AppScope.dragStartOf(context),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              UsersView(
+                store: store,
+                open: (title, body) => openPage<void>(
+                  context,
+                  (context) => Scaffold(
+                    appBar: AppBar(title: Text(title)),
+                    body: body(context),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
@@ -141,68 +145,83 @@ class UsersPage extends StatelessWidget {
                   ],
                 ),
                 Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      DesktopPageHeader.inset,
-                      DesktopPageHeader.contentGap(hasFilters: false),
-                      DesktopPageHeader.inset,
-                      32,
-                    ),
-                    children: [
-                      _DesktopGroupCard(
-                        children: [
-                          for (final profile in profiles)
-                            _DesktopProfileRow(
-                              key: ValueKey('profile-${profile.id}'),
-                              profile: profile,
-                              subtitle: profileSummary(profile),
-                              current: profile.id == store.profile.id,
-                              onTap: profile.id == store.profile.id
-                                  ? null
-                                  : () => switchToProfile(
-                                      context,
-                                      store,
-                                      profile,
-                                    ),
-                              onEdit: admin
-                                  ? () => showUserEditorDialog(
-                                      context,
-                                      store,
-                                      profile: profile,
-                                    )
-                                  : null,
-                            ),
-                        ],
+                  child: StaggerScope(
+                    maxWave: 4,
+                    offsetY: 16,
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        DesktopPageHeader.inset,
+                        DesktopPageHeader.contentGap(hasFilters: false),
+                        DesktopPageHeader.inset,
+                        32,
                       ),
-                      const SizedBox(height: 16),
-                      _DesktopGroupCard(
-                        children: [
-                          _DesktopToggleRow(
-                            title: tr('启动时需要登录'),
-                            subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
-                            value: store.forceLogin,
-                            onChanged: admin
-                                ? (value) => saveSetting(
-                                    context,
-                                    () => store.setForceLogin(value),
-                                  )
-                                : null,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          notes,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 13,
-                            color: colors.onSurfaceVariant,
-                            height: 1.55,
+                      children: [
+                        StaggerWave(
+                          wave: 0,
+                          child: _DesktopGroupCard(
+                            children: [
+                              for (final profile in profiles)
+                                _DesktopProfileRow(
+                                  key: ValueKey('profile-${profile.id}'),
+                                  profile: profile,
+                                  subtitle: profileSummary(profile),
+                                  current: profile.id == store.profile.id,
+                                  onTap: profile.id == store.profile.id
+                                      ? null
+                                      : () => switchToProfile(
+                                          context,
+                                          store,
+                                          profile,
+                                        ),
+                                  onEdit: admin
+                                      ? () => showUserEditorDialog(
+                                          context,
+                                          store,
+                                          profile: profile,
+                                        )
+                                      : null,
+                                ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        StaggerWave(
+                          wave: 1,
+                          child: _DesktopGroupCard(
+                            children: [
+                              _DesktopToggleRow(
+                                title: tr('启动时需要登录'),
+                                subtitle: admin
+                                    ? tr('打开应用时先选择并验证用户')
+                                    : adminOnly,
+                                value: store.forceLogin,
+                                onChanged: admin
+                                    ? (value) => saveSetting(
+                                        context,
+                                        () => store.setForceLogin(value),
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        StaggerWave(
+                          wave: 2,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              notes,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 13,
+                                color: colors.onSurfaceVariant,
+                                height: 1.55,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -462,69 +481,80 @@ class UsersView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          SettingsCard(
-            children: [
-              for (final profile in profiles)
-                ProfileTile(
-                  key: ValueKey('profile-${profile.id}'),
-                  profile: profile,
-                  subtitle: profileSummary(profile),
-                  current: profile.id == store.profile.id,
-                  onTap: profile.id == store.profile.id
-                      ? null
-                      : () => switchToProfile(context, store, profile),
-                  trailing: admin
-                      ? FocusRing(
-                          radius: 20,
-                          child: IconButton(
-                            tooltip: tr('编辑 {0}', [profile.name]),
-                            onPressed: () => _edit(context, profile),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
+          StaggerWave(
+            wave: 0,
+            child: SettingsCard(
+              children: [
+                for (final profile in profiles)
+                  ProfileTile(
+                    key: ValueKey('profile-${profile.id}'),
+                    profile: profile,
+                    subtitle: profileSummary(profile),
+                    current: profile.id == store.profile.id,
+                    onTap: profile.id == store.profile.id
+                        ? null
+                        : () => switchToProfile(context, store, profile),
+                    trailing: admin
+                        ? FocusRing(
+                            radius: 20,
+                            child: IconButton(
+                              tooltip: tr('编辑 {0}', [profile.name]),
+                              onPressed: () => _edit(context, profile),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                          )
+                        : null,
+                  ),
+                if (admin)
+                  SettingsTile(
+                    title: tr('添加用户'),
+                    subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
+                    icon: Icons.person_add_alt_rounded,
+                    enabled: !full,
+                    onTap: () => _edit(context),
+                  ),
+              ],
+            ),
+          ),
+          StaggerWave(
+            wave: 1,
+            child: SettingsCard(
+              children: [
+                SwitchTile(
+                  title: tr('启动时需要登录'),
+                  subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
+                  value: store.forceLogin,
+                  onChanged: admin
+                      ? (value) => saveSetting(
+                          context,
+                          () => store.setForceLogin(value),
                         )
                       : null,
                 ),
-              if (admin)
-                SettingsTile(
-                  title: tr('添加用户'),
-                  subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
-                  icon: Icons.person_add_alt_rounded,
-                  enabled: !full,
-                  onTap: () => _edit(context),
-                ),
-            ],
+                if (store.profile.protected)
+                  SettingsTile(
+                    title: tr('锁定当前用户'),
+                    subtitle: tr('返回登录页，再次进入需输密码'),
+                    trailing: const Icon(Icons.lock_outline_rounded),
+                    onTap: store.lock,
+                  ),
+              ],
+            ),
           ),
-          SettingsCard(
-            children: [
-              SwitchTile(
-                title: tr('启动时需要登录'),
-                subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
-                value: store.forceLogin,
-                onChanged: admin
-                    ? (value) =>
-                          saveSetting(context, () => store.setForceLogin(value))
-                    : null,
-              ),
-              if (store.profile.protected)
-                SettingsTile(
-                  title: tr('锁定当前用户'),
-                  subtitle: tr('返回登录页，再次进入需输密码'),
-                  trailing: const Icon(Icons.lock_outline_rounded),
-                  onTap: store.lock,
+          StaggerWave(
+            wave: 2,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                [
+                  tr('各用户追剧与历史独立保存，下载文件本机共享。'),
+                  if (admin && profiles.length > 1 && !adminProtected)
+                    tr('管理员未设密码，其他用户可直接切回。'),
+                ].join('\n'),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.6,
                 ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              [
-                tr('各用户追剧与历史独立保存，下载文件本机共享。'),
-                if (admin && profiles.length > 1 && !adminProtected)
-                  tr('管理员未设密码，其他用户可直接切回。'),
-              ].join('\n'),
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                height: 1.6,
               ),
             ),
           ),

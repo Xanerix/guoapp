@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -15,6 +16,7 @@ import '../widgets/bar_button.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
 
 class RankingsPage extends StatefulWidget {
@@ -48,6 +50,9 @@ class _RankingsPageState extends State<RankingsPage> {
   bool _loadingBoards = false;
   int _boardsRequest = 0;
   bool _disposed = false;
+  ValueListenable<int>? _shellEntrance;
+  int _lastShellEntrance = 0;
+  int _entranceEpoch = 0;
 
   @override
   void initState() {
@@ -65,11 +70,26 @@ class _RankingsPageState extends State<RankingsPage> {
       repository.catalogUpdates.addListener(_metadataChanged);
       _syncSource(useInitial: true);
     }
+    final entrance = TabEntrance.maybeOf(context);
+    if (entrance != _shellEntrance) {
+      _shellEntrance?.removeListener(_onShellEntrance);
+      _shellEntrance = entrance;
+      _lastShellEntrance = entrance?.value ?? 0;
+      entrance?.addListener(_onShellEntrance);
+    }
+  }
+
+  void _onShellEntrance() {
+    final next = _shellEntrance?.value ?? 0;
+    if (next == _lastShellEntrance) return;
+    _lastShellEntrance = next;
+    if (mounted) setState(() => _entranceEpoch++);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _shellEntrance?.removeListener(_onShellEntrance);
     widget.store.removeListener(_storeChanged);
     _repository?.catalogUpdates.removeListener(_metadataChanged);
     _dropFeeds();
@@ -165,6 +185,7 @@ class _RankingsPageState extends State<RankingsPage> {
   void _select(RankingBoard board) {
     if (_selected?.id == board.id && _feed != null) return;
     _selected = board;
+    _entranceEpoch++;
     final feed = _feed = _feeds[board.id] ?? _createFeed(board);
     if (feed.items.isEmpty && !feed.loading) {
       unawaited(feed.reload());
@@ -250,7 +271,20 @@ class _RankingsPageState extends State<RankingsPage> {
             child: DesktopToolbarButton(
               onPressed: _refresh,
               horizontalPadding: 0,
-              child: const Icon(Icons.refresh_rounded, size: 20),
+              child: feed == null
+                  ? SpinningIcon(
+                      spinning: _loadingBoards,
+                      icon: Icons.refresh_rounded,
+                      size: 20,
+                    )
+                  : ListenableBuilder(
+                      listenable: feed,
+                      builder: (context, _) => SpinningIcon(
+                        spinning: _loadingBoards || feed.loading,
+                        icon: Icons.refresh_rounded,
+                        size: 20,
+                      ),
+                    ),
             ),
           )
         : BarButton(
@@ -335,29 +369,7 @@ class _RankingsPageState extends State<RankingsPage> {
     return ListenableBuilder(
       listenable: feed,
       builder: (context, _) {
-        if (feed.items.isEmpty) {
-          if (feed.loading) {
-            return DramaGridSkeleton(
-              padding: EdgeInsets.fromLTRB(inset, topPadding, inset, 0),
-            );
-          }
-          if (feed.error.isNotEmpty) {
-            return StatusView(
-              title: tr('暂时无法加载'),
-              message: feed.error,
-              icon: Icons.cloud_off_rounded,
-              action: tr('重试'),
-              onAction: () => feed.reload(force: true),
-            );
-          }
-          return StatusView(
-            title: tr('这里还没有剧'),
-            icon: Icons.leaderboard_outlined,
-            action: tr('刷新'),
-            onAction: () => feed.reload(force: true),
-          );
-        }
-
+        final items = feed.items;
         return AutoLoadMore(
           feed: feed,
           child: CustomScrollView(
@@ -365,28 +377,71 @@ class _RankingsPageState extends State<RankingsPage> {
             dragStartBehavior: AppScope.dragStartOf(context),
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(inset, topPadding, inset, 0),
-                sliver: DramaSliverGrid(
-                  items: feed.items,
-                  rankOf: (drama) => ranks?[drama.id],
-                  watchedOf: (drama) => widget.store.watched(drama.id) != null,
-                  showScore: true,
-                  exploreBlur: true,
-                  onOpen: (drama) =>
-                      openDramaDetail(context, widget.store, drama),
-                  onMore: (drama) => quickFollow(context, widget.store, drama),
-                ),
+              SliverRevealSwitcher(
+                key: ValueKey('ranking-stage-$_sourceId'),
+                status: items.isEmpty
+                    ? (feed.loading
+                          ? DramaGridSkeleton(
+                              key: const ValueKey('loading'),
+                              padding: EdgeInsets.fromLTRB(
+                                inset,
+                                topPadding,
+                                inset,
+                                0,
+                              ),
+                            )
+                          : feed.error.isNotEmpty
+                          ? StatusView(
+                              key: const ValueKey('error'),
+                              title: tr('暂时无法加载'),
+                              message: feed.error,
+                              icon: Icons.cloud_off_rounded,
+                              action: tr('重试'),
+                              onAction: () => feed.reload(force: true),
+                            )
+                          : StatusView(
+                              key: const ValueKey('empty'),
+                              title: tr('这里还没有剧'),
+                              icon: Icons.leaderboard_outlined,
+                              action: tr('刷新'),
+                              onAction: () => feed.reload(force: true),
+                            ))
+                    : null,
+                gridSliver: items.isEmpty
+                    ? null
+                    : SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          inset,
+                          topPadding,
+                          inset,
+                          0,
+                        ),
+                        sliver: DramaSliverGrid(
+                          items: items,
+                          rankOf: (drama) => ranks?[drama.id],
+                          watchedOf: (drama) =>
+                              widget.store.watched(drama.id) != null,
+                          showScore: true,
+                          exploreBlur: true,
+                          stagger: true,
+                          entranceEpoch: _entranceEpoch,
+                          onOpen: (drama) =>
+                              openDramaDetail(context, widget.store, drama),
+                          onMore: (drama) =>
+                              quickFollow(context, widget.store, drama),
+                        ),
+                      ),
               ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  8,
-                  inset,
-                  16 + MediaQuery.paddingOf(context).bottom,
+              if (items.isNotEmpty)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    8,
+                    inset,
+                    16 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
                 ),
-                sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
-              ),
             ],
           ),
         );

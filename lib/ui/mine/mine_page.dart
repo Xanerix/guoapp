@@ -17,6 +17,7 @@ import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/group_card.dart';
 
@@ -41,13 +42,17 @@ class MinePage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       bottom: false,
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) => switch (AppScope.formFactorOf(context)) {
-          FormFactor.phone => _phone(context),
-          FormFactor.pad || FormFactor.window => _wide(context),
-          FormFactor.television => _television(context),
-        },
+      child: StaggerScope(
+        maxWave: 6,
+        offsetY: 16,
+        child: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => switch (AppScope.formFactorOf(context)) {
+            FormFactor.phone => _phone(context),
+            FormFactor.pad || FormFactor.window => _wide(context),
+            FormFactor.television => _television(context),
+          },
+        ),
       ),
     ),
   );
@@ -126,20 +131,29 @@ class MinePage extends StatelessWidget {
       ),
       children: [
         PageHeader(title: tr('我的')),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _userCard(context),
+        StaggerWave(
+          wave: 0,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _userCard(context),
+          ),
         ),
-        SectionHeader(
-          title: tr('最近观看'),
-          action: tr('全部'),
-          onAction: () => _openHistory(context),
+        StaggerWave(
+          wave: 1,
+          child: SectionHeader(
+            title: tr('最近观看'),
+            action: tr('全部'),
+            onAction: () => _openHistory(context),
+          ),
         ),
         const SizedBox(height: 6),
         if (history.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: _EmptyHistory(height: 150),
+          const StaggerWave(
+            wave: 2,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: _EmptyHistory(height: 150),
+            ),
           )
         else
           SizedBox(
@@ -149,14 +163,19 @@ class MinePage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: history.length,
               separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) =>
-                  _poster(context, history[index], width),
+              itemBuilder: (context, index) => StaggerWave(
+                wave: 2 + index,
+                child: _poster(context, history[index], width),
+              ),
             ),
           ),
         const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _entries(context),
+        StaggerWave(
+          wave: 3,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _entries(context),
+          ),
         ),
       ],
     );
@@ -218,35 +237,47 @@ class MinePage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 14,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        tr('最近观看'),
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                    StaggerWave(
+                      wave: 0,
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          tr('最近观看'),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
                     if (recent.isEmpty)
-                      const _EmptyHistory(height: 200)
+                      const StaggerWave(
+                        wave: 1,
+                        child: _EmptyHistory(height: 200),
+                      )
                     else
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: gap,
                         children: [
                           for (final (index, entry) in recent.indexed)
-                            _poster(
-                              context,
-                              entry,
-                              tile,
-                              focusNode: index == 0 ? entryFocus : null,
+                            StaggerWave(
+                              wave: 1 + index,
+                              child: _poster(
+                                context,
+                                entry,
+                                tile,
+                                focusNode: index == 0 ? entryFocus : null,
+                              ),
                             ),
-                          SizedBox(
-                            width: tile,
-                            child: _AllHistoryTile(
-                              count: history.length,
-                              onTap: () => _openHistory(context),
+                          StaggerWave(
+                            wave: 1 + recent.length,
+                            child: SizedBox(
+                              width: tile,
+                              child: _AllHistoryTile(
+                                count: history.length,
+                                onTap: () => _openHistory(context),
+                              ),
                             ),
                           ),
                         ],
@@ -257,32 +288,41 @@ class MinePage extends StatelessWidget {
                   spacing: 20,
                   children: [
                     Expanded(
-                      child: _TelevisionEntry(
-                        icon: Icons.person_rounded,
-                        primary: true,
-                        focusNode: recent.isEmpty ? entryFocus : null,
-                        title: store.profile.name,
-                        subtitle: tr('{0} · 切换用户', [
-                          store.profile.admin ? tr('管理员') : tr('普通用户'),
-                        ]),
-                        onTap: () => openUsers(context, store),
+                      child: StaggerWave(
+                        wave: 2,
+                        child: _TelevisionEntry(
+                          icon: Icons.person_rounded,
+                          primary: true,
+                          focusNode: recent.isEmpty ? entryFocus : null,
+                          title: store.profile.name,
+                          subtitle: tr('{0} · 切换用户', [
+                            store.profile.admin ? tr('管理员') : tr('普通用户'),
+                          ]),
+                          onTap: () => openUsers(context, store),
+                        ),
                       ),
                     ),
                     if (store.profile.admin)
                       Expanded(
-                        child: _TelevisionEntry(
-                          icon: Icons.extension_outlined,
-                          title: tr('模块'),
-                          subtitle: tr('安装与管理站源模块'),
-                          onTap: () => _openModules(context),
+                        child: StaggerWave(
+                          wave: 3,
+                          child: _TelevisionEntry(
+                            icon: Icons.extension_outlined,
+                            title: tr('模块'),
+                            subtitle: tr('安装与管理站源模块'),
+                            onTap: () => _openModules(context),
+                          ),
                         ),
                       ),
                     Expanded(
-                      child: _TelevisionEntry(
-                        icon: Icons.settings_outlined,
-                        title: tr('设置'),
-                        subtitle: tr('外观、播放、隐私与数据'),
-                        onTap: () => _openSettings(context),
+                      child: StaggerWave(
+                        wave: store.profile.admin ? 4 : 3,
+                        child: _TelevisionEntry(
+                          icon: Icons.settings_outlined,
+                          title: tr('设置'),
+                          subtitle: tr('外观、播放、隐私与数据'),
+                          onTap: () => _openSettings(context),
+                        ),
                       ),
                     ),
                   ],
@@ -319,7 +359,9 @@ class MinePage extends StatelessWidget {
     final columnGap = desktop ? 18.0 : 16.0;
     final rowGap = desktop ? 22.0 : 20.0;
     final history = store.history.take(columns * 2).toList();
-    if (history.isEmpty) return const _EmptyHistory(height: 240);
+    if (history.isEmpty) {
+      return const StaggerWave(wave: 2, child: _EmptyHistory(height: 240));
+    }
     return Column(
       spacing: rowGap,
       children: [
@@ -331,7 +373,10 @@ class MinePage extends StatelessWidget {
               for (var index = start; index < start + columns; index++)
                 Expanded(
                   child: index < history.length
-                      ? _poster(context, history[index], null)
+                      ? StaggerWave(
+                          wave: 1 + (index ~/ columns) + (index % columns),
+                          child: _poster(context, history[index], null),
+                        )
                       : const SizedBox.shrink(),
                 ),
             ],
@@ -378,19 +423,22 @@ class _MineWideBody extends StatelessWidget {
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        page._userCard(context),
+        StaggerWave(wave: 0, child: page._userCard(context)),
         const SizedBox(height: 16),
-        page._entries(context),
+        StaggerWave(wave: 1, child: page._entries(context)),
       ],
     );
     final recent = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
-          title: tr('最近观看'),
-          action: tr('全部'),
-          onAction: () => page._openHistory(context),
-          padding: split ? const EdgeInsets.only(left: 4) : sectionPadding,
+        StaggerWave(
+          wave: split ? 0 : 2,
+          child: SectionHeader(
+            title: tr('最近观看'),
+            action: tr('全部'),
+            onAction: () => page._openHistory(context),
+            padding: split ? const EdgeInsets.only(left: 4) : sectionPadding,
+          ),
         ),
         const SizedBox(height: 10),
         page._historyGrid(context, layout.columns, desktop: desktop),

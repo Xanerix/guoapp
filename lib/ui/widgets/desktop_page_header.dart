@@ -80,6 +80,7 @@ class DesktopSearchField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hint,
+    this.hintWidget,
     this.autofocus = false,
     this.onChanged,
     this.onSubmitted,
@@ -88,6 +89,7 @@ class DesktopSearchField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
+  final Widget? hintWidget;
   final bool autofocus;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
@@ -101,6 +103,9 @@ class DesktopSearchField extends StatelessWidget {
       borderSide: focusSide.copyWith(color: Colors.transparent),
     );
     final hasQuery = controller.text.isNotEmpty;
+    final hintStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: DesktopTokens.controlHeight),
       child: TextField(
@@ -118,10 +123,16 @@ class DesktopSearchField extends StatelessWidget {
         textAlignVertical: TextAlignVertical.center,
         style: Theme.of(context).textTheme.bodyMedium,
         decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          hintText: hintWidget == null ? hint : null,
+          hint: hintWidget == null
+              ? null
+              : IgnorePointer(
+                  child: DefaultTextStyle.merge(
+                    style: hintStyle,
+                    child: hintWidget!,
+                  ),
+                ),
+          hintStyle: hintStyle,
           isDense: true,
           filled: true,
           fillColor: DesktopTokens.controlFill(colors),

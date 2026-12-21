@@ -10,6 +10,7 @@ import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/translated_text.dart';
 
 class DesktopResumeStrip extends StatefulWidget {
@@ -19,24 +20,85 @@ class DesktopResumeStrip extends StatefulWidget {
     required this.onPlay,
     required this.onDetail,
     required this.onMore,
+    this.entranceEpoch = 0,
   });
 
   final List<WatchEntry> entries;
   final ValueChanged<Drama> onPlay;
   final ValueChanged<Drama> onDetail;
   final ValueChanged<Drama> onMore;
+  final int entranceEpoch;
 
   @override
   State<DesktopResumeStrip> createState() => _DesktopResumeStripState();
 }
 
-class _DesktopResumeStripState extends State<DesktopResumeStrip> {
+class _DesktopResumeStripState extends State<DesktopResumeStrip>
+    with SingleTickerProviderStateMixin {
   final _scroll = ScrollController();
+  AnimationController? _reveal;
+  StaggerSpec _spec = StaggerSpec.zero;
+  bool _animating = false;
+  bool _started = false;
+  int _startIndex = 0;
+  double _stride = 1;
   bool _canLeft = false;
   bool _canRight = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _play();
+      return;
+    }
+    if (_animating && Motion.reduced(context)) {
+      _stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopResumeStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.entranceEpoch != oldWidget.entranceEpoch) {
+      _play();
+    }
+  }
+
+  void _play() {
+    _stop();
+    if (widget.entries.isEmpty) return;
+    _startIndex = _scroll.hasClients && _stride > 0
+        ? math.max(0, (_scroll.offset / _stride).floor())
+        : 0;
+    final visibleCount = math.max(1, widget.entries.length - _startIndex);
+    final maxWave = math.min(4, visibleCount - 1);
+    final spec = StaggerSpec.of(context, maxWave: maxWave, offsetY: 14);
+    if (spec.isZero) return;
+    _spec = spec;
+    _animating = true;
+    final controller = _reveal ??= (AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.completed || !_animating) return;
+        _stop();
+        if (mounted) setState(() {});
+      }));
+    controller.duration = spec.totalDuration;
+    unawaited(controller.forward(from: 0));
+  }
+
+  void _stop() {
+    _animating = false;
+    _reveal?.stop();
+    _spec = StaggerSpec.zero;
+  }
+
+  @override
   void dispose() {
+    _stop();
+    _reveal?.dispose();
+    _reveal = null;
     _scroll.dispose();
     super.dispose();
   }
@@ -104,7 +166,7 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip> {
         const cardHeight = 158.0;
         const scale = 1.05;
         final showArrows = _canLeft || _canRight;
-        final stride = cardWidth + gap;
+        final stride = _stride = cardWidth + gap;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,17 +190,38 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip> {
                       ),
                     ),
                   ),
-                  if (showArrows) ...[
-                    _arrowButton(
-                      icon: Icons.chevron_left_rounded,
-                      onPressed: _canLeft ? () => _step(-1, stride) : null,
+                  ExcludeFocus(
+                    excluding: !showArrows,
+                    child: ExcludeSemantics(
+                      excluding: !showArrows,
+                      child: IgnorePointer(
+                        ignoring: !showArrows,
+                        child: AnimatedOpacity(
+                          opacity: showArrows ? 1 : 0,
+                          duration: Motion.of(context, Motion.short),
+                          curve: Motion.standard,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _arrowButton(
+                                icon: Icons.chevron_left_rounded,
+                                onPressed: _canLeft
+                                    ? () => _step(-1, stride)
+                                    : null,
+                              ),
+                              const SizedBox(width: 4),
+                              _arrowButton(
+                                icon: Icons.chevron_right_rounded,
+                                onPressed: _canRight
+                                    ? () => _step(1, stride)
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 4),
-                    _arrowButton(
-                      icon: Icons.chevron_right_rounded,
-                      onPressed: _canRight ? () => _step(1, stride) : null,
-                    ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -170,15 +253,20 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip> {
                       separatorBuilder: (_, _) => SizedBox(width: gap),
                       itemBuilder: (context, index) {
                         final entry = widget.entries[index];
-                        return _ResumeCard(
+                        return StaggeredItem(
                           key: ValueKey('resume-${entry.drama.id}'),
-                          width: cardWidth,
-                          height: cardHeight,
-                          scale: scale,
-                          entry: entry,
-                          onPlay: () => widget.onPlay(entry.drama),
-                          onDetail: () => widget.onDetail(entry.drama),
-                          onMore: () => widget.onMore(entry.drama),
+                          progress: _animating ? _reveal : null,
+                          wave: math.max(0, index - _startIndex),
+                          spec: _spec,
+                          child: _ResumeCard(
+                            width: cardWidth,
+                            height: cardHeight,
+                            scale: scale,
+                            entry: entry,
+                            onPlay: () => widget.onPlay(entry.drama),
+                            onDetail: () => widget.onDetail(entry.drama),
+                            onMore: () => widget.onMore(entry.drama),
+                          ),
                         );
                       },
                     ),
@@ -195,7 +283,6 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip> {
 
 class _ResumeCard extends StatefulWidget {
   const _ResumeCard({
-    super.key,
     required this.width,
     required this.height,
     required this.scale,
@@ -285,10 +372,15 @@ class _ResumeCardState extends State<_ResumeCard> {
                                   shape: smoothShape(coverRadius),
                                 ),
                                 child: Center(
-                                  child: Icon(
-                                    Icons.play_arrow_rounded,
-                                    color: Colors.white,
-                                    size: 32 * s,
+                                  child: AnimatedScale(
+                                    scale: _hovered ? 1 : 0.88,
+                                    duration: Motion.of(context, Motion.short),
+                                    curve: Curves.easeOutCubic,
+                                    child: Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.white,
+                                      size: 32 * s,
+                                    ),
                                   ),
                                 ),
                               ),

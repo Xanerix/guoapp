@@ -27,6 +27,7 @@ import '../widgets/destructive_confirmation.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/notice_bar.dart';
 
 class ModulesPage extends StatefulWidget {
@@ -410,7 +411,7 @@ class _ModulesPageState extends State<ModulesPage>
   Widget _list(List<Widget> children) => ListView.separated(
     padding: _listPadding(),
     itemCount: children.length,
-    itemBuilder: (_, index) => children[index],
+    itemBuilder: (_, index) => StaggerWave(wave: index, child: children[index]),
     separatorBuilder: (_, _) => const SizedBox(height: 12),
   );
 
@@ -445,9 +446,12 @@ class _ModulesPageState extends State<ModulesPage>
         ReorderableDelayedDragStartListener(
           key: ValueKey(module.id),
           index: index,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: card(module),
+          child: StaggerWave(
+            wave: index,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: card(module),
+            ),
           ),
         ),
     ],
@@ -535,7 +539,8 @@ class _ModulesPageState extends State<ModulesPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: gap,
           children: [
-            ...header,
+            for (final (i, item) in header.indexed)
+              StaggerWave(wave: i, child: item),
             for (var first = 0; first < modules.length; first += columns)
               IntrinsicHeight(
                 child: Row(
@@ -545,7 +550,11 @@ class _ModulesPageState extends State<ModulesPage>
                     for (var offset = 0; offset < columns; offset++)
                       Expanded(
                         child: first + offset < modules.length
-                            ? tile(first + offset)
+                            ? StaggerWave(
+                                wave:
+                                    header.length + (first ~/ columns) + offset,
+                                child: tile(first + offset),
+                              )
                             : const SizedBox.shrink(),
                       ),
                   ],
@@ -705,7 +714,11 @@ class _ModulesPageState extends State<ModulesPage>
         child: DesktopToolbarButton(
           onPressed: refresh,
           horizontalPadding: 0,
-          child: const Icon(Icons.refresh_rounded, size: 20),
+          child: SpinningIcon(
+            spinning: _index == null && _indexError == null,
+            icon: Icons.refresh_rounded,
+            size: 20,
+          ),
         ),
       );
     }
@@ -735,14 +748,18 @@ class _ModulesPageState extends State<ModulesPage>
     children: [
       if (_busy) const LinearProgressIndicator(),
       Expanded(
-        child: TabBarView(
-          controller: _tabs,
-          children: [
-            _installedTab(),
-            _catalogTab(bundled: false),
-            _catalogTab(bundled: true),
-            _manualTab(),
-          ],
+        child: StaggerScope(
+          trigger: (_modules != null, _index != null),
+          offsetY: 16,
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _installedTab(),
+              _catalogTab(bundled: false),
+              _catalogTab(bundled: true),
+              _manualTab(),
+            ],
+          ),
         ),
       ),
     ],
@@ -867,7 +884,15 @@ class _ModulesPageState extends State<ModulesPage>
       ),
       if (_busy) const LinearProgressIndicator(),
       Expanded(
-        child: KeyedSubtree(key: ValueKey(_tabs.index), child: _content()),
+        child: StaggerScope(
+          trigger: (
+            _tabs.index,
+            _modules != null,
+            (_tabs.index == 1 || _tabs.index == 2) && _index != null,
+          ),
+          offsetY: 16,
+          child: KeyedSubtree(key: ValueKey(_tabs.index), child: _content()),
+        ),
       ),
     ],
   );
@@ -931,9 +956,17 @@ class _ModulesPageState extends State<ModulesPage>
             ),
             if (_busy) const LinearProgressIndicator(),
             Expanded(
-              child: KeyedSubtree(
-                key: ValueKey(_tabs.index),
-                child: _content(),
+              child: StaggerScope(
+                trigger: (
+                  _tabs.index,
+                  _modules != null,
+                  (_tabs.index == 1 || _tabs.index == 2) && _index != null,
+                ),
+                offsetY: 16,
+                child: KeyedSubtree(
+                  key: ValueKey(_tabs.index),
+                  child: _content(),
+                ),
               ),
             ),
           ],

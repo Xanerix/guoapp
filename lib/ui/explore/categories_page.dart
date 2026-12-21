@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -17,6 +18,7 @@ import '../widgets/bar_button.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
 
 class CategoriesPage extends StatefulWidget {
@@ -46,6 +48,11 @@ class _CategoriesPageState extends State<CategoriesPage> {
   bool _active = false;
   bool _loadingCategories = false;
   bool _disposed = false;
+  ValueListenable<int>? _shellEntrance;
+  int _lastShellEntrance = 0;
+  int _entranceEpoch = 0;
+  int _gridEpoch = 0;
+  bool _replayingPage = false;
 
   @override
   void initState() {
@@ -62,13 +69,33 @@ class _CategoriesPageState extends State<CategoriesPage> {
       _repository = repository;
       repository.catalogUpdates.addListener(_metadataChanged);
     }
+    final entrance = TabEntrance.maybeOf(context);
+    if (entrance != _shellEntrance) {
+      _shellEntrance?.removeListener(_onShellEntrance);
+      _shellEntrance = entrance;
+      _lastShellEntrance = entrance?.value ?? 0;
+      entrance?.addListener(_onShellEntrance);
+    }
     _active = TickerMode.valuesOf(context).enabled;
     _syncSource();
+  }
+
+  void _onShellEntrance() {
+    final next = _shellEntrance?.value ?? 0;
+    if (next == _lastShellEntrance) return;
+    _lastShellEntrance = next;
+    if (!mounted) return;
+    setState(() {
+      _replayingPage = true;
+      _entranceEpoch++;
+      _gridEpoch++;
+    });
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _shellEntrance?.removeListener(_onShellEntrance);
     widget.store.removeListener(_storeChanged);
     _repository?.catalogUpdates.removeListener(_metadataChanged);
     _dropFeeds();
@@ -133,6 +160,8 @@ class _CategoriesPageState extends State<CategoriesPage> {
       return;
     }
     _selected = category;
+    _replayingPage = false;
+    _gridEpoch++;
     final feed = _feed = _feeds[category.id] ?? _createFeed(category);
     if (feed.items.isEmpty && !feed.loading) {
       unawaited(feed.reload());
@@ -214,7 +243,20 @@ class _CategoriesPageState extends State<CategoriesPage> {
             child: DesktopToolbarButton(
               onPressed: _refresh,
               horizontalPadding: 0,
-              child: const Icon(Icons.refresh_rounded, size: 20),
+              child: feed == null
+                  ? SpinningIcon(
+                      spinning: _loadingCategories,
+                      icon: Icons.refresh_rounded,
+                      size: 20,
+                    )
+                  : ListenableBuilder(
+                      listenable: feed,
+                      builder: (context, _) => SpinningIcon(
+                        spinning: feed.loading || _loadingCategories,
+                        icon: Icons.refresh_rounded,
+                        size: 20,
+                      ),
+                    ),
             ),
           )
         : BarButton(
@@ -267,14 +309,27 @@ class _CategoriesPageState extends State<CategoriesPage> {
                                 0,
                               ),
                               sliver: SliverToBoxAdapter(
-                                child: ListenableBuilder(
-                                  listenable: _translationListenable,
-                                  builder: (context, _) =>
-                                      _buildTags(catalog.categories),
+                                child: StaggeredEntrance(
+                                  trigger: _entranceEpoch,
+                                  offsetY: 14,
+                                  child: AnimatedSize(
+                                    duration: Motion.of(context, Motion.medium),
+                                    curve: Motion.enter,
+                                    alignment: Alignment.topLeft,
+                                    child: ListenableBuilder(
+                                      listenable: _translationListenable,
+                                      builder: (context, _) =>
+                                          _buildTags(catalog.categories),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                            ..._buildContentSlivers(feed, inset),
+                            ..._buildContentSlivers(
+                              feed,
+                              inset,
+                              catalog.source.id,
+                            ),
                           ],
                         ),
                       ),
@@ -345,67 +400,67 @@ class _CategoriesPageState extends State<CategoriesPage> {
     );
   }
 
-  List<Widget> _buildContentSlivers(DramaFeed feed, double inset) {
-    if (feed.items.isEmpty) {
-      if (feed.loading) {
-        return [
-          SliverFillRemaining(
-            hasScrollBody: true,
-            child: DramaGridSkeleton(
-              padding: EdgeInsets.fromLTRB(inset, 18, inset, 0),
-            ),
-          ),
-        ];
-      }
-      if (feed.error.isNotEmpty) {
-        return [
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: StatusView(
-              title: tr('暂时无法加载'),
-              message: feed.error,
-              icon: Icons.cloud_off_rounded,
-              action: tr('重试'),
-              onAction: () => feed.reload(force: true),
-            ),
-          ),
-        ];
-      }
-      return [
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: StatusView(
-            title: tr('这里还没有剧'),
-            message: tr('换一个分类看看'),
-            icon: Icons.inbox_outlined,
-            action: tr('刷新'),
-            onAction: () => feed.reload(force: true),
-          ),
-        ),
-      ];
-    }
-
+  List<Widget> _buildContentSlivers(
+    DramaFeed feed,
+    double inset,
+    String sourceId,
+  ) {
+    final items = feed.items;
     return [
-      SliverPadding(
-        padding: EdgeInsets.fromLTRB(inset, 18, inset, 0),
-        sliver: DramaSliverGrid(
-          items: feed.items,
-          watchedOf: (drama) => widget.store.watched(drama.id) != null,
-          showScore: true,
-          exploreBlur: true,
-          onOpen: (drama) => openDramaDetail(context, widget.store, drama),
-          onMore: (drama) => quickFollow(context, widget.store, drama),
-        ),
+      SliverRevealSwitcher(
+        key: ValueKey('categories-stage-$sourceId'),
+        status: items.isEmpty
+            ? (feed.loading
+                  ? DramaGridSkeleton(
+                      key: const ValueKey('loading'),
+                      padding: EdgeInsets.fromLTRB(inset, 18, inset, 0),
+                    )
+                  : feed.error.isNotEmpty
+                  ? StatusView(
+                      key: const ValueKey('error'),
+                      title: tr('暂时无法加载'),
+                      message: feed.error,
+                      icon: Icons.cloud_off_rounded,
+                      action: tr('重试'),
+                      onAction: () => feed.reload(force: true),
+                    )
+                  : StatusView(
+                      key: const ValueKey('empty'),
+                      title: tr('这里还没有剧'),
+                      message: tr('换一个分类看看'),
+                      icon: Icons.inbox_outlined,
+                      action: tr('刷新'),
+                      onAction: () => feed.reload(force: true),
+                    ))
+            : null,
+        gridSliver: items.isEmpty
+            ? null
+            : SliverPadding(
+                padding: EdgeInsets.fromLTRB(inset, 18, inset, 0),
+                sliver: DramaSliverGrid(
+                  items: items,
+                  watchedOf: (drama) => widget.store.watched(drama.id) != null,
+                  showScore: true,
+                  exploreBlur: true,
+                  stagger: true,
+                  entranceEpoch: _gridEpoch,
+                  waveOffset: _replayingPage ? 1 : 0,
+                  onOpen: (drama) =>
+                      openDramaDetail(context, widget.store, drama),
+                  onMore: (drama) => quickFollow(context, widget.store, drama),
+                ),
+              ),
       ),
-      SliverPadding(
-        padding: EdgeInsets.fromLTRB(
-          inset,
-          8,
-          inset,
-          16 + MediaQuery.paddingOf(context).bottom,
+      if (items.isNotEmpty)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            8,
+            inset,
+            16 + MediaQuery.paddingOf(context).bottom,
+          ),
+          sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
         ),
-        sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
-      ),
     ];
   }
 }

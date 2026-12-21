@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -54,15 +55,37 @@ class ExplorePageState extends State<ExplorePage> {
   bool _paged = false;
   bool _dragging = false;
   String _shown = '';
+  String? _revealedSource;
+  final _revealedTabs = <String>{};
+  final _pendingTabReplays = <String>{};
+  final _tabEpochs = <String, int>{};
+  ValueListenable<int>? _shellEntrance;
+  int _lastShellEntrance = 0;
+  int _entranceEpoch = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _explore ??= ExploreFeed(AppScope.of(context).repository, widget.store);
+    final entrance = TabEntrance.maybeOf(context);
+    if (entrance != _shellEntrance) {
+      _shellEntrance?.removeListener(_onShellEntrance);
+      _shellEntrance = entrance;
+      _lastShellEntrance = entrance?.value ?? 0;
+      entrance?.addListener(_onShellEntrance);
+    }
+  }
+
+  void _onShellEntrance() {
+    final next = _shellEntrance?.value ?? 0;
+    if (next == _lastShellEntrance) return;
+    _lastShellEntrance = next;
+    replayEntrance();
   }
 
   @override
   void dispose() {
+    _shellEntrance?.removeListener(_onShellEntrance);
     _explore?.dispose();
     _pager?.dispose();
     _scroll.dispose();
@@ -90,6 +113,11 @@ class ExplorePageState extends State<ExplorePage> {
     await explore.refresh();
   }
 
+  void replayEntrance() {
+    if (!mounted) return;
+    setState(() => _entranceEpoch++);
+  }
+
   void reselect() {
     final scroll = _activeScroll;
     if (scroll == null || !scroll.hasClients) return;
@@ -109,6 +137,8 @@ class ExplorePageState extends State<ExplorePage> {
 
   void _selectTab(String id) {
     if (id != _explore!.tab.id) {
+      _pendingTabReplays.add(id);
+      _tabEpochs[id] = (_tabEpochs[id] ?? 0) + 1;
       _explore!.select(id);
       return;
     }
@@ -158,7 +188,13 @@ class ExplorePageState extends State<ExplorePage> {
       selected: explore.tab.id,
       grid: ChoiceGrid.categories,
     );
-    if (value != null) explore.select(value);
+    if (value != null) {
+      if (value != explore.tab.id) {
+        _pendingTabReplays.add(value);
+        _tabEpochs[value] = (_tabEpochs[value] ?? 0) + 1;
+      }
+      explore.select(value);
+    }
   }
 
   void _searchSubmitted(SourceSite source, String query) {
@@ -183,6 +219,12 @@ class ExplorePageState extends State<ExplorePage> {
     builder: (context, _) {
       final explore = _explore!;
       final source = explore.source;
+      if (source?.id != _revealedSource) {
+        _revealedSource = source?.id;
+        _revealedTabs.clear();
+        _pendingTabReplays.clear();
+        _tabEpochs.clear();
+      }
       final form = AppScope.formFactorOf(context);
       final television = form == FormFactor.television;
       final desktop = form == FormFactor.window;
@@ -407,7 +449,14 @@ class ExplorePageState extends State<ExplorePage> {
                       child: DesktopToolbarButton(
                         onPressed: refresh,
                         horizontalPadding: 0,
-                        child: const Icon(Icons.refresh_rounded, size: 20),
+                        child: ListenableBuilder(
+                          listenable: feed,
+                          builder: (context, _) => SpinningIcon(
+                            spinning: feed.loading,
+                            icon: Icons.refresh_rounded,
+                            size: 20,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -422,83 +471,127 @@ class ExplorePageState extends State<ExplorePage> {
                         hasFilters: false,
                       );
                       final slivers = <Widget>[
-                        if (hasResume) ...[
-                          SliverToBoxAdapter(
-                            child: DesktopResumeStrip(
-                              entries: resumeEntries,
-                              onPlay: (drama) => _open(drama, autoplay: true),
-                              onDetail: _open,
-                              onMore: (drama) =>
-                                  quickFollow(context, widget.store, drama),
+                        SliverToBoxAdapter(
+                          child: _HeroSlot(
+                            key: ValueKey('desktop-resume-${source.id}'),
+                            hasHero: hasResume,
+                            child: FadeSwitcher(
+                              alignment: Alignment.topCenter,
+                              child: hasResume
+                                  ? Column(
+                                      key: const ValueKey('resume-section'),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        DesktopResumeStrip(
+                                          key: ValueKey(
+                                            'resume-strip-${source.id}',
+                                          ),
+                                          entries: resumeEntries,
+                                          entranceEpoch: _entranceEpoch,
+                                          onPlay: (drama) =>
+                                              _open(drama, autoplay: true),
+                                          onDetail: _open,
+                                          onMore: (drama) => quickFollow(
+                                            context,
+                                            widget.store,
+                                            drama,
+                                          ),
+                                        ),
+                                        StaggeredEntrance(
+                                          trigger: _entranceEpoch,
+                                          wave: 1,
+                                          offsetY: 14,
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              inset,
+                                              22,
+                                              inset,
+                                              13,
+                                            ),
+                                            child: Semantics(
+                                              header: true,
+                                              child: Text(
+                                                _tabName(primaryTab),
+                                                style: const TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : const SizedBox(
+                                      key: ValueKey('no-resume'),
+                                      width: double.infinity,
+                                    ),
                             ),
                           ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(
-                              inset,
-                              22,
-                              inset,
-                              13,
-                            ),
-                            sliver: SliverToBoxAdapter(
-                              child: Semantics(
-                                header: true,
-                                child: Text(
-                                  _tabName(primaryTab),
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
+                        ),
+                        SliverRevealSwitcher(
+                          key: ValueKey('desktop-stage-${source.id}'),
+                          status: items.isEmpty
+                              ? (feed.loading
+                                    ? DramaGridSkeleton(
+                                        key: const ValueKey('loading'),
+                                        padding: EdgeInsets.fromLTRB(
+                                          inset,
+                                          hasResume ? 0 : topGap,
+                                          inset,
+                                          0,
+                                        ),
+                                      )
+                                    : feed.error.isNotEmpty
+                                    ? StatusView(
+                                        key: const ValueKey('error'),
+                                        title: tr('暂时无法加载'),
+                                        message: feed.error,
+                                        icon: Icons.cloud_off_rounded,
+                                        action: tr('重试'),
+                                        onAction: () =>
+                                            feed.reload(force: true),
+                                      )
+                                    : StatusView(
+                                        key: const ValueKey('empty'),
+                                        title: tr('这里还没有剧'),
+                                        icon: Icons.inbox_outlined,
+                                        action: tr('刷新'),
+                                        onAction: () =>
+                                            feed.reload(force: true),
+                                      ))
+                              : null,
+                          gridSliver: items.isEmpty
+                              ? null
+                              : SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    inset,
+                                    hasResume ? 0 : topGap,
+                                    inset,
+                                    0,
+                                  ),
+                                  sliver: DramaSliverGrid(
+                                    items: items,
+                                    watchedOf: (drama) =>
+                                        widget.store.watched(drama.id) != null,
+                                    showScore: primaryTab.id != recommendTab.id,
+                                    exploreBlur: true,
+                                    stagger: true,
+                                    entranceEpoch: _entranceEpoch,
+                                    waveOffset: hasResume && _entranceEpoch > 0
+                                        ? 1
+                                        : 0,
+                                    onOpen: _open,
+                                    onMore: (drama) => quickFollow(
+                                      context,
+                                      widget.store,
+                                      drama,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (items.isEmpty)
-                          SliverFillRemaining(
-                            hasScrollBody: feed.loading,
-                            child: feed.loading
-                                ? DramaGridSkeleton(
-                                    padding: EdgeInsets.fromLTRB(
-                                      inset,
-                                      hasResume ? 0 : topGap,
-                                      inset,
-                                      0,
-                                    ),
-                                  )
-                                : feed.error.isNotEmpty
-                                ? StatusView(
-                                    title: tr('暂时无法加载'),
-                                    message: feed.error,
-                                    icon: Icons.cloud_off_rounded,
-                                    action: tr('重试'),
-                                    onAction: () => feed.reload(force: true),
-                                  )
-                                : StatusView(
-                                    title: tr('这里还没有剧'),
-                                    icon: Icons.inbox_outlined,
-                                    action: tr('刷新'),
-                                    onAction: () => feed.reload(force: true),
-                                  ),
-                          )
-                        else ...[
-                          SliverPadding(
-                            padding: EdgeInsets.fromLTRB(
-                              inset,
-                              hasResume ? 0 : topGap,
-                              inset,
-                              0,
-                            ),
-                            sliver: DramaSliverGrid(
-                              items: items,
-                              watchedOf: (drama) =>
-                                  widget.store.watched(drama.id) != null,
-                              showScore: primaryTab.id != recommendTab.id,
-                              exploreBlur: true,
-                              onOpen: _open,
-                              onMore: (drama) =>
-                                  quickFollow(context, widget.store, drama),
-                            ),
-                          ),
+                        ),
+                        if (items.isNotEmpty)
                           SliverPadding(
                             padding: EdgeInsets.fromLTRB(
                               inset,
@@ -510,7 +603,6 @@ class ExplorePageState extends State<ExplorePage> {
                               child: FeedFooter(feed: feed),
                             ),
                           ),
-                        ],
                       ];
                       return Stack(
                         children: [
@@ -598,6 +690,7 @@ class ExplorePageState extends State<ExplorePage> {
             tabs,
             page.scroll,
             page.refresh,
+            page: page,
           ),
         );
       },
@@ -667,8 +760,9 @@ class ExplorePageState extends State<ExplorePage> {
     bool television,
     Widget tabs,
     ScrollController scroll,
-    GlobalKey<PullRefreshState> refreshKey,
-  ) {
+    GlobalKey<PullRefreshState> refreshKey, {
+    _CategoryPageState? page,
+  }) {
     final hero = _hero(explore, tab);
     final items = explore.itemsIn(tab);
     final phone = AppScope.formFactorOf(context) == FormFactor.phone;
@@ -684,6 +778,11 @@ class ExplorePageState extends State<ExplorePage> {
             : status,
       );
     }
+    final activeTab = tab.id == explore.tab.id;
+    final staggerInitial =
+        page?.resolveStagger(_revealedTabs, _pendingTabReplays) ??
+        (_pendingTabReplays.remove(tab.id) || _revealedTabs.add(tab.id));
+    final epoch = (_tabEpochs[tab.id] ?? 0) + (activeTab ? _entranceEpoch : 0);
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     return _ExploreContent(
       grid: _grid(
@@ -699,6 +798,8 @@ class ExplorePageState extends State<ExplorePage> {
         desktop,
         scroll,
         refreshKey,
+        staggerInitial: staggerInitial,
+        entranceEpoch: epoch,
       ),
     );
   }
@@ -743,8 +844,10 @@ class ExplorePageState extends State<ExplorePage> {
     bool phone,
     bool desktop,
     ScrollController controller,
-    GlobalKey<PullRefreshState> refreshKey,
-  ) {
+    GlobalKey<PullRefreshState> refreshKey, {
+    required bool staggerInitial,
+    required int entranceEpoch,
+  }) {
     final heroSection = hero == null
         ? const SizedBox(key: ValueKey('none'), width: double.infinity)
         : Padding(
@@ -767,16 +870,21 @@ class ExplorePageState extends State<ExplorePage> {
             sliver: SliverToBoxAdapter(child: tabs),
           ),
         SliverToBoxAdapter(
-          child: television
-              ? heroSection
-              : _HeroSlot(
-                  key: ValueKey(tab.id),
-                  hasHero: hero != null,
-                  child: FadeSwitcher(
-                    alignment: Alignment.topCenter,
-                    child: heroSection,
+          child: StaggeredEntrance(
+            enabled: hero != null,
+            animateInitial: staggerInitial,
+            trigger: entranceEpoch,
+            child: television
+                ? heroSection
+                : _HeroSlot(
+                    key: ValueKey(tab.id),
+                    hasHero: hero != null,
+                    child: FadeSwitcher(
+                      alignment: Alignment.topCenter,
+                      child: heroSection,
+                    ),
                   ),
-                ),
+          ),
         ),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(inset, desktop ? 20 : 16, inset, 0),
@@ -788,6 +896,10 @@ class ExplorePageState extends State<ExplorePage> {
                 television && hero == null && ShellForeground.of(context),
             showScore: tab.id != recommendTab.id,
             exploreBlur: true,
+            stagger: true,
+            staggerInitial: staggerInitial,
+            entranceEpoch: entranceEpoch,
+            waveOffset: hero != null ? 1 : 0,
             onOpen: _open,
             onMore: (drama) => quickFollow(context, widget.store, drama),
           ),
@@ -957,7 +1069,6 @@ class _ExploreContent extends StatefulWidget {
 class _ExploreContentState extends State<_ExploreContent>
     with SingleTickerProviderStateMixin {
   AnimationController? _controller;
-  CurvedAnimation? _gridOpacity;
   CurvedAnimation? _statusCurve;
   Animation<double>? _statusOpacity;
   Widget? _leavingStatus;
@@ -986,20 +1097,17 @@ class _ExploreContentState extends State<_ExploreContent>
         if (mounted) setState(() {});
       }));
     controller.duration = duration;
-    _gridOpacity = CurvedAnimation(parent: controller, curve: Motion.enter);
     final statusCurve = _statusCurve = CurvedAnimation(
       parent: controller,
       curve: Motion.exit,
     );
     _statusOpacity = Tween(begin: 1.0, end: 0.0).animate(statusCurve);
-    controller.forward(from: 0);
+    unawaited(controller.forward(from: 0));
   }
 
   void _clearReveal() {
     _leavingStatus = null;
     _statusOpacity = null;
-    _gridOpacity?.dispose();
-    _gridOpacity = null;
     _statusCurve?.dispose();
     _statusCurve = null;
     _controller?.stop();
@@ -1039,13 +1147,7 @@ class _ExploreContentState extends State<_ExploreContent>
             ),
           ),
         if (grid != null)
-          KeyedSubtree(
-            key: const ValueKey('grid'),
-            child: FadeTransition(
-              opacity: _gridOpacity ?? kAlwaysCompleteAnimation,
-              child: grid,
-            ),
-          ),
+          KeyedSubtree(key: const ValueKey('grid'), child: grid),
       ],
     );
   }
@@ -1069,6 +1171,11 @@ class _CategoryPage extends StatefulWidget {
 class _CategoryPageState extends State<_CategoryPage> {
   final scroll = ScrollController();
   final refresh = GlobalKey<PullRefreshState>();
+  bool? _staggerInitial;
+
+  bool resolveStagger(Set<String> revealed, Set<String> pending) =>
+      _staggerInitial ??=
+          (pending.remove(widget.id) || revealed.add(widget.id));
 
   @override
   void initState() {

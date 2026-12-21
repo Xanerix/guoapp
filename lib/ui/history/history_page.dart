@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -43,8 +45,16 @@ class _HistoryPageState extends State<HistoryPage> {
   final _firstPoster = FocusNode();
   final _editButton = FocusNode();
   final _searchField = FocusNode();
-  final _gridColumns = GridColumnsRef();
+  final _sectionColumns = <GridColumnsRef>[];
   var _source = '';
+
+  GridColumnsRef _columnsFor(int section) {
+    while (_sectionColumns.length <= section) {
+      _sectionColumns.add(GridColumnsRef());
+    }
+    return _sectionColumns[section];
+  }
+
   Set<String>? _selection;
   late Listenable _listenable = Listenable.merge([widget.store, _query]);
 
@@ -644,97 +654,130 @@ class _HistoryPageState extends State<HistoryPage> {
       periods.putIfAbsent(periodOf(entry.updatedAt), () => []).add(entry);
     }
     final first = view.shown.firstOrNull;
-    final delegate = AdaptivePosterGridDelegate.progress(
-      context,
-      columnsRef: _gridColumns,
-    );
-    return CustomScrollView(
-      dragStartBehavior: AppScope.dragStartOf(context),
-      slivers: [
+    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final sectionSlivers = <Widget>[];
+    var waveBase = 0;
+    for (final (section, MapEntry(key: period, value: entries))
+        in periods.entries.indexed) {
+      final columnsRef = _columnsFor(section);
+      final cols = math.max(1, columnsRef.value);
+      final topRow = columnsRef.topRow;
+      final sectionWave = waveBase;
+      final gridWaveBase = topRow > 0 ? 0 : sectionWave + 1;
+      sectionSlivers.add(
         SliverPadding(
-          padding: EdgeInsets.only(top: top),
-          sliver: SliverList.list(children: header),
-        ),
-        if (view.shown.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: FadeSwitcher(
-              scale: true,
-              child: StatusView(
-                key: ValueKey(view.history.isEmpty),
-                title: view.history.isEmpty ? tr('还没有观看记录') : tr('没有匹配的记录'),
-                message: view.history.isEmpty
-                    ? missingSourceHint(
-                        widget.store.missingSourceRecords().history,
-                        tr('条观看记录'),
-                      )
-                    : null,
-                icon: view.history.isEmpty
-                    ? Icons.history_rounded
-                    : Icons.search_off_rounded,
-              ),
-            ),
-          )
-        else ...[
-          for (final (section, MapEntry(key: period, value: entries))
-              in periods.entries.indexed) ...[
-            SliverPadding(
-              padding: AppScope.formFactorOf(context) == FormFactor.window
-                  ? DesktopPageHeader.sectionPadding(
-                      first: section == 0,
-                      hasFilters: view.sources.length >= 2,
-                    )
-                  : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
-              sliver: SliverToBoxAdapter(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    period.label,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
+          padding: desktop
+              ? DesktopPageHeader.sectionPadding(
+                  first: section == 0,
+                  hasFilters: view.sources.length >= 2,
+                )
+              : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
+          sliver: SliverToBoxAdapter(
+            child: StaggerWave(
+              wave: sectionWave,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  period.label,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ),
+          ),
+        ),
+      );
+      sectionSlivers.add(
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          sliver: SliverGrid.builder(
+            gridDelegate: AdaptivePosterGridDelegate.progress(
+              context,
+              columnsRef: columnsRef,
+            ),
+            itemCount: entries.length,
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              final currentCols = math.max(1, columnsRef.value);
+              final relRow = math.max(
+                0,
+                (index ~/ currentCols) - columnsRef.topRow,
+              );
+              final wave = gridWaveBase + relRow + (index % currentCols);
+              return StaggerWave(
+                key: ValueKey(entry.drama.id),
+                wave: wave,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, event) => wrapGridRow(
+                    index,
+                    columnsRef.value,
+                    entries.length,
+                    event,
+                  ),
+                  child: _poster(
+                    context,
+                    entry,
+                    view.selection,
+                    focusNode: entry == first ? _firstPoster : null,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      final totalRows = (entries.length + cols - 1) ~/ cols;
+      final visibleRows = math.max(0, totalRows - topRow);
+      waveBase += (topRow > 0 ? 0 : 1) + visibleRows;
+    }
+    return StaggerScope(
+      trigger: view.source,
+      child: CustomScrollView(
+        dragStartBehavior: AppScope.dragStartOf(context),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(top: top),
+            sliver: SliverList.list(children: header),
+          ),
+          if (view.shown.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: StaggerWave(
+                wave: 0,
+                child: FadeSwitcher(
+                  scale: true,
+                  child: StatusView(
+                    key: ValueKey(view.history.isEmpty),
+                    title: view.history.isEmpty ? tr('还没有观看记录') : tr('没有匹配的记录'),
+                    message: view.history.isEmpty
+                        ? missingSourceHint(
+                            widget.store.missingSourceRecords().history,
+                            tr('条观看记录'),
+                          )
+                        : null,
+                    icon: view.history.isEmpty
+                        ? Icons.history_rounded
+                        : Icons.search_off_rounded,
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            ...sectionSlivers,
             SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              sliver: SliverGrid.builder(
-                gridDelegate: delegate,
-                itemCount: entries.length,
-                itemBuilder: (context, index) {
-                  final entry = entries[index];
-                  return Focus(
-                    key: ValueKey(entry.drama.id),
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: (_, event) => wrapGridRow(
-                      index,
-                      _gridColumns.value,
-                      entries.length,
-                      event,
-                    ),
-                    child: _poster(
-                      context,
-                      entry,
-                      view.selection,
-                      focusNode: entry == first ? _firstPoster : null,
-                    ),
-                  );
-                },
+              padding: EdgeInsets.only(
+                bottom: AppScope.of(context).television
+                    ? 27
+                    : 32 + MediaQuery.paddingOf(context).bottom,
               ),
             ),
           ],
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: AppScope.of(context).television
-                  ? 27
-                  : 32 + MediaQuery.paddingOf(context).bottom,
-            ),
-          ),
         ],
-      ],
+      ),
     );
   }
 

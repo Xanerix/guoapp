@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
@@ -209,25 +211,32 @@ class _DownloadsPageState extends State<DownloadsPage>
         FormFactor.phone || FormFactor.pad => true,
         FormFactor.window || FormFactor.television => false,
       };
+      final scopedBody = StaggerScope(
+        trigger: (index, view.source),
+        child: body,
+      );
       final swiped = touch && widget.downloads.available
-          ? TabBarView(
-              controller: _tabs,
-              physics: _selection == null
-                  ? null
-                  : const NeverScrollableScrollPhysics(),
-              children: [
-                for (var page = 0; page < _tabs.length; page++)
-                  _page(context, page, page == index ? view : _viewFor(page)),
-              ],
+          ? StaggerScope(
+              trigger: view.source,
+              child: TabBarView(
+                controller: _tabs,
+                physics: _selection == null
+                    ? null
+                    : const NeverScrollableScrollPhysics(),
+                children: [
+                  for (var page = 0; page < _tabs.length; page++)
+                    _page(context, page, page == index ? view : _viewFor(page)),
+                ],
+              ),
             )
-          : body;
+          : scopedBody;
       return PopScope(
         canPop: _selection == null,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) setState(() => _selection = null);
         },
         child: switch (AppScope.formFactorOf(context)) {
-          FormFactor.window => _desktop(context, view, body),
+          FormFactor.window => _desktop(context, view, scopedBody),
           FormFactor.phone => _phone(context, view, swiped),
           FormFactor.pad ||
           FormFactor.television => _wide(context, view, swiped),
@@ -789,10 +798,13 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   Widget _pendingBody(BuildContext context, _View view) {
     if (view.pending.isEmpty) {
-      return StatusView(
-        title: tr('没有正在下载的剧集'),
-        message: _missingHint(context),
-        icon: Icons.download_rounded,
+      return StaggerWave(
+        wave: 0,
+        child: StatusView(
+          title: tr('没有正在下载的剧集'),
+          message: _missingHint(context),
+          icon: Icons.download_rounded,
+        ),
       );
     }
     final inset = _contentInset(context);
@@ -815,28 +827,34 @@ class _DownloadsPageState extends State<DownloadsPage>
       itemCount: view.pending.length + 1,
       separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 4 : 8),
       itemBuilder: (context, index) => index == 0
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                summary,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ? StaggerWave(
+              wave: 0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  summary,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             )
-          : _JobRow(
+          : StaggerWave(
               key: ValueKey(view.pending[index - 1].id),
-              job: view.pending[index - 1],
-              conversion: widget.converter.progressOf(
-                view.pending[index - 1].id,
+              wave: index,
+              child: _JobRow(
+                job: view.pending[index - 1],
+                conversion: widget.converter.progressOf(
+                  view.pending[index - 1].id,
+                ),
+                selected: view.selection?.contains(view.pending[index - 1].id),
+                busy: _busy,
+                onToggle: () => _toggle(view.pending[index - 1].id),
+                onSelect: () =>
+                    setState(() => _selection = {view.pending[index - 1].id}),
+                onControl: () => _control(view.pending[index - 1]),
               ),
-              selected: view.selection?.contains(view.pending[index - 1].id),
-              busy: _busy,
-              onToggle: () => _toggle(view.pending[index - 1].id),
-              onSelect: () =>
-                  setState(() => _selection = {view.pending[index - 1].id}),
-              onControl: () => _control(view.pending[index - 1]),
             ),
     );
   }
@@ -849,10 +867,13 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _mergeList(BuildContext context) {
     final tasks = widget.merges.tasks.reversed.toList();
     if (tasks.isEmpty) {
-      return StatusView(
-        title: tr('没有合并任务'),
-        message: tr('在已下载的剧集里选择多集，或在「已下载」点「编辑」合并整部剧'),
-        icon: Icons.merge_rounded,
+      return StaggerWave(
+        wave: 0,
+        child: StatusView(
+          title: tr('没有合并任务'),
+          message: tr('在已下载的剧集里选择多集，或在「已下载」点「编辑」合并整部剧'),
+          icon: Icons.merge_rounded,
+        ),
       );
     }
     final inset = _contentInset(context);
@@ -860,10 +881,13 @@ class _DownloadsPageState extends State<DownloadsPage>
       padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
       itemCount: tasks.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) => _MergeRow(
+      itemBuilder: (context, index) => StaggerWave(
         key: ValueKey(tasks[index].id),
-        task: tasks[index],
-        onCancel: () => widget.merges.cancel(tasks[index]),
+        wave: index,
+        child: _MergeRow(
+          task: tasks[index],
+          onCancel: () => widget.merges.cancel(tasks[index]),
+        ),
       ),
     );
   }
@@ -878,10 +902,13 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   Widget _downloadedBody(BuildContext context, _View view) {
     if (view.downloaded.isEmpty) {
-      return StatusView(
-        title: tr('没有下载完成的剧集'),
-        message: _missingHint(context),
-        icon: Icons.download_done_rounded,
+      return StaggerWave(
+        wave: 0,
+        child: StatusView(
+          title: tr('没有下载完成的剧集'),
+          message: _missingHint(context),
+          icon: Icons.download_done_rounded,
+        ),
       );
     }
     final inset = _contentInset(context);
@@ -894,40 +921,45 @@ class _DownloadsPageState extends State<DownloadsPage>
       itemCount: view.downloaded.length,
       itemBuilder: (context, index) {
         final item = view.downloaded[index];
-        return Focus(
+        final cols = math.max(1, _gridColumns.value);
+        final relRow = math.max(0, (index ~/ cols) - _gridColumns.topRow);
+        return StaggerWave(
           key: ValueKey(item.drama.id),
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (_, event) => wrapGridRow(
-            index,
-            _gridColumns.value,
-            view.downloaded.length,
-            event,
-          ),
-          child: ProgressPoster(
-            drama: item.drama,
-            progress: null,
-            caption: tr('{0} 集 · {1}', [
-              item.episodes.length,
-              formatBytes(item.bytes),
-            ]),
-            tag: SourceSite.byId(item.drama.source).name,
-            badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
-            selected: view.selection?.contains(item.drama.id),
-            onTap: view.selection != null
-                ? () => _toggle(item.drama.id)
-                : () => openPage<void>(
-                    context,
-                    (_) => DownloadedDramaPage(
-                      store: widget.store,
-                      downloads: widget.downloads,
-                      merges: widget.merges,
-                      drama: item.drama,
+          wave: relRow + (index % cols),
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (_, event) => wrapGridRow(
+              index,
+              _gridColumns.value,
+              view.downloaded.length,
+              event,
+            ),
+            child: ProgressPoster(
+              drama: item.drama,
+              progress: null,
+              caption: tr('{0} 集 · {1}', [
+                item.episodes.length,
+                formatBytes(item.bytes),
+              ]),
+              tag: SourceSite.byId(item.drama.source).name,
+              badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
+              selected: view.selection?.contains(item.drama.id),
+              onTap: view.selection != null
+                  ? () => _toggle(item.drama.id)
+                  : () => openPage<void>(
+                      context,
+                      (_) => DownloadedDramaPage(
+                        store: widget.store,
+                        downloads: widget.downloads,
+                        merges: widget.merges,
+                        drama: item.drama,
+                      ),
                     ),
-                  ),
-            onMore: view.selection == null
-                ? () => setState(() => _selection = {item.drama.id})
-                : null,
+              onMore: view.selection == null
+                  ? () => setState(() => _selection = {item.drama.id})
+                  : null,
+            ),
           ),
         );
       },
@@ -937,7 +969,6 @@ class _DownloadsPageState extends State<DownloadsPage>
 
 class _JobRow extends StatelessWidget {
   const _JobRow({
-    super.key,
     required this.job,
     required this.conversion,
     required this.selected,
@@ -1115,7 +1146,7 @@ String _remainingLabel(Duration remaining) {
 }
 
 class _MergeRow extends StatelessWidget {
-  const _MergeRow({super.key, required this.task, required this.onCancel});
+  const _MergeRow({required this.task, required this.onCancel});
   final MergeTask task;
   final VoidCallback onCancel;
 

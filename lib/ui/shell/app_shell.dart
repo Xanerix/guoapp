@@ -136,7 +136,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           MaterialPageRoute<void>(
             builder: (_) => PrimaryScrollController(
               controller: _tabScrolls[tab.index],
-              child: _root(tab),
+              child: TabEntrance(
+                epoch: _tabEntrance[tab.index],
+                child: _root(tab),
+              ),
             ),
           ),
         ],
@@ -144,6 +147,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   ];
   final _tabFocus = [for (final _ in AppTab.values) FocusNode()];
   final _tabScrolls = [for (final _ in AppTab.values) ScrollController()];
+  final _tabEntrance = [for (final _ in AppTab.values) ValueNotifier<int>(0)];
+  final _railEntrances = <MaterialPageRoute<void>, ValueNotifier<int>>{};
   final _followEntry = FocusNode();
   final _mineEntry = FocusNode();
   final _header = FocusNode();
@@ -289,6 +294,13 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     for (final scroll in _tabScrolls) {
       scroll.dispose();
     }
+    for (final entrance in _tabEntrance) {
+      entrance.dispose();
+    }
+    for (final entrance in _railEntrances.values) {
+      entrance.dispose();
+    }
+    _railEntrances.clear();
     _followEntry.dispose();
     _mineEntry.dispose();
     _header.dispose();
@@ -318,10 +330,15 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   ];
 
   void _select(AppTab tab) {
+    final switching = tab != _tab;
     if (tab == AppTab.categories && _tab != tab) _categoriesOrigin = _tab;
     _bars.value = 0;
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
+    if (switching &&
+        !(_navigators[tab.index].currentState?.canPop() ?? false)) {
+      _tabEntrance[tab.index].value++;
+    }
     if (tab != AppTab.follow) return;
     if (AppScope.formFactorOf(context) == FormFactor.window) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -362,7 +379,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (tab != _tab) return _select(tab);
     final navigator = _navigator;
     if (navigator != null && navigator.canPop()) {
-      return navigator.popUntil((route) => route.isFirst);
+      navigator.popUntil((route) => route.isFirst);
+      _tabEntrance[tab.index].value++;
+      return;
     }
     if (tab == AppTab.explore) return _explore.currentState?.reselect();
     for (final position in _tabScrolls[tab.index].positions) {
@@ -624,15 +643,21 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         .where((route) => route.settings.name == name && route.isActive)
         .firstOrNull;
     if (existing != null) {
+      final wasCurrent = existing.isCurrent;
       navigator.popUntil((route) => route == existing);
+      if (!wasCurrent) _railEntrances[existing]?.value++;
       return;
     }
+    final entrance = ValueNotifier<int>(0);
     final route = MaterialPageRoute<void>(
       settings: RouteSettings(name: name),
-      builder: builder,
+      builder: (context) =>
+          TabEntrance(epoch: entrance, child: builder(context)),
     );
+    _railEntrances[route] = entrance;
     setState(() => routes.add(route));
     await navigator.push(route);
+    _railEntrances.remove(route)?.dispose();
     if (mounted) setState(() => routes.remove(route));
   }
 
@@ -645,6 +670,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         (route) => route.isFirst,
       );
       _select(AppTab.explore);
+    } else {
+      _tabEntrance[AppTab.explore.index].value++;
     }
   }
 

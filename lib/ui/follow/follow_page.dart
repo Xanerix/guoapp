@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -53,8 +55,16 @@ class _FollowPageState extends State<FollowPage> {
   final _searchFocus = FocusNode();
   final _refreshButton = FocusNode();
   final _editButton = FocusNode();
-  final _gridColumns = GridColumnsRef();
+  final _sectionColumns = <GridColumnsRef>[];
   var _source = '';
+
+  GridColumnsRef _columnsFor(int section) {
+    while (_sectionColumns.length <= section) {
+      _sectionColumns.add(GridColumnsRef());
+    }
+    return _sectionColumns[section];
+  }
+
   Set<String>? _selection;
   Future<void>? _refreshing;
   late Listenable _listenable = _buildListenable();
@@ -737,126 +747,161 @@ class _FollowPageState extends State<FollowPage> {
         view.selection == null &&
         widget.updater?.supportsRefresh == true &&
         _hasRefreshTargets(view);
-    final delegate = AdaptivePosterGridDelegate.progress(
-      context,
-      columnsRef: _gridColumns,
-    );
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final hasFilters = view.sources.length >= 2;
-    final scroll = CustomScrollView(
-      dragStartBehavior: AppScope.dragStartOf(context),
-      physics: pullable ? const AlwaysScrollableScrollPhysics() : null,
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(top: top),
-          sliver: SliverList.list(children: header),
-        ),
-        if (view.shown.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: FadeSwitcher(
-              scale: true,
-              child: StatusView(
-                key: ValueKey(view.follows.isEmpty),
-                title: view.follows.isEmpty ? tr('还没有追剧') : tr('没有匹配的追剧'),
-                message: view.follows.isEmpty
-                    ? missingSourceHint(
-                            widget.store.missingSourceRecords().follows,
-                            tr('部追剧'),
-                          ) ??
-                          (widget.store.canBrowse
-                              ? null
-                              : tr('当前用户已关闭发现与搜索，可由管理员在剧集详情页「为其他用户追剧」添加。'))
-                    : null,
-                icon: view.follows.isEmpty
-                    ? Icons.bookmark_border_rounded
-                    : Icons.search_off_rounded,
-              ),
-            ),
-          )
-        else ...[
-          for (final (section, (label, dramas)) in sections.indexed) ...[
-            if (label != null)
-              SliverPadding(
-                padding: desktop
-                    ? DesktopPageHeader.sectionPadding(
-                        first: section == 0,
-                        hasFilters: hasFilters,
-                      )
-                    : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
-                sliver: SliverToBoxAdapter(
-                  child: Semantics(
-                    header: true,
-                    child: Text.rich(
-                      TextSpan(
-                        text: label,
-                        children: [
-                          TextSpan(
-                            text: '  ${dramas.length}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
+    final sectionSlivers = <Widget>[];
+    var waveBase = 0;
+    for (final (section, (label, dramas)) in sections.indexed) {
+      final columnsRef = _columnsFor(section);
+      final cols = math.max(1, columnsRef.value);
+      final topRow = columnsRef.topRow;
+      final sectionWave = waveBase;
+      final gridWaveBase = topRow > 0
+          ? 0
+          : sectionWave + (label != null ? 1 : 0);
+      if (label != null) {
+        sectionSlivers.add(
+          SliverPadding(
+            padding: desktop
+                ? DesktopPageHeader.sectionPadding(
+                    first: section == 0,
+                    hasFilters: hasFilters,
+                  )
+                : EdgeInsets.fromLTRB(inset + 4, 12, inset, 10),
+            sliver: SliverToBoxAdapter(
+              child: StaggerWave(
+                wave: sectionWave,
+                child: Semantics(
+                  header: true,
+                  child: Text.rich(
+                    TextSpan(
+                      text: label,
+                      children: [
+                        TextSpan(
+                          text: '  ${dramas.length}',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
-                        ],
-                      ),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
+                        ),
+                      ],
+                    ),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                label != null
-                    ? 0
-                    : (desktop
-                          ? DesktopPageHeader.contentGap(hasFilters: hasFilters)
-                          : 12),
-                inset,
+            ),
+          ),
+        );
+      }
+      sectionSlivers.add(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            label != null
+                ? 0
+                : (desktop
+                      ? DesktopPageHeader.contentGap(hasFilters: hasFilters)
+                      : 12),
+            inset,
+            0,
+          ),
+          sliver: SliverGrid.builder(
+            gridDelegate: AdaptivePosterGridDelegate.progress(
+              context,
+              columnsRef: columnsRef,
+            ),
+            itemCount: dramas.length,
+            itemBuilder: (context, index) {
+              final entry = dramas[index];
+              final currentCols = math.max(1, columnsRef.value);
+              final relRow = math.max(
                 0,
+                (index ~/ currentCols) - columnsRef.topRow,
+              );
+              final wave = gridWaveBase + relRow + (index % currentCols);
+              return StaggerWave(
+                key: ValueKey(entry.key),
+                wave: wave,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, event) => wrapGridRow(
+                    index,
+                    columnsRef.value,
+                    dramas.length,
+                    event,
+                  ),
+                  child: _poster(
+                    context,
+                    entry,
+                    view.selection,
+                    focusNode: entry == first ? widget.entryFocus : null,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      final totalRows = (dramas.length + cols - 1) ~/ cols;
+      final visibleRows = math.max(0, totalRows - topRow);
+      waveBase += (topRow > 0 ? 0 : (label != null ? 1 : 0)) + visibleRows;
+    }
+    final scroll = StaggerScope(
+      trigger: view.source,
+      child: CustomScrollView(
+        dragStartBehavior: AppScope.dragStartOf(context),
+        physics: pullable ? const AlwaysScrollableScrollPhysics() : null,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(top: top),
+            sliver: SliverList.list(children: header),
+          ),
+          if (view.shown.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: StaggerWave(
+                wave: 0,
+                child: FadeSwitcher(
+                  scale: true,
+                  child: StatusView(
+                    key: ValueKey(view.follows.isEmpty),
+                    title: view.follows.isEmpty ? tr('还没有追剧') : tr('没有匹配的追剧'),
+                    message: view.follows.isEmpty
+                        ? missingSourceHint(
+                                widget.store.missingSourceRecords().follows,
+                                tr('部追剧'),
+                              ) ??
+                              (widget.store.canBrowse
+                                  ? null
+                                  : tr('当前用户已关闭发现与搜索，可由管理员在剧集详情页「为其他用户追剧」添加。'))
+                        : null,
+                    icon: view.follows.isEmpty
+                        ? Icons.bookmark_border_rounded
+                        : Icons.search_off_rounded,
+                  ),
+                ),
               ),
-              sliver: SliverGrid.builder(
-                gridDelegate: delegate,
-                itemCount: dramas.length,
-                itemBuilder: (context, index) {
-                  final entry = dramas[index];
-                  return Focus(
-                    key: ValueKey(entry.key),
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: (_, event) => wrapGridRow(
-                      index,
-                      _gridColumns.value,
-                      dramas.length,
-                      event,
-                    ),
-                    child: _poster(
-                      context,
-                      entry,
-                      view.selection,
-                      focusNode: entry == first ? widget.entryFocus : null,
-                    ),
-                  );
-                },
+            )
+          else ...[
+            ...sectionSlivers,
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: AppScope.of(context).television
+                    ? 27
+                    : 32 + MediaQuery.paddingOf(context).bottom,
               ),
             ),
           ],
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: AppScope.of(context).television
-                  ? 27
-                  : 32 + MediaQuery.paddingOf(context).bottom,
-            ),
-          ),
         ],
-      ],
+      ),
     );
     return pullable
         ? PullRefresh(

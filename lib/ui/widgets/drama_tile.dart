@@ -41,31 +41,36 @@ class _PosterButton extends StatefulWidget {
 class _PosterButtonState extends State<_PosterButton> {
   bool _focused = false;
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final television = AppScope.of(context).television;
     final visible = focusVisible(_focused);
-    final layer = _hovered ? 0.06 : 0.0;
-    Widget poster = widget.cover;
-    if (layer > 0) {
-      poster = Stack(
-        fit: StackFit.expand,
-        children: [
-          poster,
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                shape: smoothShape(_coverRadius),
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: layer),
-              ),
+    final layer = _pressed
+        ? 0.12
+        : _hovered
+        ? 0.06
+        : 0.0;
+    final feedbackDuration = Motion.of(context, Motion.short);
+    Widget poster = Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.cover,
+        IgnorePointer(
+          child: AnimatedContainer(
+            duration: feedbackDuration,
+            curve: Motion.standard,
+            decoration: ShapeDecoration(
+              shape: smoothShape(_coverRadius),
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: layer),
             ),
           ),
-        ],
-      );
-    }
+        ),
+      ],
+    );
     if (television || visible) {
       poster = FocusOutline(
         visible: visible,
@@ -85,6 +90,9 @@ class _PosterButtonState extends State<_PosterButton> {
       onHover: (hovered) {
         if (_hovered != hovered) setState(() => _hovered = hovered);
       },
+      onHighlightChanged: (pressed) {
+        if (_pressed != pressed) setState(() => _pressed = pressed);
+      },
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       splashFactory: NoSplash.splashFactory,
       child: Column(
@@ -95,9 +103,14 @@ class _PosterButtonState extends State<_PosterButton> {
         ],
       ),
     );
+    final scale = _pressed
+        ? 0.982
+        : _hovered
+        ? 1.018
+        : 1.0;
     Widget content = AnimatedScale(
-      scale: _hovered ? 1.018 : 1,
-      duration: Motion.of(context, Motion.short),
+      scale: scale,
+      duration: feedbackDuration,
       curve: Curves.easeOutCubic,
       child: button,
     );
