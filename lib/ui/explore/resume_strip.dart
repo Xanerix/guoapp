@@ -11,6 +11,7 @@ import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/motion/motion_widgets.dart';
+import '../widgets/motion/poster_flight.dart';
 import '../widgets/translated_text.dart';
 
 class DesktopResumeStrip extends StatefulWidget {
@@ -305,7 +306,21 @@ class _ResumeCard extends StatefulWidget {
 }
 
 class _ResumeCardState extends State<_ResumeCard> {
+  final _flight = PosterFlightAnchor();
   bool _hovered = false;
+
+  @override
+  void dispose() {
+    _flight.dispose();
+    super.dispose();
+  }
+
+  void _prime(double coverRadius) {
+    final id = widget.entry.drama.id;
+    if (id.isNotEmpty) {
+      _flight.prime(id, radius: coverRadius, exploreBlur: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -342,7 +357,10 @@ class _ResumeCardState extends State<_ResumeCard> {
             shape: smoothShape(AppRadius.item),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: widget.onPlay,
+              onTap: () {
+                _prime(coverRadius);
+                widget.onPlay();
+              },
               splashFactory: NoSplash.splashFactory,
               overlayColor: AppTheme.overlay(colors.onSurface),
               child: Padding(
@@ -353,40 +371,46 @@ class _ResumeCardState extends State<_ResumeCard> {
                     SizedBox(
                       width: coverWidth,
                       height: coverHeight,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          DramaCover(
-                            drama: drama,
-                            radius: coverRadius,
-                            details: false,
-                            exploreBlur: true,
-                          ),
-                          IgnorePointer(
-                            child: AnimatedOpacity(
-                              opacity: _hovered ? 1 : 0,
-                              duration: Motion.of(context, Motion.short),
-                              child: DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: Colors.black.withValues(alpha: 0.34),
-                                  shape: smoothShape(coverRadius),
-                                ),
-                                child: Center(
-                                  child: AnimatedScale(
-                                    scale: _hovered ? 1 : 0.88,
-                                    duration: Motion.of(context, Motion.short),
-                                    curve: Curves.easeOutCubic,
-                                    child: Icon(
-                                      Icons.play_arrow_rounded,
-                                      color: Colors.white,
-                                      size: 32 * s,
+                      child: PosterFlightSlot(
+                        anchor: _flight,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            DramaCover(
+                              drama: drama,
+                              radius: coverRadius,
+                              details: false,
+                              exploreBlur: true,
+                            ),
+                            IgnorePointer(
+                              child: AnimatedOpacity(
+                                opacity: _hovered ? 1 : 0,
+                                duration: Motion.of(context, Motion.short),
+                                child: DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: Colors.black.withValues(alpha: 0.34),
+                                    shape: smoothShape(coverRadius),
+                                  ),
+                                  child: Center(
+                                    child: AnimatedScale(
+                                      scale: _hovered ? 1 : 0.88,
+                                      duration: Motion.of(
+                                        context,
+                                        Motion.short,
+                                      ),
+                                      curve: Curves.easeOutCubic,
+                                      child: Icon(
+                                        Icons.play_arrow_rounded,
+                                        color: Colors.white,
+                                        size: 32 * s,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     Expanded(
@@ -467,7 +491,10 @@ class _ResumeCardState extends State<_ResumeCard> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: widget.onDetail,
+                                onPressed: () {
+                                  _prime(coverRadius);
+                                  widget.onDetail();
+                                },
                                 style: TextButton.styleFrom(
                                   minimumSize: Size(0, 28 * s),
                                   padding: EdgeInsets.symmetric(

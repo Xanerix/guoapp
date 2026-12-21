@@ -27,6 +27,7 @@ import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/motion/motion_widgets.dart';
+import '../widgets/motion/poster_flight.dart';
 import '../widgets/pull_refresh.dart';
 import '../widgets/status_view.dart';
 import '../widgets/translated_text.dart';
@@ -149,10 +150,36 @@ Future<void> openDramaDetail(
   Drama drama, {
   bool autoplay = false,
 }) {
-  Widget page(BuildContext context) =>
-      DetailPage(store: store, drama: drama, autoplay: autoplay);
-
-  return openPage<void>(context, page);
+  final form = AppScope.formFactorOf(context);
+  final rawOrigin = PosterFlight.take(drama.id);
+  final origin = form == FormFactor.television ? null : rawOrigin;
+  final initialRect = origin == null
+      ? null
+      : measureGlobalRect(origin.coverKey);
+  final hasOrigin = origin != null && initialRect != null;
+  final openDuration = Motion.of(
+    context,
+    Duration(milliseconds: hasOrigin ? 340 : 260),
+  );
+  final closeDuration = Motion.of(
+    context,
+    Duration(milliseconds: hasOrigin ? 260 : 200),
+  );
+  final rootNavigator = switch (form) {
+    FormFactor.phone || FormFactor.television => true,
+    FormFactor.pad || FormFactor.window => false,
+  };
+  return Navigator.of(context, rootNavigator: rootNavigator).push<void>(
+    DetailPageRoute<void>(
+      drama: drama,
+      origin: hasOrigin ? origin : null,
+      initialSourceGlobalRect: initialRect,
+      openDuration: openDuration,
+      closeDuration: closeDuration,
+      builder: (context) =>
+          DetailPage(store: store, drama: drama, autoplay: autoplay),
+    ),
+  );
 }
 
 class DetailPage extends StatefulWidget {
@@ -593,101 +620,146 @@ class _DetailPageState extends State<DetailPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: _appBar(details, kToolbarHeight),
-      body: PullRefresh(
-        edgeOffset: top,
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          dragStartBehavior: AppScope.dragStartOf(context),
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: _withBackdrop(
-                drama,
-                top + 250,
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    20 + left,
-                    top + 4,
-                    20 + right,
-                    0,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        spacing: 16,
-                        children: [
-                          _cover(drama, m),
-                          Expanded(child: _followingHeadline(details, m, 0)),
-                        ],
-                      ),
-                      if (_stats(drama, m) case final stats?)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 14),
-                          child: stats,
-                        ),
-                      if (_tags(drama, m) case final tags?)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: tags,
-                        ),
-                      if (drama.description.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: _description(drama, m),
-                        ),
-                      if (details.warning.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: _warning(details.warning, m),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (details.seasons.isNotEmpty)
+      body: StaggerScope(
+        trigger: details.drama.id,
+        maxWave: 6,
+        offsetY: 14,
+        followEntrance: false,
+        child: PullRefresh(
+          edgeOffset: top,
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            dragStartBehavior: AppScope.dragStartOf(context),
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(16 + left, 14, 16 + right, 4),
-                  child: _seasonRow(details, m),
-                ),
-              ),
-            if (details.episodes.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _episodeStatus(details),
-              )
-            else ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20 + left, 8, 8 + right, 0),
-                  child: _episodeHeader(details, m),
-                ),
-              ),
-              if (details.groupCount > 1)
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: m.chip + 2,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: EdgeInsets.fromLTRB(20 + left, 2, 20 + right, 0),
-                      itemCount: details.groupCount,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, group) =>
-                          _groupChip(details, m, group),
+                child: _withBackdrop(
+                  drama,
+                  top + 250,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20 + left,
+                      top + 4,
+                      20 + right,
+                      0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          spacing: 16,
+                          children: [
+                            _cover(drama, m),
+                            Expanded(
+                              child: StaggerWave(
+                                wave: 0,
+                                child: _followingHeadline(details, m, 0),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_stats(drama, m) case final stats?)
+                          StaggerWave(
+                            wave: 1,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 14),
+                              child: stats,
+                            ),
+                          ),
+                        if (_tags(drama, m) case final tags?)
+                          StaggerWave(
+                            wave: 2,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: tags,
+                            ),
+                          ),
+                        if (drama.description.isNotEmpty)
+                          StaggerWave(
+                            wave: 3,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: _description(drama, m),
+                            ),
+                          ),
+                        if (details.warning.isNotEmpty)
+                          StaggerWave(
+                            wave: 3,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: _warning(details.warning, m),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(left, 12, right, 24),
-                sliver: SliverToBoxAdapter(
-                  child: _swipeGroups(details, m, gutter: 20),
-                ),
               ),
+              if (details.seasons.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: StaggerWave(
+                    wave: 4,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        16 + left,
+                        14,
+                        16 + right,
+                        4,
+                      ),
+                      child: _seasonRow(details, m),
+                    ),
+                  ),
+                ),
+              if (details.episodes.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: StaggerWave(wave: 4, child: _episodeStatus(details)),
+                )
+              else ...[
+                SliverToBoxAdapter(
+                  child: StaggerWave(
+                    wave: 4,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20 + left, 8, 8 + right, 0),
+                      child: _episodeHeader(details, m),
+                    ),
+                  ),
+                ),
+                if (details.groupCount > 1)
+                  SliverToBoxAdapter(
+                    child: StaggerWave(
+                      wave: 5,
+                      child: SizedBox(
+                        height: m.chip + 2,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: EdgeInsets.fromLTRB(
+                            20 + left,
+                            2,
+                            20 + right,
+                            0,
+                          ),
+                          itemCount: details.groupCount,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, group) =>
+                              _groupChip(details, m, group),
+                        ),
+                      ),
+                    ),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(left, 12, right, 24),
+                  sliver: SliverToBoxAdapter(
+                    child: StaggerWave(
+                      wave: 5,
+                      child: _swipeGroups(details, m, gutter: 20),
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       bottomNavigationBar: Column(
@@ -782,36 +854,60 @@ class _DetailPageState extends State<DetailPage> {
           children: [
             _cover(drama, m),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: _followingHeadline(details, m, 4),
+              child: StaggerWave(
+                wave: 0,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: _followingHeadline(details, m, 4),
+                ),
               ),
             ),
           ],
         ),
         if (_stats(drama, m) case final stats?)
-          Padding(padding: EdgeInsets.only(top: 16), child: stats),
+          StaggerWave(
+            wave: 1,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: stats,
+            ),
+          ),
         if (_tags(drama, m) case final tags?)
-          Padding(padding: const EdgeInsets.only(top: 10), child: tags),
-        Padding(
-          padding: EdgeInsets.only(top: 20),
-          child: Row(
-            spacing: 12,
-            children: [
-              Expanded(child: _playButton(details, m)),
-              if (_canDownload) _downloadButton(m),
-            ],
+          StaggerWave(
+            wave: 2,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: tags,
+            ),
+          ),
+        StaggerWave(
+          wave: 2,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(child: _playButton(details, m)),
+                if (_canDownload) _downloadButton(m),
+              ],
+            ),
           ),
         ),
         if (drama.description.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: 20),
-            child: _description(drama, m),
+          StaggerWave(
+            wave: 3,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: _description(drama, m),
+            ),
           ),
         if (details.warning.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: _warning(details.warning, m),
+          StaggerWave(
+            wave: 3,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: _warning(details.warning, m),
+            ),
           ),
       ],
     );
@@ -837,16 +933,19 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ],
           );
-    final episodes = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (details.seasons.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _seasonRow(details, m),
-          ),
-        FadeSwitcher(alignment: Alignment.topCenter, child: episodeList),
-      ],
+    final episodes = StaggerWave(
+      wave: 4,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (details.seasons.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _seasonRow(details, m),
+            ),
+          FadeSwitcher(alignment: Alignment.topCenter, child: episodeList),
+        ],
+      ),
     );
     final body = Builder(
       builder: (context) {
@@ -909,12 +1008,18 @@ class _DetailPageState extends State<DetailPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: _appBar(details, 64),
-      body: LayoutBuilder(
-        builder: (context, constraints) => _DetailSplitScope(
-          split:
-              constraints.maxWidth - left - right - inset * 2 >=
-              side + gap + 480,
-          child: body,
+      body: StaggerScope(
+        trigger: details.drama.id,
+        maxWave: 6,
+        offsetY: 14,
+        followEntrance: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) => _DetailSplitScope(
+            split:
+                constraints.maxWidth - left - right - inset * 2 >=
+                side + gap + 480,
+            child: body,
+          ),
         ),
       ),
     );
@@ -1000,23 +1105,27 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _cover(Drama drama, _Metrics m, {double? width}) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(m.coverRadius),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x4D000000),
-          blurRadius: 26,
-          offset: Offset(0, 10),
+  Widget _cover(Drama drama, _Metrics m, {double? width}) => PosterFlightTarget(
+    dramaId: drama.id,
+    radius: m.coverRadius,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(m.coverRadius),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x4D000000),
+            blurRadius: 26,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: SizedBox.fromSize(
+        size: width == null ? m.cover : Size(width, width * 1.5),
+        child: DramaCover(
+          drama: drama,
+          radius: m.coverRadius,
+          details: m != _phone || drama.vip || drama.badge.isNotEmpty,
         ),
-      ],
-    ),
-    child: SizedBox.fromSize(
-      size: width == null ? m.cover : Size(width, width * 1.5),
-      child: DramaCover(
-        drama: drama,
-        radius: m.coverRadius,
-        details: m != _phone || drama.vip || drama.badge.isNotEmpty,
       ),
     ),
   );

@@ -19,6 +19,8 @@ import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
+import '../widgets/motion/poster_flight.dart';
 import '../widgets/status_view.dart';
 import '../widgets/translated_text.dart';
 
@@ -192,21 +194,26 @@ class DesktopDetailTransition extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DecoratedBox(
-                        position: DecorationPosition.foreground,
-                        decoration: ShapeDecoration(
-                          shape: smoothShape(
-                            AppRadius.item,
-                            side: BorderSide(color: _hairlineColor(colors)),
+                      PosterFlightTarget(
+                        dramaId: drama.id,
+                        radius: AppRadius.item,
+                        bordered: true,
+                        child: DecoratedBox(
+                          position: DecorationPosition.foreground,
+                          decoration: ShapeDecoration(
+                            shape: smoothShape(
+                              AppRadius.item,
+                              side: BorderSide(color: _hairlineColor(colors)),
+                            ),
                           ),
-                        ),
-                        child: SizedBox(
-                          width: 140,
-                          height: 210,
-                          child: DramaCover(
-                            drama: drama,
-                            radius: AppRadius.item,
-                            details: false,
+                          child: SizedBox(
+                            width: 140,
+                            height: 210,
+                            child: DramaCover(
+                              drama: drama,
+                              radius: AppRadius.item,
+                              details: false,
+                            ),
                           ),
                         ),
                       ),
@@ -343,6 +350,8 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   int _syncedCount = 0;
   int? _syncedCurrent;
   int _windowStart = 0;
+  int _episodeRevealEpoch = 0;
+  bool _episodesLoadedAsync = false;
   int? _flashIndex;
   int _flashNonce = 0;
   Timer? _flashTimer;
@@ -383,6 +392,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       _currentCellKey = GlobalKey();
       _syncedCount = total;
       _syncedCurrent = current;
+      _episodesLoadedAsync = total == 0;
       _expanded = false;
       _exceedsKey = null;
       _flashIndex = null;
@@ -399,6 +409,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       if (total == 0) {
         _windowStart = 0;
       } else if (wasEmpty) {
+        _episodeRevealEpoch++;
         _windowStart = _snapWindowStart(details.resumeIndex, total, windowSize);
       } else {
         _windowStart = _snapWindowStart(_windowStart, total, windowSize);
@@ -496,52 +507,64 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          dragStartBehavior: AppScope.dragStartOf(context),
-          padding: const EdgeInsets.fromLTRB(
-            DesktopTokens.pageInset,
-            DesktopTokens.headerTop,
-            DesktopTokens.pageInset,
-            44,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _DesktopNavBar(
-                trailing: Tooltip(
-                  message: tr('更新剧集信息'),
-                  child: DesktopToolbarButton(
-                    color: colors.onSurface.withValues(
-                      alpha: colors.brightness == Brightness.dark ? .82 : .78,
+        child: StaggerScope(
+          trigger: details.drama.id,
+          maxWave: 6,
+          offsetY: 14,
+          followEntrance: false,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            dragStartBehavior: AppScope.dragStartOf(context),
+            padding: const EdgeInsets.fromLTRB(
+              DesktopTokens.pageInset,
+              DesktopTokens.headerTop,
+              DesktopTokens.pageInset,
+              44,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DesktopNavBar(
+                  trailing: Tooltip(
+                    message: tr('更新剧集信息'),
+                    child: DesktopToolbarButton(
+                      color: colors.onSurface.withValues(
+                        alpha: colors.brightness == Brightness.dark ? .82 : .78,
+                      ),
+                      onPressed: details.loading ? null : widget.onRefresh,
+                      horizontalPadding: 0,
+                      child: SpinningIcon(
+                        spinning:
+                            details.loading && details.episodes.isNotEmpty,
+                        icon: Icons.refresh_rounded,
+                        size: 18,
+                      ),
                     ),
-                    onPressed: details.loading ? null : widget.onRefresh,
-                    horizontalPadding: 0,
-                    child: details.loading && details.episodes.isNotEmpty
-                        ? const SizedBox.square(
-                            dimension: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded, size: 18),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              _buildHero(context),
-              if (details.warning.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                _buildWarning(context, details.warning),
-              ],
-              Padding(
-                padding: const EdgeInsets.only(top: 24, bottom: 20),
-                child: Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: _hairlineColor(colors),
+                _buildHero(context),
+                if (details.warning.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  StaggerWave(
+                    wave: 4,
+                    child: _buildWarning(context, details.warning),
+                  ),
+                ],
+                StaggerWave(
+                  wave: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 24, bottom: 20),
+                    child: Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: _hairlineColor(colors),
+                    ),
+                  ),
                 ),
-              ),
-              _buildEpisodeSection(context),
-            ],
+                _buildEpisodeSection(context),
+              ],
+            ),
           ),
         ),
       ),
@@ -562,28 +585,42 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           final posterWidth = narrow ? 116.0 : 156.0;
           final posterHeight = posterWidth * 1.5;
 
-          final poster = DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: ShapeDecoration(
-              shape: smoothShape(
-                AppRadius.item,
-                side: BorderSide(
-                  color: (dark ? Colors.white : Colors.black).withValues(
-                    alpha: dark ? .10 : .08,
+          final flightScope = PosterFlightScope.maybeOf(context);
+          final posterFlies =
+              flightScope != null &&
+              flightScope.hasOrigin &&
+              flightScope.dramaId == drama.id;
+
+          Widget poster = PosterFlightTarget(
+            dramaId: drama.id,
+            radius: AppRadius.item,
+            bordered: true,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: ShapeDecoration(
+                shape: smoothShape(
+                  AppRadius.item,
+                  side: BorderSide(
+                    color: (dark ? Colors.white : Colors.black).withValues(
+                      alpha: dark ? .10 : .08,
+                    ),
                   ),
                 ),
               ),
-            ),
-            child: SizedBox(
-              width: posterWidth,
-              height: posterHeight,
-              child: DramaCover(
-                drama: drama,
-                radius: AppRadius.item,
-                details: false,
+              child: SizedBox(
+                width: posterWidth,
+                height: posterHeight,
+                child: DramaCover(
+                  drama: drama,
+                  radius: AppRadius.item,
+                  details: false,
+                ),
               ),
             ),
           );
+          if (!posterFlies) {
+            poster = StaggerWave(wave: 0, child: poster);
+          }
 
           final stats = _buildStats(context, drama);
           final tags = _buildTags(context, drama);
@@ -598,16 +635,22 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 10,
               children: [
-                _buildTitleBlock(context, drama),
-                _buildMetaLine(context, drama),
-                ?stats,
-                Padding(
-                  padding: const EdgeInsets.only(top: 2, bottom: 2),
-                  child: _buildActionsRow(context, availableWidth: bodyWidth),
+                StaggerWave(wave: 0, child: _buildTitleBlock(context, drama)),
+                StaggerWave(wave: 1, child: _buildMetaLine(context, drama)),
+                if (stats != null) StaggerWave(wave: 1, child: stats),
+                StaggerWave(
+                  wave: 2,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    child: _buildActionsRow(context, availableWidth: bodyWidth),
+                  ),
                 ),
-                ?tags,
+                if (tags != null) StaggerWave(wave: 3, child: tags),
                 if (drama.description.isNotEmpty)
-                  _buildDescription(context, drama),
+                  StaggerWave(
+                    wave: 4,
+                    child: _buildDescription(context, drama),
+                  ),
               ],
             ),
           );
@@ -1034,7 +1077,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                     4,
                     constraints.maxWidth,
                   ));
-          return Column(
+          final textBlock = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -1053,6 +1096,21 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                     style: translationStyle,
                   ),
                 ),
+            ],
+          );
+          final expandDuration = Motion.of(context, Motion.medium);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (expandDuration > Duration.zero)
+                AnimatedSize(
+                  duration: expandDuration,
+                  curve: Curves.easeOutCubic,
+                  alignment: AlignmentDirectional.topStart,
+                  child: textBlock,
+                )
+              else
+                textBlock,
               if (overflows)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -1137,46 +1195,84 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildPanelTopBar(
-                context,
-                availableWidth: constraints.maxWidth,
-                showPager: showPager,
-                windowSize: windowSize,
-                start: start,
-                end: end,
+              StaggerWave(
+                wave: 5,
+                child: _buildPanelTopBar(
+                  context,
+                  availableWidth: constraints.maxWidth,
+                  showPager: showPager,
+                  windowSize: windowSize,
+                  start: start,
+                  end: end,
+                ),
               ),
               if (showRail) ...[
                 const SizedBox(height: 18),
-                _EpisodeTimeline(
-                  key: _timelineKey,
-                  dramaId: details.drama.id,
-                  episodes: episodes,
-                  currentIndex: details.currentIndex,
-                  windowSize: windowSize,
-                  windowStart: start,
-                  onWindowChanged: (nextStart) {
-                    if (nextStart != _windowStart) {
-                      setState(() => _windowStart = nextStart);
-                    }
-                  },
+                StaggerWave(
+                  wave: 5,
+                  child: _EpisodeTimeline(
+                    key: _timelineKey,
+                    dramaId: details.drama.id,
+                    episodes: episodes,
+                    currentIndex: details.currentIndex,
+                    windowSize: windowSize,
+                    windowStart: start,
+                    onWindowChanged: (nextStart) {
+                      if (nextStart != _windowStart) {
+                        setState(() => _windowStart = nextStart);
+                      }
+                    },
+                  ),
                 ),
                 const SizedBox(height: 14),
               ] else
                 const SizedBox(height: 14),
-              if (episodes.isNotEmpty) ...[
-                _buildEpisodeGrid(
-                  context,
-                  episodes: episodes,
-                  start: start,
-                  end: end,
-                  named: named,
-                  availableWidth: constraints.maxWidth,
-                ),
-                _buildLegendFooter(context),
-              ] else if (details.loading)
-                _buildLoadingGrid(context, availableWidth: constraints.maxWidth)
-              else
-                _buildEpisodeError(context),
+              FadeSwitcher(
+                alignment: Alignment.topCenter,
+                fadeEnter: episodes.isEmpty,
+                child: episodes.isNotEmpty
+                    ? StaggerScope(
+                        key: ValueKey('episodes-${details.drama.id}'),
+                        trigger: (details.drama.id, _episodeRevealEpoch),
+                        maxWave: 5,
+                        offsetY: 10,
+                        followEntrance: false,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildEpisodeGrid(
+                              context,
+                              episodes: episodes,
+                              start: start,
+                              end: end,
+                              named: named,
+                              availableWidth: constraints.maxWidth,
+                              waveOffset: _episodesLoadedAsync ? 0 : 2,
+                            ),
+                            StaggerWave(
+                              wave: 5,
+                              child: _buildLegendFooter(context),
+                            ),
+                          ],
+                        ),
+                      )
+                    : details.loading
+                    ? StaggerWave(
+                        key: const ValueKey('loading-grid'),
+                        wave: 5,
+                        child: _EpisodeLoadingGrid(
+                          columns: _episodeColumns(
+                            constraints.maxWidth,
+                            named: false,
+                          ),
+                        ),
+                      )
+                    : StaggerWave(
+                        key: const ValueKey('error-grid'),
+                        wave: 5,
+                        child: _buildEpisodeError(context),
+                      ),
+              ),
             ],
           );
         },
@@ -1399,6 +1495,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     required int end,
     required bool named,
     required double availableWidth,
+    int waveOffset = 0,
   }) {
     final current = widget.details.currentIndex;
     final columns = _episodeColumns(availableWidth, named: named);
@@ -1412,36 +1509,45 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       child: Column(
         spacing: _episodeGridGap,
         children: [
-          for (var row = 0; row < count; row += columns)
-            SizedBox(
-              height: cellHeight,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: _episodeGridGap,
-                children: [
-                  for (var offset = row; offset < row + columns; offset++)
-                    Expanded(
-                      child: offset < count
-                          ? _wrapCurrentKey(
-                              isCurrent: start + offset == current,
-                              child: _DesktopEpisodeCell(
-                                key: ValueKey(
-                                  'ep-${start + offset}-${episodes[start + offset].number}',
+          for (
+            var row = 0, rowIndex = 0;
+            row < count;
+            row += columns, rowIndex++
+          )
+            StaggerWave(
+              wave: waveOffset + rowIndex,
+              child: SizedBox(
+                height: cellHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: _episodeGridGap,
+                  children: [
+                    for (var offset = row; offset < row + columns; offset++)
+                      Expanded(
+                        child: offset < count
+                            ? _wrapCurrentKey(
+                                isCurrent: start + offset == current,
+                                child: _DesktopEpisodeCell(
+                                  key: ValueKey(
+                                    'ep-${start + offset}-${episodes[start + offset].number}',
+                                  ),
+                                  episode: episodes[start + offset],
+                                  named: named,
+                                  current: start + offset == current,
+                                  watched:
+                                      current != null &&
+                                      start + offset < current,
+                                  flashNonce: _flashIndex == start + offset
+                                      ? _flashNonce
+                                      : 0,
+                                  onPressed: () =>
+                                      widget.onPlay(start + offset),
                                 ),
-                                episode: episodes[start + offset],
-                                named: named,
-                                current: start + offset == current,
-                                watched:
-                                    current != null && start + offset < current,
-                                flashNonce: _flashIndex == start + offset
-                                    ? _flashNonce
-                                    : 0,
-                                onPressed: () => widget.onPlay(start + offset),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                ],
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -1451,43 +1557,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
 
   Widget _wrapCurrentKey({required bool isCurrent, required Widget child}) =>
       isCurrent ? KeyedSubtree(key: _currentCellKey, child: child) : child;
-
-  Widget _buildLoadingGrid(
-    BuildContext context, {
-    required double availableWidth,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    final columns = _episodeColumns(availableWidth, named: false);
-    final rows = 3;
-    return ExcludeSemantics(
-      child: Column(
-        spacing: _episodeGridGap,
-        children: [
-          for (var r = 0; r < rows; r++)
-            SizedBox(
-              height: 44,
-              child: Row(
-                spacing: _episodeGridGap,
-                children: [
-                  for (var c = 0; c < columns; c++)
-                    Expanded(
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: colors.onSurface.withValues(
-                            alpha: dark ? .05 : .06,
-                          ),
-                          shape: smoothShape(AppRadius.control),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildEpisodeError(BuildContext context) {
     final details = widget.details;
@@ -1549,6 +1618,83 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EpisodeLoadingGrid extends StatefulWidget {
+  const _EpisodeLoadingGrid({required this.columns});
+
+  final int columns;
+
+  @override
+  State<_EpisodeLoadingGrid> createState() => _EpisodeLoadingGridState();
+}
+
+class _EpisodeLoadingGridState extends State<_EpisodeLoadingGrid>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _pulse;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Motion.reduced(context)) {
+      _pulse?.stop();
+      _pulse?.dispose();
+      _pulse = null;
+      return;
+    }
+    _pulse ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulse?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final baseAlpha = dark ? .05 : .06;
+    const rows = 3;
+    Widget buildGrid(double alpha) => ExcludeSemantics(
+      child: Column(
+        spacing: _episodeGridGap,
+        children: [
+          for (var r = 0; r < rows; r++)
+            SizedBox(
+              height: 44,
+              child: Row(
+                spacing: _episodeGridGap,
+                children: [
+                  for (var c = 0; c < widget.columns; c++)
+                    Expanded(
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: colors.onSurface.withValues(alpha: alpha),
+                          shape: smoothShape(AppRadius.control),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    final pulse = _pulse;
+    if (pulse == null) return buildGrid(baseAlpha);
+    return AnimatedBuilder(
+      animation: pulse,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(pulse.value);
+        return buildGrid(baseAlpha + (dark ? .035 : .04) * t);
+      },
     );
   }
 }
@@ -1637,9 +1783,12 @@ class _DesktopFollowButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 5,
             children: [
-              Icon(
-                followed ? Icons.check_rounded : Icons.add_rounded,
-                size: 16,
+              ToggleIconSwitcher(
+                child: Icon(
+                  followed ? Icons.check_rounded : Icons.add_rounded,
+                  key: ValueKey(followed),
+                  size: 16,
+                ),
               ),
               Stack(
                 alignment: Alignment.center,
@@ -1710,7 +1859,9 @@ class _DesktopTagChipState extends State<_DesktopTagChip> {
           Text('${widget.tag} · $translation', style: style),
       placeholder: Text(widget.tag, style: style),
     );
-    final content = DecoratedBox(
+    final content = AnimatedContainer(
+      duration: Motion.of(context, const Duration(milliseconds: 140)),
+      curve: Curves.easeOutCubic,
       decoration: ShapeDecoration(
         color: bg,
         shape: smoothShape(
@@ -1792,7 +1943,9 @@ class _TinyInlineButtonState extends State<_TinyInlineButton> {
       },
       child: GestureDetector(
         onTap: widget.onTap,
-        child: DecoratedBox(
+        child: AnimatedContainer(
+          duration: Motion.of(context, const Duration(milliseconds: 140)),
+          curve: Curves.easeOutCubic,
           decoration: ShapeDecoration(
             color: _hovered
                 ? widget.color.withValues(alpha: .10)
@@ -1881,7 +2034,9 @@ class _StepIconButtonState extends State<_StepIconButton> {
           },
           child: GestureDetector(
             onTap: widget.onPressed,
-            child: Container(
+            child: AnimatedContainer(
+              duration: Motion.of(context, const Duration(milliseconds: 140)),
+              curve: Curves.easeOutCubic,
               width: 26,
               height: 26,
               decoration: ShapeDecoration(
@@ -1946,7 +2101,9 @@ class _LocateButtonState extends State<_LocateButton> {
       },
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: Motion.of(context, const Duration(milliseconds: 140)),
+          curve: Curves.easeOutCubic,
           width: widget.iconOnly ? 30 : null,
           height: 30,
           padding: widget.iconOnly
@@ -2038,6 +2195,8 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
         barrierLabel: MaterialLocalizations.of(
           context,
         ).modalBarrierDismissLabel,
+        openDuration: Motion.of(context, const Duration(milliseconds: 190)),
+        closeDuration: Motion.of(context, const Duration(milliseconds: 140)),
       ),
     );
     if (!mounted) return;
@@ -2074,7 +2233,9 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
       },
       child: GestureDetector(
         onTap: () => unawaited(_openMenu()),
-        child: Container(
+        child: AnimatedContainer(
+          duration: Motion.of(context, const Duration(milliseconds: 140)),
+          curve: Curves.easeOutCubic,
           height: 26,
           padding: const EdgeInsets.fromLTRB(9, 0, 6, 0),
           decoration: ShapeDecoration(
@@ -2129,12 +2290,22 @@ class _SeasonMenuRoute extends PopupRoute<DramaSeason> {
     required this.currentId,
     required this.metaOf,
     required this.barrierLabel,
+    required this.openDuration,
+    required this.closeDuration,
   });
 
   final Rect anchor;
   final List<DramaSeason> seasons;
   final String currentId;
   final String Function(DramaSeason) metaOf;
+  final Duration openDuration;
+  final Duration closeDuration;
+
+  double _lastT = 0;
+  double _lastOpacity = 0;
+  double? _closeStartRaw;
+  double _closeStartT = 1;
+  double _closeStartOpacity = 1;
 
   @override
   final String barrierLabel;
@@ -2146,41 +2317,118 @@ class _SeasonMenuRoute extends PopupRoute<DramaSeason> {
   bool get barrierDismissible => true;
 
   @override
-  Duration get transitionDuration => Duration.zero;
+  Duration get transitionDuration => openDuration;
 
   @override
-  Widget buildPage(BuildContext context, _, _) {
+  Duration get reverseTransitionDuration => closeDuration;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    return CustomSingleChildLayout(
-      delegate: _LeftAnchoredLayout(anchor, width: 224),
-      child: Material(
-        color: _menuSurface(colors),
-        elevation: AppElevation.menu,
-        shadowColor: Colors.black.withValues(alpha: dark ? .52 : .18),
-        shape: smoothShape(
-          AppRadius.item,
-          side: BorderSide(color: _strongHairlineColor(colors)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(5),
-            itemCount: seasons.length,
-            itemBuilder: (context, index) {
-              final season = seasons[index];
-              return _SeasonMenuOption(
-                season: season,
-                selected: season.drama.id == currentId,
-                meta: metaOf(season),
-                onTap: () => Navigator.pop(context, season),
-              );
-            },
-          ),
+    final menu = Material(
+      color: _menuSurface(colors),
+      elevation: AppElevation.menu,
+      shadowColor: Colors.black.withValues(alpha: dark ? .52 : .18),
+      shape: smoothShape(
+        AppRadius.item,
+        side: BorderSide(color: _strongHairlineColor(colors)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 320),
+        child: ListView.builder(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(5),
+          itemCount: seasons.length,
+          itemBuilder: (context, index) {
+            final season = seasons[index];
+            return _SeasonMenuOption(
+              season: season,
+              selected: season.drama.id == currentId,
+              meta: metaOf(season),
+              onTap: () => Navigator.pop(context, season),
+            );
+          },
         ),
       ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final delegate = _LeftAnchoredLayout(anchor, width: 224);
+        final above = delegate._placeAbove(constraints.maxHeight);
+        final animated =
+            openDuration == Duration.zero && closeDuration == Duration.zero
+            ? menu
+            : AnimatedBuilder(
+                animation: animation,
+                child: menu,
+                builder: (context, content) {
+                  final raw = animation.value;
+                  final closing =
+                      animation.status == AnimationStatus.reverse ||
+                      animation.status == AnimationStatus.dismissed;
+                  if (!closing && raw >= 1.0) {
+                    _lastT = 1;
+                    _lastOpacity = 1;
+                    _closeStartRaw = null;
+                    return content!;
+                  }
+                  final double t;
+                  final double opacity;
+                  if (!closing) {
+                    _closeStartRaw = null;
+                    t = Curves.easeOutCubic.transform(raw);
+                    opacity = Curves.easeOut.transform(
+                      (raw / 0.70).clamp(0.0, 1.0),
+                    );
+                    _lastT = t;
+                    _lastOpacity = opacity;
+                  } else {
+                    if (_closeStartRaw == null) {
+                      _closeStartRaw = raw;
+                      _closeStartT = raw >= 1.0 ? 1.0 : _lastT;
+                      _closeStartOpacity = raw >= 1.0 ? 1.0 : _lastOpacity;
+                    }
+                    final p = _closeStartRaw! > 0
+                        ? (raw / _closeStartRaw!).clamp(0.0, 1.0)
+                        : 0.0;
+                    t = _closeStartT * Curves.easeInCubic.transform(p);
+                    opacity =
+                        _closeStartOpacity * Curves.easeInQuad.transform(p);
+                  }
+                  final dy =
+                      (above ? 1.0 : -1.0) * (closing ? 5.0 : 6.0) * (1 - t);
+                  final scaleY = closing ? 0.94 + 0.06 * t : 0.92 + 0.08 * t;
+                  final scaleX = closing ? 0.98 + 0.02 * t : 0.97 + 0.03 * t;
+                  return ExcludeFocus(
+                    excluding: closing,
+                    child: IgnorePointer(
+                      ignoring: closing,
+                      child: Opacity(
+                        opacity: opacity.clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0, dy),
+                          child: Transform.scale(
+                            scaleX: scaleX,
+                            scaleY: scaleY,
+                            alignment: above
+                                ? Alignment.bottomLeft
+                                : Alignment.topLeft,
+                            child: content,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+        return CustomSingleChildLayout(delegate: delegate, child: animated);
+      },
     );
   }
 }
@@ -2226,7 +2474,9 @@ class _SeasonMenuOptionState extends State<_SeasonMenuOption> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: Motion.of(context, const Duration(milliseconds: 120)),
+          curve: Curves.easeOutCubic,
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: ShapeDecoration(
@@ -3002,7 +3252,9 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
       ],
     );
 
-    Widget box = DecoratedBox(
+    Widget box = AnimatedContainer(
+      duration: Motion.of(context, const Duration(milliseconds: 140)),
+      curve: Curves.easeOutCubic,
       decoration: ShapeDecoration(
         color: bg,
         shape: smoothShape(AppRadius.control, side: side),

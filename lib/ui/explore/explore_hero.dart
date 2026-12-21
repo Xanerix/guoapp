@@ -10,6 +10,7 @@ import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/poster_flight.dart';
 import '../widgets/translated_text.dart';
 
 const _shade = Color(0xFF161214);
@@ -179,11 +180,18 @@ class ExploreHero extends StatelessWidget {
     _HeroMetrics metrics,
     double k,
     Widget backdrop,
+    PosterFlightAnchor flight,
   ) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
     final muted = Colors.white.withValues(alpha: 0.78);
     final buttonSize = Size(0, metrics.button);
+    void primeFlight() {
+      if (drama.id.isNotEmpty) {
+        flight.prime(drama.id, radius: metrics.coverRadius, exploreBlur: true);
+      }
+    }
+
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 6 * k,
@@ -247,7 +255,10 @@ class ExploreHero extends StatelessWidget {
                   radius: 999,
                   child: FilledButton.icon(
                     autofocus: television && ShellForeground.of(context),
-                    onPressed: onPlay,
+                    onPressed: () {
+                      primeFlight();
+                      onPlay();
+                    },
                     style: FilledButton.styleFrom(
                       backgroundColor: colors.primaryFixedDim,
                       foregroundColor: colors.onPrimaryFixed,
@@ -267,7 +278,10 @@ class ExploreHero extends StatelessWidget {
                   FocusRing(
                     radius: 999,
                     child: FilledButton(
-                      onPressed: onDetail,
+                      onPressed: () {
+                        primeFlight();
+                        onDetail();
+                      },
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.white.withValues(alpha: 0.16),
                         foregroundColor: Colors.white,
@@ -317,11 +331,14 @@ class ExploreHero extends StatelessWidget {
                       ),
                       child: SizedBox.fromSize(
                         size: metrics.cover,
-                        child: DramaCover(
-                          drama: drama,
-                          radius: metrics.coverRadius,
-                          details: false,
-                          exploreBlur: true,
+                        child: PosterFlightSlot(
+                          anchor: flight,
+                          child: DramaCover(
+                            drama: drama,
+                            radius: metrics.coverRadius,
+                            details: false,
+                            exploreBlur: true,
+                          ),
                         ),
                       ),
                     ),
@@ -356,7 +373,7 @@ class _HeroScale extends InheritedWidget {
   bool updateShouldNotify(_HeroScale oldWidget) => k != oldWidget.k;
 }
 
-class _ExploreHeroBody extends StatelessWidget {
+class _ExploreHeroBody extends StatefulWidget {
   const _ExploreHeroBody({
     required this.hero,
     required this.base,
@@ -367,8 +384,27 @@ class _ExploreHeroBody extends StatelessWidget {
   final Widget backdrop;
 
   @override
+  State<_ExploreHeroBody> createState() => _ExploreHeroBodyState();
+}
+
+class _ExploreHeroBodyState extends State<_ExploreHeroBody> {
+  final _flight = PosterFlightAnchor();
+
+  @override
+  void dispose() {
+    _flight.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final k = _HeroScale.of(context);
-    return hero._hero(context, _scale(base, k), k, backdrop);
+    return widget.hero._hero(
+      context,
+      _scale(widget.base, k),
+      k,
+      widget.backdrop,
+      _flight,
+    );
   }
 }
