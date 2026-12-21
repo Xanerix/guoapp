@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -13,11 +15,13 @@ import '../../resource_settings_editor.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../users/users_view.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'appearance_settings.dart';
 import 'settings_rows.dart';
 import 'settings_sections.dart';
@@ -137,17 +141,22 @@ class _NetworkSettingsPageState extends State<_NetworkSettingsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(SettingsGroup.network.label)),
-    body: ListView(
-      dragStartBehavior: AppScope.dragStartOf(context),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        SettingsSection(
-          group: SettingsGroup.network,
-          store: widget.store,
-          editor: _editor!,
-          open: (title, body) => _openFullPage(context, title, body),
-        ),
-      ],
+    body: StaggerScope(
+      maxWave: 7,
+      offsetY: 16,
+      followEntrance: false,
+      child: ListView(
+        dragStartBehavior: AppScope.dragStartOf(context),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          SettingsSection(
+            group: SettingsGroup.network,
+            store: widget.store,
+            editor: _editor!,
+            open: (title, body) => _openFullPage(context, title, body),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -365,10 +374,15 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       Scaffold(
         appBar: AppBar(title: Text(group.label)),
-        body: ListView(
-          dragStartBehavior: AppScope.dragStartOf(context),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [_section(group)],
+        body: StaggerScope(
+          maxWave: 7,
+          offsetY: 16,
+          followEntrance: false,
+          child: ListView(
+            dragStartBehavior: AppScope.dragStartOf(context),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [_section(group)],
+          ),
         ),
       ),
     ),
@@ -579,43 +593,51 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: EdgeInsets.fromLTRB(24, 8, right, television ? 27 : 32),
       child: _section(group),
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Offstage(
-          offstage: subpage != null,
-          child: ExcludeFocus(
-            excluding: subpage != null,
-            child: Column(
-              key: ValueKey(_group),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _DetailHeader(title: _group.label, top: top, right: right),
-                Expanded(child: content(_group)),
-              ],
+    return StaggerScope(
+      trigger: subpage != null
+          ? 'subpage:${subpage.title}'
+          : 'group:${_group.name}',
+      maxWave: 7,
+      offsetY: 16,
+      followEntrance: false,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Offstage(
+            offstage: subpage != null,
+            child: ExcludeFocus(
+              excluding: subpage != null,
+              child: Column(
+                key: ValueKey(_group),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DetailHeader(title: _group.label, top: top, right: right),
+                  Expanded(child: content(_group)),
+                ],
+              ),
             ),
           ),
-        ),
-        if (subpage != null)
-          Column(
-            key: ValueKey(subpage.title),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _DetailHeader(
-                title: subpage.title,
-                top: top,
-                right: right,
-                onBack: television ? null : _closeSubpage,
-              ),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(left: 8, right: right - 16),
-                  child: subpage.body(context),
+          if (subpage != null)
+            Column(
+              key: ValueKey(subpage.title),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DetailHeader(
+                  title: subpage.title,
+                  top: top,
+                  right: right,
+                  onBack: television ? null : _closeSubpage,
                 ),
-              ),
-            ],
-          ),
-      ],
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 8, right: right - 16),
+                    child: subpage.body(context),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -648,14 +670,16 @@ class _SettingsTabLabelState extends State<_SettingsTabLabel> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: Container(
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.short),
+        curve: Curves.easeOutCubic,
         width: widget.scrollable ? null : double.infinity,
         height: double.infinity,
         padding: EdgeInsets.symmetric(horizontal: widget.scrollable ? 10 : 0),
         decoration: ShapeDecoration(
           color: _hovered && !widget.selected
               ? colors.onSurface.withValues(alpha: .08)
-              : null,
+              : Colors.transparent,
           shape: widget.shape,
         ),
         child: Flex(
@@ -746,12 +770,19 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   ResourceSettingsEditor? _editor;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
+  final _searchScroll = ScrollController();
   final _topFadeExpand = ValueNotifier<double>(0);
   late SettingsGroup _group = _groups.contains(widget.initialGroup)
       ? widget.initialGroup
       : _groups.first;
   _Subpage? _subpage;
   String _query = '';
+
+  String get _paneTrigger => _query.isNotEmpty
+      ? 'search'
+      : _subpage != null
+      ? 'subpage:${_subpage!.title}'
+      : 'group:${_group.name}';
 
   List<_SettingIndexEntry> _searchIndex() => [
     (
@@ -925,6 +956,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   void dispose() {
     _searchController.dispose();
     _searchFocus.dispose();
+    _searchScroll.dispose();
     _topFadeExpand.dispose();
     _editor?.dispose();
     super.dispose();
@@ -979,6 +1011,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
           final next = value.trim();
           if (next == _query) return;
           _topFadeExpand.value = 0;
+          if (_searchScroll.hasClients) _searchScroll.jumpTo(0);
           setState(() => _query = next);
         },
         textAlignVertical: TextAlignVertical.center,
@@ -1047,35 +1080,46 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     ];
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    if (matches.isEmpty) {
-      return Center(
-        child: Text(
-          tr('未找到相关设置'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 73, 28, 54),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          SettingsCard(
-            children: [
-              for (final entry in matches)
-                SettingsTile(
-                  icon: entry.group.icon,
-                  title: entry.title,
-                  value: entry.group.label,
-                  onTap: () => _select(entry.group),
+    return FadeSwitcher(
+      alignment: Alignment.topCenter,
+      child: matches.isEmpty
+          ? StaggerWave(
+              key: const ValueKey('search-empty'),
+              wave: 0,
+              child: Center(
+                child: Text(
+                  tr('未找到相关设置'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
-            ],
-          ),
-        ],
-      ),
+              ),
+            )
+          : SingleChildScrollView(
+              key: const ValueKey('search-matches'),
+              controller: _searchScroll,
+              padding: const EdgeInsets.fromLTRB(26, 73, 28, 54),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  StaggerWave(
+                    wave: 0,
+                    child: SettingsCard(
+                      children: [
+                        for (final entry in matches)
+                          SettingsTile(
+                            icon: entry.group.icon,
+                            title: entry.title,
+                            value: entry.group.label,
+                            onTap: () => _select(entry.group),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -1178,66 +1222,20 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                                         ),
                                     ],
                                   ),
-                                  if (_query.isEmpty)
-                                    _SettingsNavIndicator(
-                                      index: _groups.indexOf(_group),
-                                      color: colors.primary,
-                                    ),
+                                  _SettingsNavIndicator(
+                                    index: _groups.indexOf(_group),
+                                    visible: _query.isEmpty,
+                                    color: colors.primary,
+                                  ),
                                 ],
                               ),
                             ),
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                            child: InkWell(
+                            child: _SettingsFooterButton(
+                              version: version,
                               onTap: () => _select(SettingsGroup.about),
-                              customBorder: smoothShape(AppRadius.control),
-                              splashFactory: NoSplash.splashFactory,
-                              overlayColor: AppTheme.overlay(colors.onSurface),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 6,
-                                ),
-                                child: Row(
-                                  spacing: 8,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        appName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              fontSize: 12,
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                    if (version.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: ShapeDecoration(
-                                          color: colors.onSurface.withValues(
-                                            alpha: dark ? .08 : .06,
-                                          ),
-                                          shape: smoothShape(AppRadius.tag),
-                                        ),
-                                        child: Text(
-                                          'v$version',
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                fontSize: 10.5,
-                                                color: colors.onSurfaceVariant,
-                                              ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                         ],
@@ -1251,37 +1249,43 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
                         Positioned.fill(
                           child: NotificationListener<ScrollNotification>(
                             onNotification: _onContentScroll,
-                            child: _query.isNotEmpty
-                                ? KeyedSubtree(
-                                    key: ValueKey('search-$_query'),
-                                    child: _buildSearchResults(context),
-                                  )
-                                : subpage != null
-                                ? Padding(
-                                    key: ValueKey('subpage-${subpage.title}'),
-                                    padding: const EdgeInsets.fromLTRB(
-                                      18,
-                                      73,
-                                      18,
-                                      44,
+                            child: StaggerScope(
+                              trigger: _paneTrigger,
+                              maxWave: 7,
+                              offsetY: 16,
+                              followEntrance: false,
+                              child: _query.isNotEmpty
+                                  ? KeyedSubtree(
+                                      key: const ValueKey('search-results'),
+                                      child: _buildSearchResults(context),
+                                    )
+                                  : subpage != null
+                                  ? Padding(
+                                      key: ValueKey('subpage-${subpage.title}'),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        18,
+                                        73,
+                                        18,
+                                        44,
+                                      ),
+                                      child: subpage.body(context),
+                                    )
+                                  : SingleChildScrollView(
+                                      key: ValueKey('group-${_group.name}'),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        26,
+                                        68,
+                                        28,
+                                        54,
+                                      ),
+                                      child: SettingsSection(
+                                        group: _group,
+                                        store: widget.store,
+                                        editor: _editor!,
+                                        open: _open,
+                                      ),
                                     ),
-                                    child: subpage.body(context),
-                                  )
-                                : SingleChildScrollView(
-                                    key: ValueKey('group-${_group.name}'),
-                                    padding: const EdgeInsets.fromLTRB(
-                                      26,
-                                      68,
-                                      28,
-                                      54,
-                                    ),
-                                    child: SettingsSection(
-                                      group: _group,
-                                      store: widget.store,
-                                      editor: _editor!,
-                                      open: _open,
-                                    ),
-                                  ),
+                            ),
                           ),
                         ),
                         Positioned(
@@ -1335,7 +1339,7 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
   }
 }
 
-class _DesktopSettingsPaneHeader extends StatelessWidget {
+class _DesktopSettingsPaneHeader extends StatefulWidget {
   const _DesktopSettingsPaneHeader({
     required this.title,
     required this.onClose,
@@ -1358,20 +1362,47 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
   final VoidCallback? onBack;
 
   @override
+  State<_DesktopSettingsPaneHeader> createState() =>
+      _DesktopSettingsPaneHeaderState();
+}
+
+class _DesktopSettingsPaneHeaderState
+    extends State<_DesktopSettingsPaneHeader> {
+  VoidCallback? _lastBack;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastBack = widget.onBack;
+  }
+
+  @override
+  void didUpdateWidget(covariant _DesktopSettingsPaneHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onBack != null) _lastBack = widget.onBack;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final surface = desktopSettingsRightSurface(colors);
+    final hasBack = widget.onBack != null;
+    final backTarget = hasBack ? 1.0 : 0.0;
+    final titleKey = ValueKey(widget.title);
     return SizedBox(
-      height: height,
+      height: _DesktopSettingsPaneHeader.height,
       child: Stack(
         children: [
           Positioned.fill(
             child: IgnorePointer(
               child: ValueListenableBuilder<double>(
-                valueListenable: fadeExpand,
+                valueListenable: widget.fadeExpand,
                 builder: (context, expand, _) {
-                  final fadeEnd = solidHeight + restFadeHeight + expand;
+                  final fadeEnd =
+                      _DesktopSettingsPaneHeader.solidHeight +
+                      _DesktopSettingsPaneHeader.restFadeHeight +
+                      expand;
                   return DecoratedBox(
                     decoration: ShapeDecoration(
                       gradient: LinearGradient(
@@ -1382,7 +1413,12 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
                           surface,
                           surface.withValues(alpha: 0),
                         ],
-                        stops: [0, solidHeight / height, fadeEnd / height],
+                        stops: [
+                          0,
+                          _DesktopSettingsPaneHeader.solidHeight /
+                              _DesktopSettingsPaneHeader.height,
+                          fadeEnd / _DesktopSettingsPaneHeader.height,
+                        ],
                       ),
                       shape: smoothShape(0),
                     ),
@@ -1392,40 +1428,117 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: topPadding,
+            top: _DesktopSettingsPaneHeader.topPadding,
             left: 26,
             right: 28,
-            height: titleHeight,
+            height: _DesktopSettingsPaneHeader.titleHeight,
             child: Row(
-              spacing: 8,
               children: [
-                if (onBack case final back?)
-                  Tooltip(
-                    message: tr('返回'),
-                    child: DesktopToolbarButton(
-                      onPressed: back,
-                      horizontalPadding: 0,
-                      child: const Icon(Icons.arrow_back_rounded, size: 18),
-                    ),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: backTarget, end: backTarget),
+                  duration: Motion.of(
+                    context,
+                    const Duration(milliseconds: 180),
                   ),
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
+                  curve: Curves.easeOutCubic,
+                  builder: (context, visibility, child) {
+                    if (visibility == 0) return const SizedBox.shrink();
+                    return ClipRect(
+                      child: Align(
+                        widthFactor: visibility,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Opacity(opacity: visibility, child: child),
+                      ),
+                    );
+                  },
+                  child: ExcludeFocus(
+                    excluding: !hasBack,
+                    child: IgnorePointer(
+                      ignoring: !hasBack,
+                      child: ExcludeSemantics(
+                        excluding: !hasBack,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 8),
+                          child: Tooltip(
+                            message: tr('返回'),
+                            child: DesktopToolbarButton(
+                              onPressed: widget.onBack ?? _lastBack,
+                              horizontalPadding: 0,
+                              child: const Icon(
+                                Icons.arrow_back_rounded,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: Motion.of(
+                      context,
+                      const Duration(milliseconds: 200),
+                    ),
+                    reverseDuration: Motion.of(
+                      context,
+                      const Duration(milliseconds: 110),
+                    ),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeIn,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: AlignmentDirectional.centerStart,
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (final child in previous)
+                          KeyedSubtree(
+                            key: child.key,
+                            child: ExcludeFocus(
+                              child: IgnorePointer(
+                                child: ExcludeSemantics(child: child),
+                              ),
+                            ),
+                          ),
+                        ?current,
+                      ],
+                    ),
+                    transitionBuilder: (child, animation) {
+                      if (child.key != titleKey) {
+                        return FadeTransition(opacity: animation, child: child);
+                      }
+                      return FadeTransition(
+                        opacity: animation,
+                        child: AnimatedBuilder(
+                          animation: animation,
+                          child: child,
+                          builder: (context, content) => Transform.translate(
+                            offset: Offset(0, 6 * (1 - animation.value)),
+                            child: content,
+                          ),
+                        ),
+                      );
+                    },
+                    child: Semantics(
+                      key: titleKey,
+                      header: true,
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Tooltip(
                   message: tr('关闭'),
                   child: DesktopToolbarButton(
-                    onPressed: onClose,
+                    onPressed: widget.onClose,
                     horizontalPadding: 0,
                     color: colors.onSurfaceVariant,
                     child: const Icon(Icons.close_rounded, size: 18),
@@ -1435,6 +1548,102 @@ class _DesktopSettingsPaneHeader extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SettingsFooterButton extends StatefulWidget {
+  const _SettingsFooterButton({required this.version, required this.onTap});
+
+  final String version;
+  final VoidCallback onTap;
+
+  @override
+  State<_SettingsFooterButton> createState() => _SettingsFooterButtonState();
+}
+
+class _SettingsFooterButtonState extends State<_SettingsFooterButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final shape = smoothShape(AppRadius.control);
+    final fill = _pressed
+        ? colors.onSurface.withValues(alpha: .12)
+        : _hovered
+        ? colors.onSurface.withValues(alpha: .06)
+        : colors.onSurface.withAlpha(0);
+    final duration = Motion.of(
+      context,
+      _pressed
+          ? const Duration(milliseconds: 90)
+          : const Duration(milliseconds: 170),
+    );
+    return FocusRing(
+      radius: AppRadius.control,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        decoration: ShapeDecoration(color: fill, shape: shape),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: widget.onTap,
+            onHover: (value) {
+              if (_hovered != value) setState(() => _hovered = value);
+            },
+            onHighlightChanged: (value) {
+              if (_pressed != value) setState(() => _pressed = value);
+            },
+            customBorder: shape,
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Flexible(
+                    child: Text(
+                      appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (widget.version.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: colors.onSurface.withValues(
+                          alpha: dark ? .08 : .06,
+                        ),
+                        shape: smoothShape(AppRadius.tag),
+                      ),
+                      child: Text(
+                        'v${widget.version}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1453,30 +1662,176 @@ abstract final class _SettingsNavMetrics {
   }
 }
 
-class _SettingsNavIndicator extends StatelessWidget {
-  const _SettingsNavIndicator({required this.index, required this.color});
+typedef _NavSpan = ({double top, double bottom});
+
+class _SettingsNavIndicator extends StatefulWidget {
+  const _SettingsNavIndicator({
+    required this.index,
+    required this.visible,
+    required this.color,
+  });
 
   final int index;
+  final bool visible;
   final Color color;
 
   @override
+  State<_SettingsNavIndicator> createState() => _SettingsNavIndicatorState();
+}
+
+class _SettingsNavIndicatorState extends State<_SettingsNavIndicator>
+    with SingleTickerProviderStateMixin {
+  static const _lead = Interval(0.0, 0.64, curve: Curves.easeInOutCubic);
+  static const _trail = Interval(0.28, 1.0, curve: Curves.easeInOutCubic);
+
+  AnimationController? _controller;
+  late _NavSpan _from = _spanFor(widget.index);
+  late _NavSpan _to = _from;
+  bool _animating = false;
+
+  _NavSpan _spanFor(int index) {
+    final (top, bottom) = _SettingsNavMetrics.indicatorSpan(
+      index < 0 ? 0 : index,
+    );
+    return (top: top, bottom: bottom);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_animating && Motion.reduced(context)) {
+      _finish();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsNavIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.visible) {
+      final frozen = _currentSpan();
+      _finish();
+      _from = frozen;
+      _to = frozen;
+      return;
+    }
+    final target = _spanFor(widget.index);
+    if (!oldWidget.visible) {
+      _finish();
+      _from = target;
+      _to = target;
+      return;
+    }
+    if (widget.index != oldWidget.index) {
+      _start(target);
+    }
+  }
+
+  _NavSpan _currentSpan() {
+    if (!_animating) return _to;
+    final t = (_controller?.value ?? 1.0).clamp(0.0, 1.0);
+    final down = _to.top >= _from.top;
+    final topFactor = (down ? _trail : _lead).transform(t);
+    final bottomFactor = (down ? _lead : _trail).transform(t);
+    final rawTop = lerpDouble(_from.top, _to.top, topFactor)!;
+    final rawBottom = lerpDouble(_from.bottom, _to.bottom, bottomFactor)!;
+    const maxHeight = _SettingsNavMetrics.indicatorHeight + 112.0;
+    double top = rawTop;
+    double bottom = rawBottom;
+    if (bottom - top > maxHeight) {
+      if (down) {
+        top = bottom - maxHeight;
+      } else {
+        bottom = top + maxHeight;
+      }
+    }
+    return (top: top, bottom: bottom);
+  }
+
+  void _start(_NavSpan target) {
+    final current = _currentSpan();
+    final distance = (target.top - current.top).abs();
+    final ms = (340 + (distance * 0.16).round()).clamp(340, 440);
+    final duration = Motion.of(context, Duration(milliseconds: ms));
+    if (duration == Duration.zero || distance < 0.5) {
+      _finish();
+      _from = target;
+      _to = target;
+      return;
+    }
+    _from = current;
+    _to = target;
+    _animating = true;
+    final controller = _controller ??= (AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.completed || !_animating) return;
+        _finish();
+        if (mounted) setState(() {});
+      }));
+    controller.duration = duration;
+    unawaited(controller.forward(from: 0));
+  }
+
+  void _finish() {
+    _animating = false;
+    _controller?.stop();
+    _from = _to;
+  }
+
+  @override
+  void dispose() {
+    _animating = false;
+    _controller?.dispose();
+    _controller = null;
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final (top, bottom) = _SettingsNavMetrics.indicatorSpan(index);
-    return Positioned(
-      left: 0,
-      top: top,
-      width: _SettingsNavMetrics.indicatorWidth,
-      height: bottom - top,
+    final fadeDuration = Motion.of(context, const Duration(milliseconds: 160));
+    return Positioned.fill(
       child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: ShapeDecoration(color: color, shape: smoothShape(2)),
+        child: AnimatedBuilder(
+          animation: _animating && _controller != null
+              ? _controller!
+              : kAlwaysCompleteAnimation,
+          builder: (context, _) {
+            final span = _currentSpan();
+            final height = math.max(2.0, span.bottom - span.top);
+            return Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: span.top,
+                  width: _SettingsNavMetrics.indicatorWidth,
+                  height: height,
+                  child: AnimatedOpacity(
+                    opacity: widget.visible ? 1.0 : 0.0,
+                    duration: fadeDuration,
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedScale(
+                      scale: widget.visible ? 1.0 : 0.45,
+                      duration: fadeDuration,
+                      curve: Curves.easeOutCubic,
+                      child: DecoratedBox(
+                        key: const ValueKey('settings-nav-indicator'),
+                        decoration: ShapeDecoration(
+                          color: widget.color,
+                          shape: smoothShape(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _DesktopSettingsNavItem extends StatelessWidget {
+class _DesktopSettingsNavItem extends StatefulWidget {
   const _DesktopSettingsNavItem({
     super.key,
     required this.group,
@@ -1489,58 +1844,124 @@ class _DesktopSettingsNavItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_DesktopSettingsNavItem> createState() =>
+      _DesktopSettingsNavItemState();
+}
+
+class _DesktopSettingsNavItemState extends State<_DesktopSettingsNavItem> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final group = widget.group;
+    final selected = widget.selected;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final shape = smoothShape(AppRadius.item);
-    final fill = selected
-        ? (dark ? Colors.white : Colors.black).withValues(
-            alpha: dark ? .085 : .06,
-          )
-        : Colors.transparent;
+    final selectedColor = (dark ? Colors.white : Colors.black).withValues(
+      alpha: dark ? .085 : .06,
+    );
+    final baseColor = selected ? selectedColor : selectedColor.withAlpha(0);
+    final fillColor = _pressed
+        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .12), baseColor)
+        : _hovered
+        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .06), baseColor)
+        : baseColor;
+    final iconColor = selected
+        ? colors.onSurface
+        : _hovered
+        ? Color.lerp(colors.onSurfaceVariant, colors.onSurface, .65)!
+        : colors.onSurfaceVariant;
+    final labelColor = selected || _hovered
+        ? colors.onSurface
+        : colors.onSurface.withValues(alpha: .82);
+    final colorDuration = Motion.of(
+      context,
+      _pressed
+          ? const Duration(milliseconds: 90)
+          : const Duration(milliseconds: 170),
+    );
+    final pressDuration = Motion.of(context, const Duration(milliseconds: 90));
+    final iconData = selected ? group.selectedIcon ?? group.icon : group.icon;
+    final hasDistinctIcon =
+        group.selectedIcon != null && group.selectedIcon != group.icon;
+    final iconWidget = AnimatedScale(
+      scale: _pressed ? 0.92 : 1.0,
+      duration: pressDuration,
+      curve: Curves.easeOutCubic,
+      child: TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: iconColor),
+        duration: colorDuration,
+        curve: Curves.easeOut,
+        builder: (context, color, _) {
+          final glyph = Icon(
+            iconData,
+            key: hasDistinctIcon ? ValueKey(selected) : null,
+            size: 18,
+            color: color,
+          );
+          if (!hasDistinctIcon) return glyph;
+          return AnimatedSwitcher(
+            duration: Motion.of(context, const Duration(milliseconds: 180)),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeOut,
+            transitionBuilder: (child, animation) => ScaleTransition(
+              scale: Tween(begin: 0.86, end: 1.0).animate(animation),
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+            child: glyph,
+          );
+        },
+      ),
+    );
     return Semantics(
       selected: selected,
       button: true,
       child: FocusRing(
         radius: AppRadius.item,
-        child: Container(
+        child: AnimatedContainer(
+          duration: colorDuration,
+          curve: Curves.easeOutCubic,
           height: _SettingsNavMetrics.itemHeight,
-          decoration: ShapeDecoration(color: fill, shape: shape),
+          decoration: ShapeDecoration(color: fillColor, shape: shape),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
-              onTap: onTap,
+              onTap: widget.onTap,
+              onHover: (value) {
+                if (_hovered != value) setState(() => _hovered = value);
+              },
+              onHighlightChanged: (value) {
+                if (_pressed != value) setState(() => _pressed = value);
+              },
               customBorder: shape,
               splashFactory: NoSplash.splashFactory,
-              overlayColor: AppTheme.overlay(colors.onSurface),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   spacing: 11,
                   children: [
-                    Icon(
-                      group.icon,
-                      size: 18,
-                      color: selected
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                    ),
+                    iconWidget,
                     Expanded(
                       child: Transform.translate(
                         offset: const Offset(0, -1.0),
-                        child: Text(
-                          group.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
+                        child: AnimatedDefaultTextStyle(
+                          duration: colorDuration,
+                          curve: Curves.easeOut,
+                          style: theme.textTheme.bodyMedium!.copyWith(
                             fontSize: 13.5,
                             fontWeight: selected
                                 ? FontWeight.w600
                                 : FontWeight.w500,
-                            color: selected
-                                ? colors.onSurface
-                                : colors.onSurface.withValues(alpha: .82),
+                            color: labelColor,
+                          ),
+                          child: Text(
+                            group.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),

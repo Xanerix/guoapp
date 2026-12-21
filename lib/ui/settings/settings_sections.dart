@@ -27,6 +27,7 @@ import '../users/users_view.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/slider_tile.dart';
 import 'appearance_settings.dart';
 import 'backup_actions.dart';
@@ -39,21 +40,22 @@ import 'storage_view.dart';
 import 'webdav_card.dart';
 
 enum SettingsGroup {
-  appearance('外观', Icons.palette_outlined),
+  appearance('外观', Icons.palette_outlined, Icons.palette_rounded),
   playback('播放', Icons.play_arrow_rounded),
-  danmaku('弹幕', Icons.subtitles_outlined),
-  bindings('控制', Icons.keyboard_outlined),
-  privacy('隐私', Icons.shield_outlined),
+  danmaku('弹幕', Icons.subtitles_outlined, Icons.subtitles_rounded),
+  bindings('控制', Icons.keyboard_outlined, Icons.keyboard_rounded),
+  privacy('隐私', Icons.shield_outlined, Icons.shield_rounded),
   download('下载', Icons.download_rounded),
   network('网络', Icons.language_rounded),
   data('数据', Icons.storage_rounded),
-  users('用户', Icons.manage_accounts_outlined),
-  about('关于', Icons.info_outline_rounded);
+  users('用户', Icons.manage_accounts_outlined, Icons.manage_accounts_rounded),
+  about('关于', Icons.info_outline_rounded, Icons.info_rounded);
 
-  const SettingsGroup(this._label, this.icon);
+  const SettingsGroup(this._label, this.icon, [this.selectedIcon]);
   final String _label;
   String get label => tr(_label);
   final IconData icon;
+  final IconData? selectedIcon;
 
   bool visibleFor({required bool television}) => switch (this) {
     bindings => desktopPlatform && !television,
@@ -136,25 +138,33 @@ class SettingsSection extends StatelessWidget {
         if (group == SettingsGroup.appearance) {
           return AppearanceSettings(store: store);
         }
+        if (group == SettingsGroup.users) {
+          return UsersView(store: store, open: open);
+        }
         final children = switch (group) {
           SettingsGroup.playback => _playback(context),
           SettingsGroup.danmaku => _danmaku(context),
           SettingsGroup.bindings => [
             if (desktop) SettingsGroupHeader(tr('快捷键与鼠标'), first: true),
-            PlayerBindingsSettings(store: store),
+            PlayerBindingsSettings(store: store, startWave: desktop ? 1 : 0),
           ],
           SettingsGroup.privacy => _privacy(context),
           SettingsGroup.download => _download(context),
           SettingsGroup.network => _network(context),
           SettingsGroup.data => _data(context),
-          SettingsGroup.users => [UsersView(store: store, open: open)],
           SettingsGroup.about => _about(context),
-          SettingsGroup.appearance => const <Widget>[],
+          SettingsGroup.appearance || SettingsGroup.users => const <Widget>[],
         };
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: desktop ? 10 : 12,
-          children: children,
+          children: [
+            for (final (index, child) in children.indexed)
+              if (child is PlayerBindingsSettings)
+                child
+              else
+                StaggerWave(wave: index, child: child),
+          ],
         );
       },
     );

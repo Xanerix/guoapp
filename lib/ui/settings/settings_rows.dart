@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../app_scope.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
@@ -18,21 +19,144 @@ Future<T?> showDesktopDialog<T>(
   bool useRootNavigator = true,
 }) {
   final dark = Theme.of(context).brightness == Brightness.dark;
-  final themes = InheritedTheme.capture(
-    from: context,
-    to: Navigator.of(context, rootNavigator: useRootNavigator).context,
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  return navigator.push<T>(
+    _DesktopDialogRoute<T>(
+      barrierDismissible: barrierDismissible,
+      barrierLabel: barrierDismissible
+          ? MaterialLocalizations.of(context).modalBarrierDismissLabel
+          : null,
+      barrierColor: Colors.black.withValues(alpha: dark ? .48 : .26),
+      openDuration: Motion.of(context, const Duration(milliseconds: 220)),
+      closeDuration: Motion.of(context, const Duration(milliseconds: 160)),
+      builder: (context) => themes.wrap(Builder(builder: builder)),
+    ),
   );
-  return showGeneralDialog<T>(
-    context: context,
-    useRootNavigator: useRootNavigator,
-    barrierDismissible: barrierDismissible,
-    barrierLabel: barrierDismissible
-        ? MaterialLocalizations.of(context).modalBarrierDismissLabel
-        : null,
-    barrierColor: Colors.black.withValues(alpha: dark ? .48 : .26),
-    transitionDuration: Duration.zero,
-    pageBuilder: (context, _, _) => themes.wrap(Builder(builder: builder)),
-  );
+}
+
+class _RouteTransitionCurve {
+  _RouteTransitionCurve({required this.opacityFinish});
+
+  final double opacityFinish;
+  double _lastT = 0;
+  double _lastOpacity = 0;
+  double? _closeStartRaw;
+  double _closeStartT = 1;
+  double _closeStartOpacity = 1;
+
+  ({double t, double opacity, bool closing}) evaluate(
+    Animation<double> animation,
+  ) {
+    final raw = animation.value;
+    final closing =
+        animation.status == AnimationStatus.reverse ||
+        animation.status == AnimationStatus.dismissed;
+    if (!closing) {
+      _closeStartRaw = null;
+      final t = Curves.easeOutCubic.transform(raw);
+      final opacity = Curves.easeOut.transform(
+        (raw / opacityFinish).clamp(0.0, 1.0),
+      );
+      _lastT = t;
+      _lastOpacity = opacity;
+      return (t: t, opacity: opacity, closing: false);
+    }
+    if (_closeStartRaw == null) {
+      _closeStartRaw = raw;
+      _closeStartT = raw >= 1.0 ? 1.0 : _lastT;
+      _closeStartOpacity = raw >= 1.0 ? 1.0 : _lastOpacity;
+    }
+    final p = _closeStartRaw! > 0
+        ? (raw / _closeStartRaw!).clamp(0.0, 1.0)
+        : 0.0;
+    return (
+      t: _closeStartT * Curves.easeInCubic.transform(p),
+      opacity: _closeStartOpacity * Curves.easeInQuad.transform(p),
+      closing: true,
+    );
+  }
+}
+
+class _DesktopDialogRoute<T> extends PopupRoute<T> {
+  _DesktopDialogRoute({
+    required this.barrierDismissible,
+    required this.barrierLabel,
+    required this.barrierColor,
+    required this.openDuration,
+    required this.closeDuration,
+    required this.builder,
+  });
+
+  @override
+  final bool barrierDismissible;
+
+  @override
+  final String? barrierLabel;
+
+  @override
+  final Color barrierColor;
+
+  final Duration openDuration;
+  final Duration closeDuration;
+  final WidgetBuilder builder;
+  final _curve = _RouteTransitionCurve(opacityFinish: 0.72);
+
+  @override
+  bool get semanticsDismissible => true;
+
+  @override
+  Duration get transitionDuration => openDuration;
+
+  @override
+  Duration get reverseTransitionDuration => closeDuration;
+
+  @override
+  Curve get barrierCurve => Curves.easeOutCubic;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (openDuration == Duration.zero && closeDuration == Duration.zero) {
+      return child;
+    }
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, content) {
+        final state = _curve.evaluate(animation);
+        if (!state.closing && animation.value >= 1.0) return content!;
+        final scale = state.closing
+            ? 0.965 + 0.035 * state.t
+            : 0.955 + 0.045 * state.t;
+        final dy = (state.closing ? 8.0 : 12.0) * (1 - state.t);
+        return ExcludeFocus(
+          excluding: state.closing,
+          child: IgnorePointer(
+            ignoring: state.closing,
+            child: Opacity(
+              opacity: state.opacity.clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(0, dy),
+                child: Transform.scale(scale: scale, child: content),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 enum DesktopDialogButtonTone { primary, secondary, danger }
@@ -591,6 +715,8 @@ class _ValueTileState<T> extends State<ValueTile<T>> {
           anchorRect: anchorRect,
           options: widget.options,
           selected: widget.value,
+          openDuration: Motion.of(context, const Duration(milliseconds: 190)),
+          closeDuration: Motion.of(context, const Duration(milliseconds: 140)),
         ),
       );
     } finally {
@@ -618,7 +744,7 @@ class _ValueTileState<T> extends State<ValueTile<T>> {
         onTap: enabled ? () => _choose(context) : null,
         trailing: AnimatedContainer(
           key: _anchor,
-          duration: const Duration(milliseconds: 160),
+          duration: Motion.of(context, const Duration(milliseconds: 160)),
           curve: Curves.easeOutCubic,
           constraints: const BoxConstraints(minWidth: 184, maxWidth: 220),
           height: 36,
@@ -661,7 +787,7 @@ class _ValueTileState<T> extends State<ValueTile<T>> {
               ),
               AnimatedRotation(
                 turns: _open ? .5 : 0,
-                duration: const Duration(milliseconds: 180),
+                duration: Motion.of(context, const Duration(milliseconds: 180)),
                 curve: Curves.easeOutCubic,
                 child: Icon(
                   Icons.keyboard_arrow_down_rounded,
@@ -689,11 +815,16 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
     required this.anchorRect,
     required this.options,
     required this.selected,
+    required this.openDuration,
+    required this.closeDuration,
   });
 
   final Rect anchorRect;
   final Map<T, String> options;
   final T? selected;
+  final Duration openDuration;
+  final Duration closeDuration;
+  final _curve = _RouteTransitionCurve(opacityFinish: 0.70);
 
   @override
   Color? get barrierColor => Colors.transparent;
@@ -705,7 +836,10 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
   String? get barrierLabel => null;
 
   @override
-  Duration get transitionDuration => Duration.zero;
+  Duration get transitionDuration => openDuration;
+
+  @override
+  Duration get reverseTransitionDuration => closeDuration;
 
   @override
   Widget buildPage(
@@ -750,6 +884,50 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
             selected: selected,
           );
 
+          final child =
+              openDuration == Duration.zero && closeDuration == Duration.zero
+              ? menu
+              : AnimatedBuilder(
+                  animation: animation,
+                  child: menu,
+                  builder: (context, content) {
+                    final state = _curve.evaluate(animation);
+                    if (!state.closing && animation.value >= 1.0) {
+                      return content!;
+                    }
+                    final dy =
+                        (openDown ? -1.0 : 1.0) *
+                        (state.closing ? 5.0 : 6.0) *
+                        (1 - state.t);
+                    final scaleY = state.closing
+                        ? 0.94 + 0.06 * state.t
+                        : 0.92 + 0.08 * state.t;
+                    final scaleX = state.closing
+                        ? 0.98 + 0.02 * state.t
+                        : 0.97 + 0.03 * state.t;
+                    return ExcludeFocus(
+                      excluding: state.closing,
+                      child: IgnorePointer(
+                        ignoring: state.closing,
+                        child: Opacity(
+                          opacity: state.opacity.clamp(0.0, 1.0),
+                          child: Transform.translate(
+                            offset: Offset(0, dy),
+                            child: Transform.scale(
+                              scaleX: scaleX,
+                              scaleY: scaleY,
+                              alignment: openDown
+                                  ? Alignment.topCenter
+                                  : Alignment.bottomCenter,
+                              child: content,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+
           return Stack(
             children: [
               Positioned(
@@ -758,7 +936,7 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
                 bottom: openDown
                     ? null
                     : constraints.maxHeight - anchorRect.top + gap,
-                child: menu,
+                child: child,
               ),
             ],
           );

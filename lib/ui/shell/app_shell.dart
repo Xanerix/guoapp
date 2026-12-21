@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -795,43 +797,55 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     final inset = MediaQuery.paddingOf(context).left;
     final metrics = window ? _RailMetrics.desktop : _RailMetrics.tablet;
-    final edge =
-        inset + (expanded ? metrics.expandedWidth : metrics.compactWidth);
+    final target = expanded ? 1.0 : 0.0;
     return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            left: edge,
-            child: RepaintBoundary(
-              key: const ValueKey('wide-layout'),
-              child: Builder(
-                builder: (body) => MediaQuery.removePadding(
-                  context: body,
-                  removeLeft: true,
-                  child: bodyContent,
+      body: TweenAnimationBuilder<double>(
+        tween: Tween(begin: target, end: target),
+        duration: Motion.of(context, Motion.medium),
+        curve: Curves.easeOutCubic,
+        child: RepaintBoundary(
+          key: const ValueKey('wide-layout'),
+          child: Builder(
+            builder: (body) => MediaQuery.removePadding(
+              context: body,
+              removeLeft: true,
+              child: bodyContent,
+            ),
+          ),
+        ),
+        builder: (context, progress, content) {
+          final edge =
+              inset +
+              lerpDouble(
+                metrics.compactWidth,
+                metrics.expandedWidth,
+                progress,
+              )!;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(left: edge, child: content!),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: edge,
+                child: _SideBar(
+                  destinations: destinations,
+                  metrics: metrics,
+                  expanded: expanded,
+                  progress: progress,
+                  onSettings: window
+                      ? () => openSettings(context, widget.store)
+                      : null,
+                  onToggle: !window && roomy
+                      ? () => widget.store.setSideBarExpanded(!expanded)
+                      : null,
                 ),
               ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: edge,
-            child: _SideBar(
-              destinations: destinations,
-              metrics: metrics,
-              expanded: expanded,
-              onSettings: window
-                  ? () => openSettings(context, widget.store)
-                  : null,
-              onToggle: !window && roomy
-                  ? () => widget.store.setSideBarExpanded(!expanded)
-                  : null,
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1022,11 +1036,12 @@ class _RailDestination {
   final DownloadOverview? badge;
 }
 
-class _SideBar extends StatelessWidget {
+class _SideBar extends StatefulWidget {
   const _SideBar({
     required this.destinations,
     required this.metrics,
     required this.expanded,
+    required this.progress,
     this.onSettings,
     this.onToggle,
   });
@@ -1034,79 +1049,425 @@ class _SideBar extends StatelessWidget {
   final List<_RailDestination> destinations;
   final _RailMetrics metrics;
   final bool expanded;
+  final double progress;
   final VoidCallback? onSettings;
   final VoidCallback? onToggle;
 
   @override
+  State<_SideBar> createState() => _SideBarState();
+}
+
+typedef _IndicatorSpan = ({
+  double left,
+  double top,
+  double bottom,
+  bool inScroll,
+});
+
+class _SideBarState extends State<_SideBar>
+    with SingleTickerProviderStateMixin {
+  static const _lead = Interval(0.0, 0.64, curve: Curves.easeInOutCubic);
+  static const _trail = Interval(0.28, 1.0, curve: Curves.easeInOutCubic);
+
+  final _barKey = GlobalKey();
+  final _scrollAreaKey = GlobalKey();
+  final _scroll = ScrollController();
+  final _itemKeys = <String, GlobalKey>{};
+
+  AnimationController? _indicatorController;
+  _IndicatorSpan? _from;
+  _IndicatorSpan? _to;
+  Rect? _scrollClip;
+  String? _selectedName;
+  Size _lastSize = Size.zero;
+  bool _animating = false;
+  bool _syncScheduled = false;
+
+  String? _findSelected(List<_RailDestination> destinations) {
+    for (final item in destinations) {
+      if (item.selected) return item.name;
+    }
+    return null;
+  }
+
+  bool _isMainDestination(String name) {
+    final pinUser = widget.metrics == _RailMetrics.desktop;
+    final limit = pinUser
+        ? widget.destinations.length - 1
+        : widget.destinations.length;
+    for (var i = 0; i < limit; i++) {
+      final item = widget.destinations[i];
+      if (item.name == name) return !item.pinToBottom;
+    }
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedName = _findSelected(widget.destinations);
+    _scroll.addListener(_onScroll);
+    _scheduleSync(animate: false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_animating && Motion.reduced(context)) {
+      _finishIndicator();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SideBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextSelected = _findSelected(widget.destinations);
+    if (nextSelected != _selectedName) {
+      _selectedName = nextSelected;
+      if (nextSelected == null) {
+        _finishIndicator();
+        _from = null;
+        _to = null;
+      } else {
+        final immediate = _measure(nextSelected);
+        if (immediate != null && _to != null) {
+          _startIndicator(immediate);
+        }
+        _scheduleSync(animate: immediate == null);
+      }
+      return;
+    }
+    if (oldWidget.progress != widget.progress ||
+        oldWidget.metrics != widget.metrics ||
+        oldWidget.destinations.length != widget.destinations.length) {
+      _scheduleSync(animate: false);
+    }
+  }
+
+  void _onScroll() {
+    if (!mounted || _selectedName == null || _animating) return;
+    final measured = _measure(_selectedName!);
+    if (measured == null) return;
+    if (_to != null &&
+        (measured.top - _to!.top).abs() < 0.25 &&
+        (measured.left - _to!.left).abs() < 0.25) {
+      return;
+    }
+    setState(() {
+      _from = measured;
+      _to = measured;
+      _scrollClip = _measureScrollClip();
+    });
+  }
+
+  void _scheduleSync({required bool animate}) {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (!mounted) return;
+      final name = _selectedName;
+      if (name == null) return;
+      final measured = _measure(name);
+      if (measured == null) return;
+      final clip = _measureScrollClip();
+      if (animate && _to != null) {
+        _scrollClip = clip;
+        _startIndicator(measured);
+        setState(() {});
+        return;
+      }
+      if (_animating) {
+        if (_to != null &&
+            ((measured.top - _to!.top).abs() > 0.5 ||
+                (measured.left - _to!.left).abs() > 0.5)) {
+          _to = measured;
+          _scrollClip = clip;
+          setState(() {});
+        }
+        return;
+      }
+      if (_to == null ||
+          (measured.top - _to!.top).abs() > 0.25 ||
+          (measured.left - _to!.left).abs() > 0.25 ||
+          clip != _scrollClip) {
+        setState(() {
+          _from = measured;
+          _to = measured;
+          _scrollClip = clip;
+        });
+      }
+    });
+  }
+
+  Rect? _measureScrollClip() {
+    final bar = _barKey.currentContext?.findRenderObject();
+    final area = _scrollAreaKey.currentContext?.findRenderObject();
+    if (bar is! RenderBox ||
+        area is! RenderBox ||
+        !bar.attached ||
+        !area.attached ||
+        !area.hasSize) {
+      return null;
+    }
+    final topLeft = area.localToGlobal(Offset.zero, ancestor: bar);
+    return topLeft & area.size;
+  }
+
+  _IndicatorSpan? _measure(String name) {
+    final bar = _barKey.currentContext?.findRenderObject();
+    final item = _itemKeys[name]?.currentContext?.findRenderObject();
+    if (bar is! RenderBox ||
+        item is! RenderBox ||
+        !bar.attached ||
+        !item.attached ||
+        !item.hasSize) {
+      return null;
+    }
+    final offset = item.localToGlobal(Offset.zero, ancestor: bar);
+    final height = widget.metrics.indicatorHeight;
+    final top = offset.dy + (item.size.height - height) / 2;
+    return (
+      left: offset.dx,
+      top: top,
+      bottom: top + height,
+      inScroll: _isMainDestination(name),
+    );
+  }
+
+  _IndicatorSpan? _currentSpan() {
+    final to = _to;
+    if (to == null) return null;
+    final from = _from;
+    if (!_animating || from == null) return to;
+    final t = (_indicatorController?.value ?? 1.0).clamp(0.0, 1.0);
+    final down = to.top >= from.top;
+    final topFactor = (down ? _trail : _lead).transform(t);
+    final bottomFactor = (down ? _lead : _trail).transform(t);
+    final rawTop = lerpDouble(from.top, to.top, topFactor)!;
+    final rawBottom = lerpDouble(from.bottom, to.bottom, bottomFactor)!;
+    final maxHeight = widget.metrics.indicatorHeight + 112.0;
+    double top = rawTop;
+    double bottom = rawBottom;
+    if (bottom - top > maxHeight) {
+      if (down) {
+        top = bottom - maxHeight;
+      } else {
+        bottom = top + maxHeight;
+      }
+    }
+    return (
+      left: lerpDouble(from.left, to.left, Curves.easeOutCubic.transform(t))!,
+      top: top,
+      bottom: bottom,
+      inScroll: to.inScroll,
+    );
+  }
+
+  void _startIndicator(_IndicatorSpan target) {
+    final current = _currentSpan() ?? target;
+    final distance = (target.top - current.top).abs();
+    final ms = (340 + (distance * 0.16).round()).clamp(340, 440);
+    final duration = Motion.of(context, Duration(milliseconds: ms));
+    if (duration == Duration.zero || distance < 0.5) {
+      _finishIndicator();
+      _from = target;
+      _to = target;
+      return;
+    }
+    _from = current;
+    _to = target;
+    _animating = true;
+    final controller = _indicatorController ??=
+        (AnimationController(vsync: this)..addStatusListener((status) {
+          if (status != AnimationStatus.completed || !_animating) return;
+          _finishIndicator();
+          if (mounted) setState(() {});
+        }));
+    controller.duration = duration;
+    unawaited(controller.forward(from: 0));
+  }
+
+  void _finishIndicator() {
+    _animating = false;
+    _indicatorController?.stop();
+    if (_to != null) _from = _to;
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    _animating = false;
+    _indicatorController?.dispose();
+    _indicatorController = null;
+    super.dispose();
+  }
+
+  GlobalKey _keyFor(String name) => _itemKeys.putIfAbsent(name, GlobalKey.new);
+
+  @override
   Widget build(BuildContext context) {
-    final pinUser = metrics == _RailMetrics.desktop;
+    final destinations = widget.destinations;
+    final activeNames = {for (final item in destinations) item.name};
+    _itemKeys.removeWhere((name, _) => !activeNames.contains(name));
+    final pinUser = widget.metrics == _RailMetrics.desktop;
     final items = pinUser
         ? destinations.take(destinations.length - 1)
         : destinations;
     final mainItems = items.where((item) => !item.pinToBottom);
     final bottomItems = items.where((item) => item.pinToBottom);
+    final palette = Theme.of(context).colorScheme;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: ColoredBox(
         key: const ValueKey('side-bar'),
-        color: Theme.of(context).colorScheme.surface,
+        color: palette.surface,
         child: SafeArea(
           right: false,
           child: FocusTraversalGroup(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (onToggle != null)
-                  _RailHeader(expanded: expanded, onToggle: onToggle!)
-                else if (!pinUser)
-                  const SizedBox(height: 12),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      _RailMetrics.horizontalPadding,
-                      metrics.listTop,
-                      _RailMetrics.horizontalPadding,
-                      4,
-                    ),
-                    child: Column(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.biggest != _lastSize) {
+                  _lastSize = constraints.biggest;
+                  _scheduleSync(animate: false);
+                }
+                return Stack(
+                  key: _barKey,
+                  fit: StackFit.expand,
+                  children: [
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final (index, item) in mainItems.indexed) ...[
-                          if (index > 0 && item.startsGroup)
-                            const SizedBox(height: _RailMetrics.groupSpacing),
-                          _RailItem(
-                            destination: item,
-                            expanded: expanded,
-                            metrics: metrics,
+                        if (widget.onToggle != null)
+                          _RailHeader(
+                            expanded: widget.expanded,
+                            onToggle: widget.onToggle!,
+                          )
+                        else if (!pinUser)
+                          const SizedBox(height: 12),
+                        Expanded(
+                          key: _scrollAreaKey,
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            padding: EdgeInsets.fromLTRB(
+                              _RailMetrics.horizontalPadding,
+                              widget.metrics.listTop,
+                              _RailMetrics.horizontalPadding,
+                              4,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (index, item)
+                                    in mainItems.indexed) ...[
+                                  if (index > 0 && item.startsGroup)
+                                    const SizedBox(
+                                      height: _RailMetrics.groupSpacing,
+                                    ),
+                                  _RailItem(
+                                    destination: item,
+                                    progress: widget.progress,
+                                    metrics: widget.metrics,
+                                    itemKey: _keyFor(item.name),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
+                        for (final item in bottomItems)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _RailMetrics.horizontalPadding,
+                            ),
+                            child: _RailItem(
+                              destination: item,
+                              progress: widget.progress,
+                              metrics: widget.metrics,
+                              itemKey: _keyFor(item.name),
+                            ),
+                          ),
+                        if (bottomItems.isNotEmpty)
+                          const SizedBox(height: _RailMetrics.groupSpacing),
+                        if (pinUser)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _UserSettingsFooter(
+                              user: destinations.last,
+                              userKey: _keyFor(destinations.last.name),
+                              onSettings: widget.onSettings,
+                              progress: widget.progress,
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                ),
-                for (final item in bottomItems)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _RailMetrics.horizontalPadding,
-                    ),
-                    child: _RailItem(
-                      destination: item,
-                      expanded: expanded,
-                      metrics: metrics,
-                    ),
-                  ),
-                if (bottomItems.isNotEmpty)
-                  const SizedBox(height: _RailMetrics.groupSpacing),
-                if (pinUser)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _UserSettingsFooter(
-                      user: destinations.last,
-                      onSettings: onSettings,
-                      expanded: expanded,
-                    ),
-                  ),
-              ],
+                    if (_selectedName != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedBuilder(
+                            animation:
+                                _animating && _indicatorController != null
+                                ? _indicatorController!
+                                : kAlwaysCompleteAnimation,
+                            builder: (context, _) {
+                              final span = _currentSpan();
+                              if (span == null) return const SizedBox.shrink();
+                              final bar = DecoratedBox(
+                                key: const ValueKey('nav-rail-indicator'),
+                                decoration: ShapeDecoration(
+                                  color: palette.primary,
+                                  shape: smoothShape(2),
+                                ),
+                              );
+                              final height = math.max(
+                                2.0,
+                                span.bottom - span.top,
+                              );
+                              final clip = _scrollClip;
+                              if (!_animating &&
+                                  span.inScroll &&
+                                  clip != null) {
+                                return Stack(
+                                  children: [
+                                    Positioned.fromRect(
+                                      rect: clip,
+                                      child: ClipRect(
+                                        child: Stack(
+                                          children: [
+                                            Positioned(
+                                              left: span.left - clip.left,
+                                              top: span.top - clip.top,
+                                              width:
+                                                  _RailMetrics.indicatorWidth,
+                                              height: height,
+                                              child: bar,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }
+                              return Stack(
+                                children: [
+                                  Positioned(
+                                    left: span.left,
+                                    top: span.top,
+                                    width: _RailMetrics.indicatorWidth,
+                                    height: height,
+                                    child: bar,
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -1118,47 +1479,95 @@ class _SideBar extends StatelessWidget {
 class _UserSettingsFooter extends StatelessWidget {
   const _UserSettingsFooter({
     required this.user,
+    required this.userKey,
     required this.onSettings,
-    required this.expanded,
+    required this.progress,
   });
 
   final _RailDestination user;
+  final GlobalKey userKey;
   final VoidCallback? onSettings;
-  final bool expanded;
+  final double progress;
 
   @override
   Widget build(BuildContext context) {
     const metrics = _RailMetrics.desktop;
+    final open = onSettings;
+    final expandedInner =
+        metrics.expandedWidth - 2 * _RailMetrics.horizontalPadding;
     final account = _RailItem(
       destination: user,
-      expanded: expanded,
+      progress: progress,
       metrics: metrics,
+      itemKey: userKey,
+      expandedWidth: open == null
+          ? expandedInner
+          : expandedInner - metrics.itemHeight - 6,
+    );
+    if (open == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: _RailMetrics.horizontalPadding,
+        ),
+        child: account,
+      );
+    }
+    final rowHeight = metrics.itemHeight + _RailMetrics.itemGap * 2;
+    final p = progress.clamp(0.0, 1.0);
+    final lift = const Interval(
+      0.4,
+      1.0,
+      curve: Curves.easeOutCubic,
+    ).transform(p);
+    final settingsWidth = lerpDouble(metrics.iconWidth, metrics.itemHeight, p)!;
+    final settings = _RailItem(
+      destination: _RailDestination(
+        'settings',
+        tr('设置'),
+        Icons.settings_outlined,
+        open,
+      ),
+      progress: 0,
+      metrics: metrics,
+      rotateOnHover: true,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: _RailMetrics.horizontalPadding,
       ),
-      child: Flex(
-        direction: expanded ? Axis.horizontal : Axis.vertical,
-        mainAxisSize: MainAxisSize.min,
-        spacing: expanded ? 6 : 0,
-        children: [
-          if (expanded) Expanded(child: account) else account,
-          if (onSettings case final open?)
-            SizedBox(
-              width: expanded ? metrics.itemHeight : metrics.iconWidth,
-              child: _RailItem(
-                destination: _RailDestination(
-                  'settings',
-                  tr('设置'),
-                  Icons.settings_outlined,
-                  open,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final innerWidth = constraints.maxWidth;
+          final settingsLeft = math.max(0.0, innerWidth - settingsWidth);
+          final accountWidth = math.max(
+            metrics.iconWidth,
+            innerWidth - settingsWidth - 6,
+          );
+          final footerHeight = rowHeight * (2 - lift);
+          final settingsTop = rowHeight * (1 - lift);
+          return SizedBox(
+            height: footerHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  width: math.min(innerWidth, accountWidth),
+                  height: rowHeight,
+                  child: account,
                 ),
-                expanded: false,
-                metrics: metrics,
-              ),
+                Positioned(
+                  left: settingsLeft,
+                  top: settingsTop,
+                  width: settingsWidth,
+                  height: rowHeight,
+                  child: settings,
+                ),
+              ],
             ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1185,7 +1594,12 @@ class _RailHeader extends StatelessWidget {
                 key: const ValueKey('nav-rail-toggle'),
                 tooltip: expanded ? tr('收起侧栏') : tr('展开侧栏'),
                 onPressed: onToggle,
-                icon: const Icon(Icons.menu),
+                icon: ToggleIconSwitcher(
+                  child: Icon(
+                    expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
+                    key: ValueKey(expanded),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1241,13 +1655,19 @@ enum _RailMetrics {
 class _RailItem extends StatefulWidget {
   const _RailItem({
     required this.destination,
-    required this.expanded,
+    required this.progress,
     required this.metrics,
+    this.itemKey,
+    this.expandedWidth,
+    this.rotateOnHover = false,
   });
 
   final _RailDestination destination;
-  final bool expanded;
+  final double progress;
   final _RailMetrics metrics;
+  final GlobalKey? itemKey;
+  final double? expandedWidth;
+  final bool rotateOnHover;
 
   @override
   State<_RailItem> createState() => _RailItemState();
@@ -1255,6 +1675,7 @@ class _RailItem extends StatefulWidget {
 
 class _RailItemState extends State<_RailItem> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1268,23 +1689,93 @@ class _RailItemState extends State<_RailItem> {
     final selectedColor = desktop
         ? palette.accentOn(palette.surface, dark: .12, light: .09)
         : palette.accentOn(palette.surface);
+    final baseColor = selected ? selectedColor : selectedColor.withAlpha(0);
+    final fillColor = !desktop
+        ? baseColor
+        : _pressed
+        ? Color.alphaBlend(palette.onSurface.withValues(alpha: .12), baseColor)
+        : _hovered
+        ? Color.alphaBlend(palette.onSurface.withValues(alpha: .06), baseColor)
+        : baseColor;
     final labelColor = selected
         ? palette.primary
         : desktop && !_hovered
-        ? Color.lerp(palette.onSurface, palette.onSurfaceVariant, .5)
+        ? Color.lerp(palette.onSurface, palette.onSurfaceVariant, .5)!
         : palette.onSurface;
-    final icon = Icon(
-      selected
-          ? destination.selectedIcon ?? destination.icon
-          : destination.icon,
-      color: selected ? palette.primary : palette.onSurfaceVariant,
-      size: metrics.iconSize,
+    final iconColor = selected
+        ? palette.primary
+        : desktop && _hovered
+        ? Color.lerp(palette.onSurfaceVariant, palette.onSurface, .65)!
+        : palette.onSurfaceVariant;
+    final colorDuration = Motion.of(
+      context,
+      _pressed
+          ? const Duration(milliseconds: 90)
+          : const Duration(milliseconds: 170),
+    );
+    final pressDuration = Motion.of(context, const Duration(milliseconds: 90));
+    final iconData = selected
+        ? destination.selectedIcon ?? destination.icon
+        : destination.icon;
+    final hasDistinctIcon =
+        destination.selectedIcon != null &&
+        destination.selectedIcon != destination.icon;
+    Widget iconWidget = TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: iconColor),
+      duration: colorDuration,
+      curve: Curves.easeOut,
+      builder: (context, color, _) {
+        final glyph = Icon(
+          iconData,
+          key: hasDistinctIcon ? ValueKey(selected) : null,
+          color: color,
+          size: metrics.iconSize,
+        );
+        if (!hasDistinctIcon) return glyph;
+        return AnimatedSwitcher(
+          duration: Motion.of(context, const Duration(milliseconds: 180)),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeOut,
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: Tween(begin: 0.86, end: 1.0).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: glyph,
+        );
+      },
+    );
+    if (widget.rotateOnHover && desktop) {
+      iconWidget = AnimatedRotation(
+        turns: _hovered ? 0.125 : 0.0,
+        duration: Motion.of(context, const Duration(milliseconds: 240)),
+        curve: Curves.easeOutCubic,
+        child: iconWidget,
+      );
+    }
+    iconWidget = AnimatedScale(
+      scale: _pressed ? 0.92 : 1.0,
+      duration: pressDuration,
+      curve: Curves.easeOutCubic,
+      child: iconWidget,
     );
     final badge = destination.badge;
     final leading = Center(
       child: badge == null
-          ? icon
-          : _DownloadBadge(downloads: badge, child: icon),
+          ? iconWidget
+          : _DownloadBadge(downloads: badge, child: iconWidget),
+    );
+    final p = widget.progress.clamp(0.0, 1.0);
+    final labelOpacity = const Interval(
+      0.22,
+      0.92,
+      curve: Curves.easeOut,
+    ).transform(p);
+    final itemExpandedWidth =
+        widget.expandedWidth ??
+        (metrics.expandedWidth - 2 * _RailMetrics.horizontalPadding);
+    final labelWidth = math.max(
+      0.0,
+      itemExpandedWidth - metrics.iconWidth - 12,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: _RailMetrics.itemGap),
@@ -1295,74 +1786,83 @@ class _RailItemState extends State<_RailItem> {
         onTap: destination.onTap,
         excludeSemantics: true,
         child: FocusRing(
+          key: widget.itemKey,
           radius: AppRadius.item,
-          child: Container(
+          child: AnimatedContainer(
+            duration: colorDuration,
+            curve: Curves.easeOutCubic,
             height: metrics.itemHeight,
-            decoration: ShapeDecoration(
-              color: selected ? selectedColor : selectedColor.withAlpha(0),
-              shape: shape,
-            ),
+            decoration: ShapeDecoration(color: fillColor, shape: shape),
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
                 key: ValueKey('nav-${destination.name}'),
                 onTap: destination.onTap,
                 onHover: desktop
-                    ? (value) => setState(() => _hovered = value)
+                    ? (value) {
+                        if (_hovered != value) setState(() => _hovered = value);
+                      }
                     : null,
+                onHighlightChanged: (value) {
+                  if (_pressed != value) setState(() => _pressed = value);
+                },
                 customBorder: shape,
                 splashFactory: desktop ? NoSplash.splashFactory : null,
                 overlayColor: desktop
-                    ? AppTheme.overlay(palette.onSurface)
+                    ? const WidgetStatePropertyAll(Colors.transparent)
                     : null,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (widget.expanded)
-                      Row(
-                        children: [
-                          SizedBox(width: metrics.iconWidth, child: leading),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Text(
-                                destination.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge!.copyWith(
-                                  color: labelColor,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
+                child: ClipRect(
+                  clipBehavior: p < 1 ? Clip.hardEdge : Clip.none,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: metrics.iconWidth,
+                        child: TooltipVisibility(
+                          visible: p < 0.5,
+                          child: Tooltip(
+                            message: destination.label,
+                            excludeFromSemantics: true,
+                            child: leading,
+                          ),
+                        ),
+                      ),
+                      if (labelOpacity > 0)
+                        Positioned(
+                          left: metrics.iconWidth,
+                          top: 0,
+                          bottom: 0,
+                          width: labelWidth,
+                          child: Opacity(
+                            opacity: labelOpacity,
+                            child: Transform.translate(
+                              offset: Offset(-6 * (1 - labelOpacity), 0),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: AnimatedDefaultTextStyle(
+                                  duration: colorDuration,
+                                  curve: Curves.easeOut,
+                                  style: theme.textTheme.labelLarge!.copyWith(
+                                    color: labelColor,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                                  child: Text(
+                                    destination.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ],
-                      )
-                    else
-                      Tooltip(
-                        message: destination.label,
-                        excludeFromSemantics: true,
-                        child: leading,
-                      ),
-                    if (selected)
-                      Positioned(
-                        left: 0,
-                        top: (metrics.itemHeight - metrics.indicatorHeight) / 2,
-                        width: _RailMetrics.indicatorWidth,
-                        height: metrics.indicatorHeight,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            key: const ValueKey('nav-rail-indicator'),
-                            decoration: ShapeDecoration(
-                              color: palette.primary,
-                              shape: smoothShape(2),
-                            ),
-                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

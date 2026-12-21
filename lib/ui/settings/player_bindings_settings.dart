@@ -11,11 +11,17 @@ import '../theme/app_theme.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'settings_rows.dart';
 
 class PlayerBindingsSettings extends StatelessWidget {
-  const PlayerBindingsSettings({super.key, required this.store});
+  const PlayerBindingsSettings({
+    super.key,
+    required this.store,
+    this.startWave = 0,
+  });
   final LocalStore store;
+  final int startWave;
 
   Future<void> _choose(BuildContext context, PlayerInputAction action) async {
     final initial = store.playbackPreferences.desktopBindings;
@@ -124,7 +130,10 @@ class PlayerBindingsSettings extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
-          children: items,
+          children: [
+            for (final (index, item) in items.indexed)
+              StaggerWave(wave: startWave + index, child: item),
+          ],
         );
       },
     );

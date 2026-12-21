@@ -14,6 +14,7 @@ import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/frosted_header.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 import '../widgets/slider_tile.dart';
 import 'settings_rows.dart';
 import 'translation_tile.dart';
@@ -220,11 +221,17 @@ class AppearanceSettings extends StatelessWidget {
       builder: (context, box) {
         final gap = (box.maxWidth * .016).clamp(12.0, 32.0);
         if (box.maxWidth < 920) {
+          final items = [theme, palette, ?dock, ?header, interface, content];
           return Column(
             spacing: gap,
-            children: [theme, palette, ?dock, ?header, interface, content],
+            children: [
+              for (final (index, item) in items.indexed)
+                StaggerWave(wave: index, child: item),
+            ],
           );
         }
+        final left = [theme, palette, ?dock, ?header];
+        final right = [interface, content];
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: gap,
@@ -233,12 +240,21 @@ class AppearanceSettings extends StatelessWidget {
               flex: 6,
               child: Column(
                 spacing: gap,
-                children: [theme, palette, ?dock, ?header],
+                children: [
+                  for (final (index, item) in left.indexed)
+                    StaggerWave(wave: index, child: item),
+                ],
               ),
             ),
             Expanded(
               flex: 5,
-              child: Column(spacing: gap, children: [interface, content]),
+              child: Column(
+                spacing: gap,
+                children: [
+                  for (final (index, item) in right.indexed)
+                    StaggerWave(wave: index + 1, child: item),
+                ],
+              ),
             ),
           ],
         );
@@ -268,127 +284,131 @@ class AppearanceSettings extends StatelessWidget {
       ),
     );
 
+    final items = [
+      SettingsGroupHeader(tr('主题'), first: true),
+      SettingsCard(
+        children: [
+          SettingsTile(
+            title: tr('主题模式'),
+            subtitle: tr('切换浅色、深色或跟随系统'),
+            trailing: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: CupertinoSlidingSegmentedControl<String>(
+                groupValue: store.themeMode,
+                proportionalWidth: true,
+                padding: const EdgeInsets.all(3),
+                backgroundColor: colors.onSurface.withValues(
+                  alpha: dark ? .07 : .06,
+                ),
+                thumbColor: dark
+                    ? Colors.white.withValues(alpha: .14)
+                    : Colors.white,
+                onValueChanged: (value) {
+                  if (value != null && value != store.themeMode) {
+                    saveSetting(context, () => store.setThemeMode(value));
+                  }
+                },
+                children: {
+                  for (final entry in themeModes.entries)
+                    entry.key: modeSegment(entry.key, entry.value),
+                },
+              ),
+            ),
+          ),
+          SwitchTile(
+            title: tr('纯黑深色'),
+            subtitle: tr('深色模式背景改为纯黑，适合 OLED'),
+            value: store.pureBlack,
+            onChanged: (value) =>
+                saveSetting(context, () => store.setPureBlack(value)),
+          ),
+        ],
+      ),
+      SettingsGroupHeader(tr('主题色')),
+      SettingsCard(
+        children: [
+          SwitchTile(
+            title: tr('跟随系统取色'),
+            subtitle: scope.systemColorAvailable
+                ? tr('使用系统强调色作为应用主题色')
+                : tr('本机不支持，使用预设色板'),
+            value: following,
+            onChanged: scope.systemColorAvailable
+                ? (value) => saveSetting(
+                    context,
+                    () => store.setFollowSystemColor(value),
+                  )
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Row(
+              children: [
+                for (final color in ThemeColor.values)
+                  Expanded(
+                    child: _DesktopColorSwatch(
+                      color: color,
+                      selected: !following && store.themeColor == color,
+                      onTap: () => saveSetting(
+                        context,
+                        () => store.setThemeColor(color, usePreset: true),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      SettingsGroupHeader(tr('界面与语言')),
+      SettingsCard(
+        children: [
+          ValueTile(
+            title: tr('语言'),
+            options: {
+              for (final key in appLanguages.keys) key: _languageLabel(key),
+            },
+            value: store.language,
+            onChanged: (value) =>
+                saveSetting(context, () => store.setLanguage(value)),
+          ),
+          if (englishActive && ContentTranslation.supported)
+            TranslationTile(store: store),
+          ValueTile(
+            title: tr('界面模式'),
+            options: availableDisplayModes,
+            value: platformDisplayMode(store.displayMode),
+            onChanged: (value) =>
+                saveSetting(context, () => store.setDisplayMode(value)),
+          ),
+        ],
+      ),
+      SettingsGroupHeader(tr('页面内容')),
+      SettingsCard(
+        children: [
+          SwitchTile(
+            title: tr('发现页横幅'),
+            subtitle: tr('显示继续观看与今日推荐'),
+            value: store.exploreBanner,
+            onChanged: (value) =>
+                saveSetting(context, () => store.setExploreBanner(value)),
+          ),
+          SwitchTile(
+            title: tr('底栏显示历史'),
+            subtitle: tr('关闭后仍可在「我的」查看'),
+            value: store.historyTab,
+            onChanged: (value) =>
+                saveSetting(context, () => store.setHistoryTab(value)),
+          ),
+        ],
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        SettingsGroupHeader(tr('主题'), first: true),
-        SettingsCard(
-          children: [
-            SettingsTile(
-              title: tr('主题模式'),
-              subtitle: tr('切换浅色、深色或跟随系统'),
-              trailing: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: CupertinoSlidingSegmentedControl<String>(
-                  groupValue: store.themeMode,
-                  proportionalWidth: true,
-                  padding: const EdgeInsets.all(3),
-                  backgroundColor: colors.onSurface.withValues(
-                    alpha: dark ? .07 : .06,
-                  ),
-                  thumbColor: dark
-                      ? Colors.white.withValues(alpha: .14)
-                      : Colors.white,
-                  onValueChanged: (value) {
-                    if (value != null && value != store.themeMode) {
-                      saveSetting(context, () => store.setThemeMode(value));
-                    }
-                  },
-                  children: {
-                    for (final entry in themeModes.entries)
-                      entry.key: modeSegment(entry.key, entry.value),
-                  },
-                ),
-              ),
-            ),
-            SwitchTile(
-              title: tr('纯黑深色'),
-              subtitle: tr('深色模式背景改为纯黑，适合 OLED'),
-              value: store.pureBlack,
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setPureBlack(value)),
-            ),
-          ],
-        ),
-        SettingsGroupHeader(tr('主题色')),
-        SettingsCard(
-          children: [
-            SwitchTile(
-              title: tr('跟随系统取色'),
-              subtitle: scope.systemColorAvailable
-                  ? tr('使用系统强调色作为应用主题色')
-                  : tr('本机不支持，使用预设色板'),
-              value: following,
-              onChanged: scope.systemColorAvailable
-                  ? (value) => saveSetting(
-                      context,
-                      () => store.setFollowSystemColor(value),
-                    )
-                  : null,
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: Row(
-                children: [
-                  for (final color in ThemeColor.values)
-                    Expanded(
-                      child: _DesktopColorSwatch(
-                        color: color,
-                        selected: !following && store.themeColor == color,
-                        onTap: () => saveSetting(
-                          context,
-                          () => store.setThemeColor(color, usePreset: true),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        SettingsGroupHeader(tr('界面与语言')),
-        SettingsCard(
-          children: [
-            ValueTile(
-              title: tr('语言'),
-              options: {
-                for (final key in appLanguages.keys) key: _languageLabel(key),
-              },
-              value: store.language,
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setLanguage(value)),
-            ),
-            if (englishActive && ContentTranslation.supported)
-              TranslationTile(store: store),
-            ValueTile(
-              title: tr('界面模式'),
-              options: availableDisplayModes,
-              value: platformDisplayMode(store.displayMode),
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setDisplayMode(value)),
-            ),
-          ],
-        ),
-        SettingsGroupHeader(tr('页面内容')),
-        SettingsCard(
-          children: [
-            SwitchTile(
-              title: tr('发现页横幅'),
-              subtitle: tr('显示继续观看与今日推荐'),
-              value: store.exploreBanner,
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setExploreBanner(value)),
-            ),
-            SwitchTile(
-              title: tr('底栏显示历史'),
-              subtitle: tr('关闭后仍可在「我的」查看'),
-              value: store.historyTab,
-              onChanged: (value) =>
-                  saveSetting(context, () => store.setHistoryTab(value)),
-            ),
-          ],
-        ),
+        for (final (index, item) in items.indexed)
+          StaggerWave(wave: index, child: item),
       ],
     );
   }
