@@ -242,7 +242,6 @@ ButtonStyle _actionButtonStyle({
   required Color background,
   required Color foreground,
   Color? disabledBackground,
-  BorderSide side = BorderSide.none,
   double radius = DesktopTokens.controlRadius,
   Size minimumSize = const Size(0, 36),
   Size? fixedSize,
@@ -251,7 +250,7 @@ ButtonStyle _actionButtonStyle({
   minimumSize: minimumSize,
   fixedSize: fixedSize,
   padding: padding,
-  shape: smoothShape(radius, side: side),
+  shape: smoothShape(radius),
   backgroundColor: background,
   foregroundColor: foreground,
   disabledBackgroundColor: disabledBackground,
@@ -337,8 +336,6 @@ class DesktopDetailView extends StatefulWidget {
 
 class _DesktopDetailViewState extends State<DesktopDetailView> {
   final _scroll = ScrollController();
-  final _jumpController = TextEditingController();
-  final _jumpFocus = FocusNode();
   final _timelineKey = GlobalKey<_EpisodeTimelineState>();
   var _currentCellKey = GlobalKey();
 
@@ -357,8 +354,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   void dispose() {
     _flashTimer?.cancel();
     _scroll.dispose();
-    _jumpController.dispose();
-    _jumpFocus.dispose();
     super.dispose();
   }
 
@@ -474,20 +469,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
         if (mounted) setState(() => _flashIndex = null);
       });
     }
-  }
-
-  void _submitJump() {
-    final episodes = widget.details.episodes;
-    if (episodes.isEmpty) return;
-    final raw = int.tryParse(_jumpController.text.trim());
-    if (raw == null) return;
-    final byNumber = episodes.indexWhere((episode) => episode.number == raw);
-    final targetIndex = byNumber >= 0
-        ? byNumber
-        : (raw - 1).clamp(0, episodes.length - 1);
-    _jumpController.clear();
-    _jumpFocus.unfocus();
-    _jumpToWindow(targetIndex, flashIndex: targetIndex);
   }
 
   bool _exceeds(String text, TextStyle style, int maxLines, double width) {
@@ -830,7 +811,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     final secondaryFg = dark
         ? colors.onSurface.withValues(alpha: .88)
         : colors.onSurface;
-    final secondarySide = BorderSide(color: _hairlineColor(colors));
 
     final playLabel = _playLabel(details);
     final playW =
@@ -920,7 +900,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             background: secondaryBg,
             foreground: secondaryFg,
             disabledBackground: secondaryBg.withValues(alpha: .4),
-            side: secondarySide,
             fixedSize: downloadMode == 2 ? const Size.square(36) : null,
             minimumSize: downloadMode == 2
                 ? const Size.square(36)
@@ -999,7 +978,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                 style: _actionButtonStyle(
                   background: secondaryBg,
                   foreground: secondaryFg,
-                  side: secondarySide,
                   fixedSize: const Size.square(36),
                   minimumSize: const Size.square(36),
                   padding: EdgeInsets.zero,
@@ -1265,19 +1243,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
         : 0.0;
     final pagerW = showPager ? 26 + 8 + rangeW + 8 + 26 + 4 : 0.0;
 
-    final jumpW = showPager
-        ? 9 +
-              64 +
-              4 +
-              _measureTextWidth(
-                context,
-                tr('直达'),
-                const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-              ) +
-              14 +
-              4 +
-              4
-        : 0.0;
     final locateFullW = current != null
         ? 10 +
               13.5 +
@@ -1291,18 +1256,13 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
               4
         : 0.0;
     final locateIconW = current != null ? 30.0 : 0.0;
-    final toolGap = showPager && current != null ? 8.0 : 0.0;
-    final rightFullW = jumpW + locateFullW + toolGap;
-    final rightCompactW = jumpW + locateIconW + toolGap;
-
     final centeredFit =
-        availableWidth >= math.max(leftW, rightFullW) * 2 + pagerW + 24;
-    final inlineFullFit = availableWidth >= leftW + pagerW + rightFullW + 20;
+        availableWidth >= math.max(leftW, locateFullW) * 2 + pagerW + 24;
+    final inlineFullFit = availableWidth >= leftW + pagerW + locateFullW + 20;
     final inlineCompactFit =
         !inlineFullFit &&
         current != null &&
-        availableWidth >= leftW + pagerW + rightCompactW + 20;
-    final locateIconOnly = inlineCompactFit;
+        availableWidth >= leftW + pagerW + locateIconW + 20;
 
     final titleGroup = Row(
       mainAxisSize: MainAxisSize.min,
@@ -1377,23 +1337,12 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           )
         : null;
 
-    final toolbar = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        if (showPager)
-          _QuickJumpField(
-            controller: _jumpController,
-            focusNode: _jumpFocus,
-            onSubmit: _submitJump,
-          ),
-        if (current != null)
-          _LocateButton(
-            iconOnly: locateIconOnly,
+    final locate = current == null
+        ? null
+        : _LocateButton(
+            iconOnly: inlineCompactFit,
             onTap: () => _locateCurrent(current),
-          ),
-      ],
-    );
+          );
 
     if (centeredFit) {
       return Row(
@@ -1409,7 +1358,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           Expanded(
             child: Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: toolbar,
+              child: locate,
             ),
           ),
         ],
@@ -1422,7 +1371,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           titleGroup,
           const Spacer(),
           if (centerPager != null) ...[centerPager, const Spacer()],
-          toolbar,
+          ?locate,
         ],
       );
     }
@@ -1436,7 +1385,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           runSpacing: 8,
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
-          children: [titleGroup, toolbar],
+          children: [titleGroup, ?locate],
         ),
         if (centerPager != null) Center(child: centerPager),
       ],
@@ -1675,9 +1624,6 @@ class _DesktopFollowButton extends StatelessWidget {
       final foreground = followed
           ? _accentForeground(colors)
           : (dark ? colors.onSurface.withValues(alpha: .88) : colors.onSurface);
-      final side = followed
-          ? BorderSide(color: colors.primary.withValues(alpha: .50))
-          : BorderSide(color: _hairlineColor(colors));
       return DesktopFocusBorder(
         child: FilledButton(
           key: const ValueKey('follow-toggle'),
@@ -1685,7 +1631,6 @@ class _DesktopFollowButton extends StatelessWidget {
           style: _actionButtonStyle(
             background: background,
             foreground: foreground,
-            side: side,
             padding: const EdgeInsets.symmetric(horizontal: 11),
           ),
           child: Row(
@@ -1910,11 +1855,7 @@ class _StepIconButtonState extends State<_StepIconButton> {
     final bg = _controlSurface(colors, hovered: enabled && _hovered);
     final side = _focused
         ? BorderSide(color: colors.primary, width: 1.5)
-        : BorderSide(
-            color: enabled && _hovered
-                ? _strongHairlineColor(colors)
-                : _hairlineColor(colors),
-          );
+        : BorderSide.none;
     return Tooltip(
       message: widget.tooltip,
       child: Opacity(
@@ -1966,146 +1907,6 @@ class _StepIconButtonState extends State<_StepIconButton> {
   }
 }
 
-class _QuickJumpField extends StatefulWidget {
-  const _QuickJumpField({
-    required this.controller,
-    required this.focusNode,
-    required this.onSubmit,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final VoidCallback onSubmit;
-
-  @override
-  State<_QuickJumpField> createState() => _QuickJumpFieldState();
-}
-
-class _QuickJumpFieldState extends State<_QuickJumpField> {
-  bool _focused = false;
-  bool _goHovered = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.focusNode.addListener(_focusChanged);
-  }
-
-  @override
-  void didUpdateWidget(_QuickJumpField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_focusChanged);
-      widget.focusNode.addListener(_focusChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.focusNode.removeListener(_focusChanged);
-    super.dispose();
-  }
-
-  void _focusChanged() {
-    final next = widget.focusNode.hasFocus;
-    if (next != _focused) setState(() => _focused = next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.fromLTRB(9, 0, 4, 0),
-      decoration: ShapeDecoration(
-        color: _focused
-            ? (dark
-                  ? colors.primary.withValues(alpha: .08)
-                  : _tintedLightSurface(colors)
-                  ? Colors.white
-                  : colors.primary.withValues(alpha: .04))
-            : _controlSurface(colors),
-        shape: smoothShape(
-          DesktopTokens.controlRadius,
-          side: BorderSide(
-            color: _focused
-                ? colors.primary.withValues(alpha: .60)
-                : _hairlineColor(colors),
-          ),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: [
-          SizedBox(
-            width: 64,
-            child: TextField(
-              controller: widget.controller,
-              focusNode: widget.focusNode,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => widget.onSubmit(),
-              style: TextStyle(
-                fontSize: 12,
-                color: colors.onSurface,
-                fontFeatures: _tabularFigures,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                hoverColor: Colors.transparent,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                hintText: tr('输入集号'),
-                hintStyle: TextStyle(
-                  fontSize: 12,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => setState(() => _goHovered = true),
-            onExit: (_) => setState(() => _goHovered = false),
-            child: GestureDetector(
-              onTap: widget.onSubmit,
-              child: Container(
-                height: 22,
-                padding: const EdgeInsets.symmetric(horizontal: 7),
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: _goHovered
-                      ? colors.primary.withValues(alpha: dark ? .22 : .14)
-                      : colors.onSurface.withValues(alpha: dark ? .10 : .075),
-                  shape: smoothShape(AppRadius.tag),
-                ),
-                child: Text(
-                  tr('直达'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: _goHovered
-                        ? _accentForeground(colors)
-                        : (dark
-                              ? colors.onSurface.withValues(alpha: .86)
-                              : colors.onSurface),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _LocateButton extends StatefulWidget {
   const _LocateButton({required this.onTap, this.iconOnly = false});
 
@@ -2151,18 +1952,14 @@ class _LocateButtonState extends State<_LocateButton> {
           padding: widget.iconOnly
               ? EdgeInsets.zero
               : const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
+          alignment: widget.iconOnly ? Alignment.center : null,
           decoration: ShapeDecoration(
             color: _controlSurface(colors, hovered: _hovered),
             shape: smoothShape(
               DesktopTokens.controlRadius,
               side: _focused
                   ? BorderSide(color: colors.primary, width: 1.5)
-                  : BorderSide(
-                      color: _hovered
-                          ? _strongHairlineColor(colors)
-                          : _hairlineColor(colors),
-                    ),
+                  : BorderSide.none,
             ),
           ),
           child: widget.iconOnly
@@ -2286,7 +2083,7 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
               8,
               side: _focused
                   ? BorderSide(color: colors.primary, width: 1.5)
-                  : BorderSide(color: _hairlineColor(colors)),
+                  : BorderSide.none,
             ),
           ),
           child: Row(
@@ -2786,13 +2583,10 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
         : (_tintedLightSurface(colors)
               ? Colors.white
               : const Color(0xFFF3F5F8));
-    final borderColor = _focused
-        ? colors.primary
-        : _dragging
-        ? colors.primary.withValues(alpha: .48)
-        : _hovered
-        ? _strongHairlineColor(colors)
-        : _hairlineColor(colors);
+    const height = 34.0;
+    final background = _focused
+        ? Color.alphaBlend(colors.primary.withValues(alpha: .12), trackColor)
+        : trackColor;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2834,37 +2628,21 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
                       onHorizontalDragEnd: _onDragEnd,
                       onHorizontalDragCancel: _onDragCancel,
                       onTapUp: (_) => _finishSnap(),
-                      child: DecoratedBox(
-                        position: DecorationPosition.foreground,
-                        decoration: ShapeDecoration(
-                          shape: smoothShape(
-                            AppRadius.control,
-                            side: BorderSide(
-                              color: borderColor,
-                              width: _focused ? DesktopTokens.focusWidth : 1,
-                            ),
-                          ),
+                      child: ClipRSuperellipse(
+                        borderRadius: BorderRadius.circular(
+                          DesktopTokens.controlRadius,
                         ),
-                        child: ClipRSuperellipse(
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.control,
-                          ),
-                          child: ColoredBox(
-                            color: trackColor,
-                            child: SizedBox(
-                              height: 48,
-                              width: _width,
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  size: Size(_width, 48),
-                                  painter: _TimelinePainter(
-                                    model: _model,
-                                    episodes: widget.episodes,
-                                    currentIndex: widget.currentIndex,
-                                    windowSize: widget.windowSize,
-                                    colors: colors,
-                                  ),
-                                ),
+                        child: ColoredBox(
+                          color: background,
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              size: Size(_width, height),
+                              painter: _TimelinePainter(
+                                model: _model,
+                                episodes: widget.episodes,
+                                currentIndex: widget.currentIndex,
+                                windowSize: widget.windowSize,
+                                colors: colors,
                               ),
                             ),
                           ),
@@ -2890,7 +2668,7 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
                 );
                 return Positioned(
                   left: left - half,
-                  bottom: 52,
+                  bottom: height + 4,
                   child: IgnorePointer(
                     child: Container(
                       width: half * 2,
@@ -2950,14 +2728,12 @@ class _TimelinePainter extends CustomPainter {
   final int windowSize;
   final ColorScheme colors;
 
-  static (int minor, int major, int label) _tickSteps(int total, double w) {
-    if (total <= 120) return (5, 10, w < 520 ? 20 : 10);
-    if (total <= 300) return (10, 50, w < 520 ? 100 : 50);
-    if (total <= 1200) return (10, 50, w < 520 ? 200 : 100);
-    final raw = total / (w < 520 ? 5 : 9);
+  static int _labelStep(int total, double width) {
+    if (total <= 300) return width < 520 ? 100 : 50;
+    if (total <= 1200) return width < 520 ? 200 : 100;
+    final raw = total / (width < 520 ? 5 : 9);
     final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toInt();
-    final step = ((raw / mag).ceil() * mag).clamp(100, total);
-    return (math.max(10, step ~/ 10), math.max(50, step ~/ 2), step);
+    return ((raw / mag).ceil() * mag).clamp(100, total);
   }
 
   @override
@@ -2968,9 +2744,6 @@ class _TimelinePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final dark = colors.brightness == Brightness.dark;
-    const rulerH = 26.0;
-    const mapTop = 27.0;
-    final mapH = h - mapTop;
     final winStart = model.windowStart;
     final winEnd = math.min(total, winStart + windowSize);
 
@@ -3000,144 +2773,47 @@ class _TimelinePainter extends CustomPainter {
         ..strokeWidth = 1
         ..color = colors.primary.withValues(alpha: dark ? .68 : .62),
     );
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, rulerH, w, 1),
-      Paint()..color = colors.onSurface.withValues(alpha: dark ? .07 : .08),
-    );
-
-    final (minorStep, majorStep, labelStep) = _tickSteps(total, w);
-
-    final majorTickPaint = Paint();
-    final minorTickPaint = Paint();
-
-    double lastLabelRight = -100;
-    final endLabelPainter = _makeLabel(
-      '${episodes[total - 1].number}',
-      inLens: total - 1 >= winStart && total - 1 < winEnd,
+    const inset = 8.0;
+    final labelStep = _labelStep(total, w);
+    final endLabel = _makeLabel(
+      '${episodes.last.number}',
+      inLens: winEnd == total,
       dark: dark,
     );
-    final endLabelLeft = w - 6 - endLabelPainter.width;
-
-    for (var idx = 0; idx < total; idx++) {
-      final oneBased = idx + 1;
-      final isFirst = idx == 0;
-      final isLast = idx == total - 1;
-      final isMajor = isFirst || isLast || oneBased % majorStep == 0;
-      final isMid = !isMajor && oneBased % minorStep == 0;
-      if (!isMajor && !isMid) continue;
-
-      final x = ((idx + 0.5) / total) * w;
-      final inLens = idx >= winStart && idx < winEnd;
-
-      if (isMajor) {
-        majorTickPaint.color = inLens
-            ? colors.onSurface.withValues(alpha: .94)
-            : colors.onSurface.withValues(alpha: dark ? .34 : .28);
-        canvas.drawRect(
-          Rect.fromLTWH(x.roundToDouble(), rulerH - 8, 1, 8),
-          majorTickPaint,
-        );
-
-        if (isFirst || isLast || oneBased % labelStep == 0) {
-          final tp = isLast
-              ? endLabelPainter
-              : _makeLabel(
-                  '${episodes[idx].number}',
-                  inLens: inLens,
-                  dark: dark,
-                );
-          final lx = isFirst
-              ? 6.0
-              : isLast
-              ? endLabelLeft
-              : x - tp.width / 2;
-          final fits =
-              isFirst ||
-              isLast ||
-              (lx > lastLabelRight + 8 && lx + tp.width < endLabelLeft - 8);
-          if (fits) {
-            tp.paint(canvas, Offset(lx, 5));
-            if (!isLast) lastLabelRight = lx + tp.width;
-          }
-          if (!isLast) tp.dispose();
-        }
-      } else {
-        minorTickPaint.color = inLens
-            ? colors.primary.withValues(alpha: .65)
-            : colors.onSurface.withValues(alpha: dark ? .16 : .14);
-        canvas.drawRect(
-          Rect.fromLTWH(x.roundToDouble(), rulerH - 4, 1, 4),
-          minorTickPaint,
-        );
+    final endLeft = w - inset - endLabel.width;
+    var lastRight = 0.0;
+    for (var i = 0; i < total - 1; i = i == 0 ? labelStep - 1 : i + labelStep) {
+      final label = _makeLabel(
+        '${episodes[i].number}',
+        inLens: i >= winStart && i < winEnd,
+        dark: dark,
+      );
+      final x = i == 0 ? inset : (i + .5) / total * w - label.width / 2;
+      if (x >= lastRight + 8 && x + label.width <= endLeft - 8) {
+        label.paint(canvas, Offset(x, 3));
+        lastRight = x + label.width;
       }
+      label.dispose();
     }
-    endLabelPainter.dispose();
+    endLabel.paint(canvas, Offset(endLeft, 3));
+    endLabel.dispose();
 
-    final padTop = mapTop + 4;
-    final barH = mapH - 8;
-    final watchedPaint = Paint()
-      ..color = colors.onSurface.withValues(alpha: dark ? .11 : .10);
-    final unwatchedPaint = Paint()
-      ..color = colors.onSurface.withValues(alpha: dark ? .34 : .28);
+    final y = h - 9;
     final cur = currentIndex;
-
-    if (total <= w) {
-      final colW = w / total;
-      final gap = colW > 1.8 ? 0.35 : 0.0;
-      for (var idx = 0; idx < total; idx++) {
-        if (idx == cur) continue;
-        final bx = idx * colW;
-        final bw = math.max(0.85, colW - gap);
-        final isWatched = cur != null && idx < cur;
-        canvas.drawRect(
-          Rect.fromLTWH(
-            bx,
-            isWatched ? padTop + 2 : padTop,
-            bw,
-            isWatched ? math.max(2, barH - 2) : barH,
-          ),
-          isWatched ? watchedPaint : unwatchedPaint,
-        );
-      }
-    } else {
-      final cols = w.floor();
-      for (var px = 0; px < cols; px++) {
-        final idx = (px * total) ~/ cols;
-        final isWatched = cur != null && idx < cur;
-        canvas.drawRect(
-          Rect.fromLTWH(
-            px.toDouble(),
-            isWatched ? padTop + 2 : padTop,
-            1,
-            isWatched ? math.max(2, barH - 2) : barH,
-          ),
-          isWatched ? watchedPaint : unwatchedPaint,
-        );
-      }
-    }
-
+    final track = Paint()
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..color = colors.onSurface.withValues(alpha: dark ? .34 : .28);
+    final end = Offset(w - inset, y);
     if (cur != null && cur >= 0 && cur < total) {
-      final colW = w / total;
-      final bx = cur * colW;
-      final bw = math.max(2.6, colW + 1.0);
-      canvas.drawRect(
-        Rect.fromLTWH(
-          (bx - (bw - colW) / 2).clamp(0.0, math.max(0.0, w - bw)),
-          mapTop + 1,
-          bw,
-          mapH - 2,
-        ),
-        Paint()..color = colors.primary,
-      );
-    }
-
-    if (model.aimRatio case final ratio?) {
-      final ax = (ratio * w).clamp(0.5, w - 0.5);
-      canvas.drawRect(
-        Rect.fromLTWH(ax, 0, 1, h),
-        Paint()..color = colors.onSurface.withValues(alpha: dark ? .52 : .42),
-      );
+      final x = ((cur + .5) / total * w).clamp(inset, w - inset);
+      final current = Offset(x, y);
+      canvas.drawLine(current, end, track);
+      track.color = colors.onSurface.withValues(alpha: dark ? .11 : .10);
+      canvas.drawLine(Offset(inset, y), current, track);
+      canvas.drawCircle(current, 4, Paint()..color = colors.primary);
+    } else {
+      canvas.drawLine(Offset(inset, y), end, track);
     }
   }
 
@@ -3211,24 +2887,20 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
     var side = BorderSide.none;
 
     if (current) {
-      bg = colors.primary.withValues(alpha: dark ? .22 : .13);
-      fg = dark ? Colors.white : colors.primary;
-      side = BorderSide(
-        color: colors.primary.withValues(alpha: dark ? .80 : .70),
-        width: dark ? 1.2 : 1,
-      );
+      bg = _hovered
+          ? Color.alphaBlend(
+              colors.onPrimary.withValues(alpha: .08),
+              colors.primary,
+            )
+          : colors.primary;
+      fg = colors.onPrimary;
     } else if (watched) {
       bg = colors.onSurface.withValues(
-        alpha: _hovered
-            ? (dark ? .085 : .085)
-            : (dark ? .028 : (tintedLight ? .045 : .026)),
+        alpha: _hovered ? .085 : (dark ? .028 : (tintedLight ? .045 : .026)),
       );
       fg = _hovered
           ? colors.onSurface
           : colors.onSurfaceVariant.withValues(alpha: dark ? .74 : .86);
-      if (dark && !_hovered) {
-        side = BorderSide(color: Colors.white.withValues(alpha: .045));
-      }
     } else {
       bg = tintedLight
           ? (_hovered
@@ -3243,17 +2915,13 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
       fg = dark
           ? (_hovered ? Colors.white : const Color(0xFFF2F3F5))
           : colors.onSurface;
-      if (tintedLight) {
-        side = BorderSide(
-          color: _hovered
-              ? _strongHairlineColor(colors)
-              : _hairlineColor(colors),
-        );
-      }
     }
 
     if (_focused) {
-      side = BorderSide(color: colors.primary, width: DesktopTokens.focusWidth);
+      side = BorderSide(
+        color: current ? colors.onPrimary : colors.primary,
+        width: DesktopTokens.focusWidth,
+      );
     }
 
     final textStyle = TextStyle(
@@ -3279,11 +2947,7 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
               spacing: 5,
               children: [
                 if (current)
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    size: 14,
-                    color: _accentForeground(colors),
-                  ),
+                  Icon(Icons.play_arrow_rounded, size: 14, color: fg),
                 Expanded(
                   child: Text(
                     episode.label,
@@ -3304,11 +2968,7 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
                 spacing: 3,
                 children: [
                   if (current)
-                    Icon(
-                      Icons.play_arrow_rounded,
-                      size: 13,
-                      color: _accentForeground(colors),
-                    ),
+                    Icon(Icons.play_arrow_rounded, size: 13, color: fg),
                   Flexible(
                     child: Text(
                       '${episode.number}',
@@ -3331,7 +2991,11 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
                 height: 1.1,
-                color: dark ? vipGold : const Color(0xFF8A6200),
+                color: current
+                    ? fg
+                    : dark
+                    ? vipGold
+                    : const Color(0xFF8A6200),
               ),
             ),
           ),
@@ -3348,42 +3012,25 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
 
     if (widget.flashNonce > 0) {
       final duration = Motion.of(context, const Duration(milliseconds: 720));
-      if (duration > Duration.zero) {
-        box = TweenAnimationBuilder<double>(
-          key: ValueKey(widget.flashNonce),
-          tween: Tween(begin: 1, end: 0),
-          duration: duration,
-          curve: Curves.easeOutCubic,
-          builder: (context, value, child) => DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: ShapeDecoration(
-              color: current
-                  ? Colors.transparent
-                  : colors.primary.withValues(alpha: 0.22 * value),
-              shape: smoothShape(
-                AppRadius.control,
-                side: BorderSide(
-                  color: colors.primary.withValues(alpha: value),
-                  width: 1.5,
-                ),
-              ),
-            ),
-            child: child,
-          ),
-          child: box,
-        );
-      } else {
-        box = DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(
-            shape: smoothShape(
-              AppRadius.control,
-              side: BorderSide(color: colors.primary, width: 1.5),
-            ),
-          ),
-          child: box,
-        );
-      }
+      final highlight = current ? colors.onPrimary : colors.primary;
+      Widget flash(double value, Widget? child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          color: highlight.withValues(alpha: .22 * value),
+          shape: smoothShape(AppRadius.control),
+        ),
+        child: child,
+      );
+      box = duration > Duration.zero
+          ? TweenAnimationBuilder<double>(
+              key: ValueKey(widget.flashNonce),
+              tween: Tween(begin: 1, end: 0),
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) => flash(value, child),
+              child: box,
+            )
+          : flash(1, box);
     }
 
     Widget cell = Semantics(

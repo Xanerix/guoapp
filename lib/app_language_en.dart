@@ -331,8 +331,6 @@ const englishTexts = <String, String>{
   '当前第 {0} 集': 'Now on episode {0}',
   '选集': 'Episodes',
   '定位当前': 'Jump to current',
-  '输入集号': 'Ep. #',
-  '直达': 'Go',
   '已看': 'Watched',
   '未看': 'Unwatched',
   '上一组': 'Previous group',
