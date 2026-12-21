@@ -7,11 +7,10 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../../models.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/desktop_page_header.dart';
 import '../theme/app_theme.dart';
 
-const _cellHeight = 48.0;
 const _cellGap = 8.0;
-const _rowExtent = _cellHeight + _cellGap;
 const _listTop = 14.0;
 
 class EpisodeGrid extends StatefulWidget {
@@ -24,6 +23,7 @@ class EpisodeGrid extends StatefulWidget {
     required this.onSelectionChanged,
     required this.onPick,
     this.touch = false,
+    this.desktopPlayer = false,
     this.header,
     this.downloaded = const {},
     this.downloading = const {},
@@ -37,6 +37,7 @@ class EpisodeGrid extends StatefulWidget {
   final VoidCallback onSelectionChanged;
   final ValueChanged<int> onPick;
   final bool touch;
+  final bool desktopPlayer;
   final Widget? header;
   final Set<int> downloaded;
   final Set<int> downloading;
@@ -48,6 +49,8 @@ class EpisodeGrid extends StatefulWidget {
 }
 
 class _EpisodeGridState extends State<EpisodeGrid> {
+  static const _rangeSize = 50;
+  final _rangeStart = ValueNotifier(0);
   final _scroll = ScrollController();
   final _headerKey = GlobalKey();
   bool? _dragAdds;
@@ -74,10 +77,14 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   @override
   void dispose() {
     _autoScroll?.cancel();
+    _rangeStart.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  double get _cellHeight =>
+      widget.desktopPlayer && !episodesNamed(_episodes) ? 40.0 : 48.0;
+  double get _rowExtent => _cellHeight + _cellGap;
   double get _top => _listTop + (_headerKey.currentContext?.size?.height ?? 0);
 
   double get _cellWidth =>
@@ -192,7 +199,9 @@ class _EpisodeGridState extends State<EpisodeGrid> {
     final top = _top + widget.current ~/ _columns * _rowExtent;
     final position = _scroll.position;
     final view = position.viewportDimension;
-    if (top >= position.pixels && top + _cellHeight <= position.pixels + view) {
+    final edge = widget.desktopPlayer ? _listTop : 0.0;
+    if (top >= position.pixels + edge &&
+        top + _cellHeight <= position.pixels + view - edge) {
       return;
     }
     final target = (top - (view - _cellHeight) / 3).clamp(
@@ -212,8 +221,143 @@ class _EpisodeGridState extends State<EpisodeGrid> {
     }
   }
 
+  int get _lastRange => (_episodes.length - 1) ~/ _rangeSize * _rangeSize;
+
+  String _rangeLabel(int start) {
+    final end = min(start + _rangeSize, _episodes.length) - 1;
+    final first = _episodes[start].number;
+    return start == end ? '$first' : '$first–${_episodes[end].number}';
+  }
+
+  void _syncRange(ScrollMetrics metrics) {
+    if (_episodes.length <= _rangeSize) return;
+    final row = (metrics.extentBefore / _rowExtent).round();
+    final lastInRow = (row + 1) * _columns - 1;
+    _rangeStart.value = metrics.extentAfter == 0 && metrics.extentBefore > 0
+        ? _lastRange
+        : min(lastInRow ~/ _rangeSize * _rangeSize, _lastRange);
+  }
+
+  void _jumpToRange(int start) {
+    if (!_scroll.hasClients || start >= _episodes.length) return;
+    final offset = start ~/ _columns * _rowExtent;
+    _scroll.jumpTo(min(offset, _scroll.position.maxScrollExtent));
+    _rangeStart.value = start;
+  }
+
+  Widget _rangeMenu(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<int>(
+      valueListenable: _rangeStart,
+      builder: (context, start, _) {
+        final active = min(start, _lastRange);
+        return DesktopFocusBorder(
+          child: PopupMenuButton<int>(
+            tooltip: tr('选集分段'),
+            position: PopupMenuPosition.under,
+            popUpAnimationStyle: AnimationStyle.noAnimation,
+            borderRadius: BorderRadius.circular(DesktopTokens.controlRadius),
+            shape: smoothShape(AppRadius.control),
+            menuPadding: const EdgeInsets.all(4),
+            onSelected: _jumpToRange,
+            itemBuilder: (context) => [
+              for (var i = 0; i < _episodes.length; i += _rangeSize)
+                PopupMenuItem<int>(
+                  value: i,
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    spacing: 6,
+                    children: [
+                      if (i == active)
+                        Icon(
+                          Icons.check_rounded,
+                          color: colors.primary,
+                          size: 16,
+                        )
+                      else
+                        const SizedBox.square(dimension: 16),
+                      Text(_rangeLabel(i)),
+                    ],
+                  ),
+                ),
+            ],
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: DesktopTokens.controlHeight,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Text(
+                    _rangeLabel(active),
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) {
+    final grid = _buildGrid();
+    if (!widget.desktopPlayer) return grid;
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesktopTokens.controlHeight,
+          ),
+          child: Row(
+            children: [
+              Text(
+                widget.selecting ? tr('下载选集') : tr('选集'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.selecting
+                      ? tr('已选 {0} 集', [_selected.length])
+                      : tr('共 {0} 集', [_episodes.length]),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              if (!widget.selecting && _episodes.length > _rangeSize)
+                _rangeMenu(context),
+            ],
+          ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (event) {
+              _syncRange(event.metrics);
+              return false;
+            },
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (event) {
+                _syncRange(event.metrics);
+                return false;
+              },
+              child: grid,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGrid() => LayoutBuilder(
     builder: (context, constraints) {
       _gridWidth = constraints.maxWidth;
       _gridHeight = constraints.maxHeight;
@@ -257,6 +401,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                     Expanded(
                       child: index < _episodes.length
                           ? _EpisodeCell(
+                              desktopPlayer: widget.desktopPlayer,
                               episode: _episodes[index],
                               named: named,
                               current: index == widget.current,
@@ -273,7 +418,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                                   ? null
                                   : !selecting
                                   ? () => widget.onPick(index)
-                                  : widget.touch
+                                  : widget.touch || widget.desktopPlayer
                                   ? () => _toggle(index)
                                   : null,
                             )
@@ -319,21 +464,53 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       }
       return Listener(
         onPointerDown: selecting
-            ? (event) => _dragStart(event.localPosition)
+            ? (event) {
+                if (!widget.desktopPlayer ||
+                    event.buttons == kPrimaryMouseButton) {
+                  _dragStart(event.localPosition);
+                }
+              }
             : null,
         onPointerMove: selecting
             ? (event) => _dragMove(event.localPosition)
             : null,
         onPointerUp: (_) => _dragEnd(),
         onPointerCancel: (_) => _dragEnd(),
-        child: list,
+        child: widget.desktopPlayer ? _withEdgeFades(context, list) : list,
       );
     },
   );
+
+  Widget _withEdgeFades(BuildContext context, Widget list) {
+    final surface = Theme.of(context).colorScheme.surface;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        list,
+        for (final edge in [Alignment.topCenter, Alignment.bottomCenter])
+          Align(
+            alignment: edge,
+            child: IgnorePointer(
+              child: Container(
+                height: _listTop,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: edge,
+                    end: -edge,
+                    colors: [surface, surface.withValues(alpha: 0)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _EpisodeCell extends StatelessWidget {
   const _EpisodeCell({
+    required this.desktopPlayer,
     required this.episode,
     required this.named,
     required this.current,
@@ -342,6 +519,7 @@ class _EpisodeCell extends StatelessWidget {
     required this.onPressed,
     this.marker,
   });
+  final bool desktopPlayer;
   final Episode episode;
   final bool named;
   final bool current;
@@ -354,6 +532,7 @@ class _EpisodeCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (desktopPlayer) return _desktopCell(colors);
     final foreground = current
         ? colors.onPrimaryContainer
         : watched || marker != null
@@ -475,6 +654,127 @@ class _EpisodeCell extends StatelessWidget {
           overlayColor: AppTheme.overlay(foreground),
           onTap: onPressed,
           child: body,
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopCell(ColorScheme colors) {
+    final checked = selected == true;
+    final highlighted = selected ?? current;
+    final dark = colors.brightness == Brightness.dark;
+    final color = current
+        ? colors.onPrimary
+        : checked
+        ? (dark ? Colors.white : colors.primary)
+        : watched
+        ? colors.onSurfaceVariant
+        : colors.onSurface;
+    final label = named ? episode.label : tr('第 {0} 集', [episode.number]);
+    final shape = smoothShape(
+      AppRadius.control,
+      side: checked && !current
+          ? BorderSide(color: colors.primary.withValues(alpha: .75))
+          : BorderSide.none,
+    );
+    final title = Text(
+      named ? episode.label : '${episode.number}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 13.5,
+        fontWeight: highlighted ? FontWeight.w600 : FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final button = TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        shape: shape,
+        foregroundColor: color,
+        iconColor: color,
+        overlayColor: color,
+        splashFactory: NoSplash.splashFactory,
+        padding: EdgeInsets.zero,
+        backgroundColor: current
+            ? colors.primary
+            : checked
+            ? colors.primary.withValues(alpha: dark ? .22 : .13)
+            : colors.onSurface.withValues(
+                alpha: watched
+                    ? .035
+                    : dark
+                    ? .065
+                    : .05,
+              ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: named
+                ? EdgeInsets.fromLTRB(12, 0, episode.vip ? 36 : 12, 0)
+                : EdgeInsets.fromLTRB(4, episode.vip ? 6 : 0, 4, 0),
+            child: Row(
+              mainAxisAlignment: named
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              spacing: 3,
+              children: [
+                if (checked || current)
+                  Icon(
+                    checked ? Icons.check_rounded : Icons.play_arrow_rounded,
+                    size: 14,
+                  ),
+                Flexible(
+                  child: named
+                      ? title
+                      : FittedBox(fit: BoxFit.scaleDown, child: title),
+                ),
+              ],
+            ),
+          ),
+          if (episode.vip)
+            Positioned(
+              right: 5,
+              top: 3,
+              child: Text(
+                'VIP',
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                  color: current
+                      ? colors.onPrimary
+                      : dark
+                      ? vipGold
+                      : const Color(0xFF8A6200),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      selected: highlighted,
+      button: true,
+      label: [
+        label,
+        if (current) tr('当前'),
+        if (episode.vip) 'VIP',
+      ].join(tr('，')),
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Tooltip(
+        message: label,
+        child: DesktopFocusBorder(
+          radius: AppRadius.control,
+          child: selected == null
+              ? button
+              : MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: IgnorePointer(child: button),
+                ),
         ),
       ),
     );

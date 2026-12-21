@@ -520,67 +520,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget _panel() {
-    final colors = Theme.of(context).colorScheme;
+    if (_desktopWindow) return _episodeList();
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
-        color: colors.surfaceContainerLow,
-        child: !_desktopWindow
-            ? _episodeList()
-            : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
-                    child: Row(
-                      spacing: 6,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 3,
-                            children: [
-                              Text(
-                                _selecting ? tr('下载选集') : tr('选集'),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              Text(
-                                tr('共 {0} 集', [_episodes.length]),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!_selecting) ...[
-                          IconButton(
-                            tooltip: tr('上一集'),
-                            onPressed: _playback.locked || _playback.index == 0
-                                ? null
-                                : () => _episode(-1),
-                            icon: const Icon(Icons.skip_previous_rounded),
-                          ),
-                          IconButton(
-                            tooltip: tr('下一集'),
-                            onPressed:
-                                _playback.locked ||
-                                    _playback.index + 1 >= _episodes.length
-                                ? null
-                                : () => _episode(1),
-                            icon: const Icon(Icons.skip_next_rounded),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  Expanded(child: _episodeList()),
-                ],
-              ),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: _episodeList(),
       ),
     );
   }
 
   Widget _episodeList() => EpisodeGrid(
-    minCellWidth: _desktopWindow ? 56 : null,
+    desktopPlayer: _desktopWindow,
+    inset: _desktopWindow ? 0 : 16,
+    minCellWidth: _desktopWindow
+        ? 53 *
+              (MediaQuery.textScalerOf(context).scale(13.5) / 13.5).clamp(
+                1.0,
+                2.0,
+              )
+        : null,
     episodes: _episodes,
     current: _playback.index,
     selecting: _selecting,
