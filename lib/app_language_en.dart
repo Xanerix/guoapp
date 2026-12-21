@@ -665,6 +665,7 @@ const englishTexts = <String, String>{
   '音量 {0}%': 'Volume {0}%',
   '收起选集': 'Hide episodes',
   '展开选集': 'Show episodes',
+  '更多': 'More',
   '投屏': 'Cast',
   '播放设置': 'Playback settings',
   '搜索标签「{0}」': 'Search for tag "{0}"',

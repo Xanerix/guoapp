@@ -12,6 +12,8 @@ import '../../playback_session.dart';
 import '../../wide_window.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
+import '../theme/app_theme.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
@@ -45,7 +47,7 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _focus = FocusNode(debugLabel: 'player');
-  final _surfaceKey = GlobalKey();
+  final _surfaceKey = GlobalKey<PlayerSurfaceState>();
   final _hint = ValueNotifier('');
   final _selected = <int>{};
   Timer? _hintTimer;
@@ -63,7 +65,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     onHint: _say,
   );
   bool _selecting = false;
-  bool _panelCollapsed = false;
+  bool? _panelVisible;
 
   PlaybackSession get _playback => widget.handle.session;
   Drama get _drama => _playback.detail.drama;
@@ -186,6 +188,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   bool get _roomy => AppScope.playerRoomyOf(context);
 
+  bool get _showPanel => _selecting || (_panelVisible ?? _roomy);
+  bool get _overlayOpen => _desktopWindow && !_filled && !_roomy && _showPanel;
+
+  void _togglePanel() {
+    _surfaceKey.currentState?.dismissPopup();
+    setState(() => _panelVisible = !_showPanel);
+    _focus.requestFocus();
+  }
+
   Future<void> _setFullScreen(bool value) => WideWindow.instance.transition(
     () => setWindowFullScreen(value, waitForTransition: true),
   );
@@ -214,12 +225,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _back() {
+    if (_desktopWindow && (_surfaceKey.currentState?.dismissPopup() ?? false)) {
+      _focus.requestFocus();
+      return;
+    }
     if (_playback.locked) {
       _say(tr('已锁定，点屏幕显示锁图标'));
     } else if (_fullscreen) {
       unawaited(_toggleFullscreen());
     } else if (_selecting) {
       _endSelection();
+    } else if (_overlayOpen) {
+      _togglePanel();
     } else if (_wideEffective) {
       _toggleWide();
     } else {
@@ -228,6 +245,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _startSelection() {
+    if (_desktopWindow) _surfaceKey.currentState?.dismissPopup();
     setState(() {
       _selecting = true;
       _selected.clear();
@@ -313,6 +331,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       PlayerKeyClaim.claim(event);
       return true;
     }
+    if (_desktopWindow &&
+        _focus.hasFocus &&
+        !_focus.hasPrimaryFocus &&
+        (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space)) {
+      return false;
+    }
     final action = _inputs.bindings.resolveKey(event, PlayerInputScope.video);
     if (_playback.locked) {
       if (action == PlayerInputAction.fullscreen) {
@@ -356,34 +380,43 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = playerTheme(context);
-    final surface = Theme(
-      data: dark,
-      child: ClipRRect(
+    final video = ColoredBox(
+      color: Colors.black,
+      child: PlayerSurface(
         key: _surfaceKey,
-        borderRadius: BorderRadius.circular(_filled ? 0 : 16),
-        child: ColoredBox(
-          color: Colors.black,
-          child: PlayerSurface(
-            handle: widget.handle,
-            hint: _hint,
-            touch: _touch,
-            fullscreen: _fullscreen,
-            wide: _wideEffective,
-            onFullscreen: () => unawaited(_toggleFullscreen()),
-            onWide: _wideAllowed ? _toggleWide : null,
-            onWheel: (event) => _inputs.wheel(event, context),
-            onPointerDown: (event) => _inputs.pointerDown(event, context),
-            onMiniWindow: widget.onMiniWindow,
-            onSurface: _focus.requestFocus,
-            onSay: _say,
-          ),
-        ),
+        handle: widget.handle,
+        hint: _hint,
+        touch: _touch,
+        fullscreen: _fullscreen,
+        wide: _wideEffective,
+        onFullscreen: () => unawaited(_toggleFullscreen()),
+        onWide: _wideAllowed ? _toggleWide : null,
+        onWheel: (event) => _inputs.wheel(event, context),
+        onPointerDown: (event) => _inputs.pointerDown(event, context),
+        onMiniWindow: widget.onMiniWindow,
+        onSurface: _focus.requestFocus,
+        onSay: _say,
       ),
     );
-    final panel = _roomy && (_selecting || !_wideEffective && !_panelCollapsed);
+    final surface = Theme(
+      data: dark,
+      child: _desktopWindow
+          ? ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(_filled ? 0 : 18),
+              child: video,
+            )
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(_filled ? 0 : 16),
+              child: video,
+            ),
+    );
     return PopScope(
       canPop:
-          !_playback.locked && !_fullscreen && !_selecting && !_wideEffective,
+          !_playback.locked &&
+          !_fullscreen &&
+          !_selecting &&
+          !_wideEffective &&
+          !_overlayOpen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -400,28 +433,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     builder: (context, _) => Column(
                       children: [
                         _header(),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(child: surface),
-                                if (panel) ...[
-                                  const SizedBox(width: 16),
-                                  SizedBox(
-                                    width: _desktopWindow
-                                        ? (MediaQuery.sizeOf(context).width *
-                                                  .26)
-                                              .clamp(300.0, 440.0)
-                                        : _panelWidth,
-                                    child: _panel(),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
+                        Expanded(child: _body(surface)),
                       ],
                     ),
                   ),
@@ -431,36 +443,107 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _header() {
-    final colors = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 64,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
-        child: Row(
-          spacing: 8,
+  double get _inset =>
+      _desktopWindow && MediaQuery.sizeOf(context).width >= 1100
+      ? DesktopTokens.pageInset
+      : 16;
+
+  Widget _desktopTitle() {
+    final theme = Theme.of(context);
+    final episode = _playback.episode.label;
+    return Tooltip(
+      message: '${_drama.title} · $episode',
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          spacing: 10,
           children: [
-            IconButton(
-              onPressed: _back,
-              icon: const Icon(Icons.arrow_back_rounded),
-              style: IconButton.styleFrom(fixedSize: const Size.square(44)),
-            ),
-            Expanded(
+            Flexible(
               child: Text(
-                '${_drama.title} · ${_playback.episode.label}',
+                _drama.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            if (_selecting) ...[
-              Text(
-                tr('已选 {0} 集', [_selected.length]),
-                style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * .45),
+              child: Text(
+                episode,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    final colors = Theme.of(context).colorScheme;
+    final desktop = _desktopWindow;
+    final compact = !_roomy || MediaQuery.textScalerOf(context).scale(14) > 19;
+    final toggle = _showPanel ? tr('收起选集') : tr('展开选集');
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 64),
+      child: Padding(
+        padding: desktop
+            ? EdgeInsets.symmetric(horizontal: _inset)
+            : const EdgeInsets.fromLTRB(12, 0, 16, 0),
+        child: Row(
+          spacing: DesktopTokens.gap,
+          children: [
+            if (desktop)
+              Tooltip(
+                message: tr('返回'),
+                child: DesktopToolbarButton(
+                  onPressed: _back,
+                  horizontalPadding: 8,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      const Icon(Icons.chevron_left_rounded, size: 20),
+                      if (!compact)
+                        Text(tr('返回'), style: const TextStyle(fontSize: 13.5)),
+                    ],
+                  ),
+                ),
+              )
+            else
+              IconButton(
+                onPressed: _back,
+                icon: const Icon(Icons.arrow_back_rounded),
+                style: IconButton.styleFrom(fixedSize: const Size.square(44)),
+              ),
+            Expanded(
+              child: desktop
+                  ? _desktopTitle()
+                  : Text(
+                      '${_drama.title} · ${_playback.episode.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+            ),
+            if (_selecting) ...[
+              if (!desktop)
+                Text(
+                  tr('已选 {0} 集', [_selected.length]),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               TextButton(onPressed: _endSelection, child: Text(tr('取消'))),
               TextButton(
                 onPressed: () => setState(() {
@@ -475,43 +558,70 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 ),
               ),
               FilledButton.icon(
+                style: desktop
+                    ? FilledButton.styleFrom(
+                        shape: smoothShape(DesktopTokens.controlRadius),
+                        minimumSize: const Size(0, DesktopTokens.controlHeight),
+                        splashFactory: NoSplash.splashFactory,
+                      )
+                    : null,
                 onPressed: _selected.isEmpty ? null : _download,
                 icon: const Icon(Icons.download_rounded, size: 18),
                 label: Text(tr('下载')),
               ),
             ] else ...[
-              if (_desktopWindow && _roomy)
-                OutlinedButton.icon(
-                  key: const ValueKey('toggle-episode-panel'),
-                  onPressed: () {
-                    setState(() => _panelCollapsed = !_panelCollapsed);
-                    _focus.requestFocus();
-                  },
-                  icon: Icon(
-                    _panelCollapsed
-                        ? Icons.view_sidebar_outlined
-                        : Icons.view_sidebar_rounded,
-                    size: 18,
-                  ),
-                  label: Text(_panelCollapsed ? tr('展开选集') : tr('收起选集')),
-                ),
               FollowPill(
                 store: widget.store,
                 drama: _drama,
-                radius: 10,
+                desktopToolbar: desktop,
+                height: desktop ? DesktopTokens.controlHeight : 40,
+                radius: desktop ? DesktopTokens.controlRadius : 10,
                 onToggled: _focus.requestFocus,
               ),
-              Semantics(
-                label: tr('下载选集'),
-                button: true,
-                excludeSemantics: true,
-                child: IconButton(
-                  tooltip: tr('下载选集'),
-                  onPressed: _canDownload && _roomy ? _startSelection : null,
-                  icon: const Icon(Icons.download_rounded),
-                  style: IconButton.styleFrom(fixedSize: const Size.square(44)),
+              if (desktop) ...[
+                Tooltip(
+                  message: tr('下载选集'),
+                  child: DesktopToolbarButton(
+                    onPressed: _canDownload ? _startSelection : null,
+                    horizontalPadding: 8,
+                    child: const Icon(Icons.download_rounded, size: 19),
+                  ),
                 ),
-              ),
+                Tooltip(
+                  message: toggle,
+                  child: DesktopToolbarButton(
+                    key: const ValueKey('toggle-episode-panel'),
+                    onPressed: _togglePanel,
+                    horizontalPadding: 8,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        Icon(
+                          _showPanel
+                              ? Icons.view_sidebar_rounded
+                              : Icons.view_sidebar_outlined,
+                          size: 18,
+                        ),
+                        Text(compact ? tr('选集') : toggle),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else
+                Semantics(
+                  label: tr('下载选集'),
+                  button: true,
+                  excludeSemantics: true,
+                  child: IconButton(
+                    tooltip: tr('下载选集'),
+                    onPressed: _canDownload && _roomy ? _startSelection : null,
+                    icon: const Icon(Icons.download_rounded),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size.square(44),
+                    ),
+                  ),
+                ),
             ],
           ],
         ),
@@ -519,13 +629,63 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _panel() {
-    if (_desktopWindow) return _episodeList();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        child: _episodeList(),
+  Widget _body(Widget surface) {
+    final desktop = _desktopWindow;
+    final width = MediaQuery.sizeOf(context).width;
+    final inset = _inset;
+    final overlay = _overlayOpen;
+    final panel = desktop ? _showPanel : _roomy;
+    final panelWidth = desktop
+        ? (width * .26).clamp(300.0, 440.0)
+        : _panelWidth;
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(
+              right: panel && !overlay ? panelWidth + 16 : 0,
+            ),
+            child: ExcludeFocus(excluding: overlay, child: surface),
+          ),
+          if (overlay)
+            ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(18),
+              child: ModalBarrier(
+                color: Colors.black26,
+                dismissible: !_selecting,
+                onDismiss: _togglePanel,
+                semanticsLabel: tr('收起选集'),
+              ),
+            ),
+          if (panel)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: overlay ? panelWidth + 32 : panelWidth,
+              child: !desktop
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: ColoredBox(
+                        color: colors.surfaceContainerLow,
+                        child: _episodeList(),
+                      ),
+                    )
+                  : Material(
+                      color: colors.surface,
+                      shape: overlay ? smoothShape(18) : null,
+                      child: Padding(
+                        padding: overlay
+                            ? const EdgeInsets.all(16)
+                            : EdgeInsets.zero,
+                        child: _episodeList(),
+                      ),
+                    ),
+            ),
+        ],
       ),
     );
   }
@@ -547,6 +707,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     onSelectionChanged: () => setState(() {}),
     onPick: (index) {
       if (index != _playback.index) unawaited(_playback.play(index));
+      if (_overlayOpen) setState(() => _panelVisible = false);
       _focus.requestFocus();
     },
   );
