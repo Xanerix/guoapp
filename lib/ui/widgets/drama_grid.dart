@@ -29,7 +29,7 @@ import 'motion/motion_widgets.dart';
     switch (form) {
       FormFactor.phone => (3, 10.0, 22.0),
       FormFactor.television => (
-        ((width + 20) / 120).floor().clamp(3, 8),
+        ((width + 20) / 140).floor().clamp(3, 7),
         20.0,
         24.0,
       ),

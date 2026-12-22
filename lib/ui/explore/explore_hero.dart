@@ -113,15 +113,15 @@ class ExploreHero extends StatelessWidget {
         ),
         FormFactor.television => (
           design: 844,
-          height: 196,
+          height: 116,
           radius: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-          cover: const Size(107, 160),
-          coverRadius: 12,
-          gap: 22,
-          width: 420,
-          title: 26,
-          meta: 14,
+          padding: const EdgeInsets.fromLTRB(13, 11, 20, 11),
+          cover: const Size(63, 94),
+          coverRadius: 10,
+          gap: 18,
+          width: null,
+          title: 22,
+          meta: 13,
           button: 40,
           detail: true,
         ),
@@ -130,12 +130,19 @@ class ExploreHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = _metrics(context);
+    final television = AppScope.of(context).television;
     final backdrop = CoverBackdrop(
       drama: drama,
       sigma: 40,
       overlay: LinearGradient(
         stops: base.detail ? const [0, 0.55, 1] : const [0, 1],
-        colors: base.detail
+        colors: television
+            ? [
+                _shade.withValues(alpha: 0.9),
+                _shade.withValues(alpha: 0.72),
+                _shade.withValues(alpha: 0.54),
+              ]
+            : base.detail
             ? [
                 _shade.withValues(alpha: 0.9),
                 _shade.withValues(alpha: 0.7),
@@ -163,6 +170,7 @@ class ExploreHero extends StatelessWidget {
     _HeroMetrics metrics,
     int lines, {
     double? size,
+    double height = 1.3,
   }) => Text(
     title,
     maxLines: lines,
@@ -170,7 +178,7 @@ class ExploreHero extends StatelessWidget {
     style: TextStyle(
       fontSize: size ?? metrics.title,
       fontWeight: FontWeight.w800,
-      height: 1.3,
+      height: height,
       color: Colors.white,
     ),
   );
@@ -180,124 +188,219 @@ class ExploreHero extends StatelessWidget {
     _HeroMetrics metrics,
     double k,
     Widget backdrop,
-    PosterFlightAnchor flight,
-  ) {
+    PosterFlightAnchor flight, {
+    required bool playFocused,
+    required ValueChanged<bool> onPlayFocusChange,
+  }) {
     final colors = Theme.of(context).colorScheme;
+    final buttonText = Theme.of(context).textTheme.labelLarge;
     final television = AppScope.of(context).television;
     final muted = Colors.white.withValues(alpha: 0.78);
     final buttonSize = Size(0, metrics.button);
+    final buttonFontSize = television ? 14 * k : metrics.meta;
+    final dimPrimary =
+        television &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional &&
+        !playFocused;
     void primeFlight() {
       if (drama.id.isNotEmpty) {
         flight.prime(drama.id, radius: metrics.coverRadius, exploreBlur: true);
       }
     }
 
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6 * k,
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: (television ? 14 : 12) * k,
       children: [
-        Text(
-          kicker,
-          style: TextStyle(
-            fontSize: metrics.meta - 1,
-            fontWeight: FontWeight.w500,
-            height: 1.3,
-            color: muted,
+        FocusRing(
+          radius: 999,
+          child: FilledButton.icon(
+            autofocus: television && ShellForeground.of(context),
+            onFocusChange: television ? onPlayFocusChange : null,
+            onPressed: () {
+              primeFlight();
+              onPlay();
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: dimPrimary
+                  ? colors.primaryFixedDim.withValues(alpha: 0.24)
+                  : colors.primaryFixedDim,
+              foregroundColor: dimPrimary
+                  ? Colors.white
+                  : colors.onPrimaryFixed,
+              minimumSize: buttonSize,
+              padding: EdgeInsets.fromLTRB(14 * k, 0, 20 * k, 0),
+              iconSize: 18 * k,
+              textStyle: (buttonText ?? const TextStyle()).copyWith(
+                fontSize: buttonFontSize,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(action),
           ),
         ),
-        TranslatedText(
-          drama.title,
-          builder: (translation) => Column(
+        if (metrics.detail)
+          FocusRing(
+            radius: 999,
+            child: FilledButton(
+              onPressed: () {
+                primeFlight();
+                onDetail();
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.16),
+                foregroundColor: Colors.white,
+                minimumSize: buttonSize,
+                padding: EdgeInsets.symmetric(horizontal: 20 * k),
+                textStyle: (buttonText ?? const TextStyle()).copyWith(
+                  fontSize: buttonFontSize,
+                ),
+              ),
+              child: Text(tr('详情')),
+            ),
+          ),
+      ],
+    );
+
+    final progressBar = switch (progress) {
+      final progress? => LinearProgressIndicator(
+        value: progress.clamp(0.0, 1.0),
+        minHeight: 4,
+        color: colors.primaryFixedDim,
+        backgroundColor: Colors.white.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(2),
+        stopIndicatorColor: Colors.transparent,
+      ),
+      null => null,
+    };
+
+    final Widget info = television
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: (television ? 1 : 2) * k,
             children: [
-              _title(drama.title, metrics, 1, size: television ? 22 * k : null),
               Text(
-                translation,
+                kicker,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: metrics.meta - k,
+                  fontWeight: FontWeight.w500,
+                  height: 1.2,
+                  color: muted,
+                ),
+              ),
+              SizedBox(height: 3 * k),
+              TranslatedText(
+                drama.title,
+                builder: (translation) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 1 * k,
+                  children: [
+                    _title(
+                      drama.title,
+                      metrics,
+                      1,
+                      size: 19 * k,
+                      height: 1.2,
+                    ),
+                    Text(
+                      translation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5 * k,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                        color: muted,
+                      ),
+                    ),
+                  ],
+                ),
+                placeholder: _title(drama.title, metrics, 1, height: 1.2),
+              ),
+              SizedBox(height: 4 * k),
+              Text(
+                meta,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: metrics.meta,
-                  fontWeight: FontWeight.w600,
-                  height: television ? 1.2 : 1.3,
+                  height: 1.2,
                   color: muted,
                 ),
               ),
-            ],
-          ),
-          placeholder: _title(drama.title, metrics, metrics.detail ? 1 : 2),
-        ),
-        Text(
-          meta,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: metrics.meta, height: 1.3, color: muted),
-        ),
-        if (progress case final progress?)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: LinearProgressIndicator(
-              value: progress.clamp(0.0, 1.0),
-              minHeight: 4,
-              color: colors.primaryFixedDim,
-              backgroundColor: Colors.white.withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(2),
-              stopIndicatorColor: Colors.transparent,
-            ),
-          ),
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            child: Row(
-              spacing: 12 * k,
-              children: [
-                FocusRing(
-                  radius: 999,
-                  child: FilledButton.icon(
-                    autofocus: television && ShellForeground.of(context),
-                    onPressed: () {
-                      primeFlight();
-                      onPlay();
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.primaryFixedDim,
-                      foregroundColor: colors.onPrimaryFixed,
-                      minimumSize: buttonSize,
-                      padding: EdgeInsets.fromLTRB(14 * k, 0, 20 * k, 0),
-                      iconSize: 18 * k,
-                      textStyle: TextStyle(
-                        fontSize: metrics.meta,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(action),
-                  ),
+              if (progressBar != null) ...[
+                SizedBox(height: 7 * k),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 320 * k),
+                  child: progressBar,
                 ),
-                if (metrics.detail)
-                  FocusRing(
-                    radius: 999,
-                    child: FilledButton(
-                      onPressed: () {
-                        primeFlight();
-                        onDetail();
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.16),
-                        foregroundColor: Colors.white,
-                        minimumSize: buttonSize,
-                        padding: EdgeInsets.symmetric(horizontal: 20 * k),
-                        textStyle: TextStyle(fontSize: metrics.meta),
-                      ),
-                      child: Text(tr('详情')),
-                    ),
-                  ),
               ],
-            ),
-          ),
-        ),
-      ],
-    );
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6 * k,
+            children: [
+              Text(
+                kicker,
+                style: TextStyle(
+                  fontSize: metrics.meta - 1,
+                  fontWeight: FontWeight.w500,
+                  height: 1.3,
+                  color: muted,
+                ),
+              ),
+              TranslatedText(
+                drama.title,
+                builder: (translation) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 2 * k,
+                  children: [
+                    _title(drama.title, metrics, 1),
+                    Text(
+                      translation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: metrics.meta,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                        color: muted,
+                      ),
+                    ),
+                  ],
+                ),
+                placeholder: _title(
+                  drama.title,
+                  metrics,
+                  metrics.detail ? 1 : 2,
+                ),
+              ),
+              Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: metrics.meta,
+                  height: 1.3,
+                  color: muted,
+                ),
+              ),
+              if (progressBar != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: progressBar,
+                ),
+              Expanded(
+                child: Align(alignment: Alignment.bottomLeft, child: actions),
+              ),
+            ],
+          );
+
     return Semantics(
       container: true,
       label: kicker,
@@ -313,7 +416,9 @@ class ExploreHero extends StatelessWidget {
               Padding(
                 padding: metrics.padding,
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: television
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
                   spacing: metrics.gap,
                   children: [
                     DecoratedBox(
@@ -351,6 +456,11 @@ class ExploreHero extends StatelessWidget {
                       )
                     else
                       Expanded(child: info),
+                    if (television)
+                      Padding(
+                        padding: EdgeInsets.only(left: 6 * k),
+                        child: actions,
+                      ),
                   ],
                 ),
               ),
@@ -389,11 +499,27 @@ class _ExploreHeroBody extends StatefulWidget {
 
 class _ExploreHeroBodyState extends State<_ExploreHeroBody> {
   final _flight = PosterFlightAnchor();
+  bool _playFocused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_highlightChanged);
+  }
 
   @override
   void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_highlightChanged);
     _flight.dispose();
     super.dispose();
+  }
+
+  void _highlightChanged(FocusHighlightMode _) {
+    if (mounted) setState(() {});
+  }
+
+  void _playFocusChanged(bool focused) {
+    if (_playFocused != focused) setState(() => _playFocused = focused);
   }
 
   @override
@@ -405,6 +531,8 @@ class _ExploreHeroBodyState extends State<_ExploreHeroBody> {
       k,
       widget.backdrop,
       _flight,
+      playFocused: _playFocused,
+      onPlayFocusChange: _playFocusChanged,
     );
   }
 }

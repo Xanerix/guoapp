@@ -852,7 +852,16 @@ class ExplorePageState extends State<ExplorePage> {
         ? const SizedBox(key: ValueKey('none'), width: double.infinity)
         : Padding(
             key: hero.key,
-            padding: EdgeInsets.fromLTRB(inset, phone ? 12 : 16, inset, 0),
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              phone
+                  ? 12
+                  : television
+                  ? 10
+                  : 16,
+              inset,
+              0,
+            ),
             child: hero,
           );
     final scroll = CustomScrollView(
@@ -866,7 +875,7 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         if (television)
           SliverPadding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 2),
             sliver: SliverToBoxAdapter(child: tabs),
           ),
         SliverToBoxAdapter(
@@ -887,7 +896,16 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(inset, desktop ? 20 : 16, inset, 0),
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            desktop
+                ? 20
+                : television
+                ? 18
+                : 16,
+            inset,
+            0,
+          ),
           sliver: DramaSliverGrid(
             items: items,
             rankOf: (drama) => explore.rankIn(tab, drama),
