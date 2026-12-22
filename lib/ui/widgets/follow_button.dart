@@ -61,6 +61,7 @@ class FollowPill extends StatelessWidget {
     this.height = 40,
     this.radius,
     this.desktopToolbar = false,
+    this.detail = false,
     this.onToggled,
     this.focusNode,
   });
@@ -69,6 +70,7 @@ class FollowPill extends StatelessWidget {
   final double height;
   final double? radius;
   final bool desktopToolbar;
+  final bool detail;
   final VoidCallback? onToggled;
   final FocusNode? focusNode;
 
@@ -87,12 +89,20 @@ class FollowPill extends StatelessWidget {
         },
         style: FilledButton.styleFrom(
           minimumSize: Size(0, height),
-          visualDensity: desktopToolbar ? VisualDensity.standard : null,
+          visualDensity: desktopToolbar || detail
+              ? VisualDensity.standard
+              : null,
+          backgroundColor: detail
+              ? Theme.of(context).colorScheme.secondaryContainer
+              : null,
+          foregroundColor: detail
+              ? Theme.of(context).colorScheme.onSecondaryContainer
+              : null,
           tapTargetSize: desktopToolbar
               ? MaterialTapTargetSize.shrinkWrap
               : null,
           padding: EdgeInsets.fromLTRB(height / 4, 0, height * 0.35, 0),
-          shape: desktopToolbar
+          shape: desktopToolbar || detail
               ? smoothShape(corner)
               : RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(corner),
@@ -130,9 +140,7 @@ class FollowPill extends StatelessWidget {
           ],
         ),
       );
-      return desktopToolbar
-          ? button
-          : FocusRing(radius: corner, child: button);
+      return desktopToolbar ? button : FocusRing(radius: corner, child: button);
     },
   );
 }

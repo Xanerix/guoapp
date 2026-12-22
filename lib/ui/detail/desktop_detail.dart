@@ -24,7 +24,6 @@ import '../widgets/status_view.dart';
 import '../widgets/translated_text.dart';
 
 const _tabularFigures = [FontFeature.tabularFigures()];
-const _numberedWindowSize = 50;
 const _namedWindowSize = 20;
 const _timelineThreshold = 200;
 const _episodeGridGap = 8.0;
@@ -365,7 +364,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   }
 
   int _windowSizeFor(List<Episode> episodes) =>
-      episodesNamed(episodes) ? _namedWindowSize : _numberedWindowSize;
+      episodesNamed(episodes) ? _namedWindowSize : wideEpisodeGroupSize;
 
   bool _usesPagination(List<Episode> episodes) =>
       episodes.length > _windowSizeFor(episodes);
@@ -1189,13 +1188,12 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             children: [
               StaggerWave(
                 wave: 5,
-                child: _buildPanelTopBar(
-                  context,
-                  availableWidth: constraints.maxWidth,
-                  showPager: showPager,
-                  windowSize: windowSize,
+                child: EpisodeSelectionHeader(
+                  details: details,
                   start: start,
-                  end: end,
+                  windowSize: windowSize,
+                  onStep: _jumpToWindow,
+                  onLocate: _locateCurrent,
                 ),
               ),
               if (showRail) ...[
@@ -1269,214 +1267,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           );
         },
       ),
-    );
-  }
-
-  Widget _buildPanelTopBar(
-    BuildContext context, {
-    required double availableWidth,
-    required bool showPager,
-    required int windowSize,
-    required int start,
-    required int end,
-  }) {
-    final details = widget.details;
-    final episodes = details.episodes;
-    final colors = Theme.of(context).colorScheme;
-    final current = details.currentIndex;
-    final titleStyle =
-        Theme.of(context).textTheme.titleLarge ??
-        const TextStyle(fontSize: 18, fontWeight: FontWeight.w600);
-    final rangeLabel = showPager
-        ? '${episodes[start].number}–${episodes[end - 1].number}'
-        : '';
-
-    final titleW = _measureTextWidth(context, tr('选集'), titleStyle);
-    final summary = episodes.isNotEmpty
-        ? _episodeSummary(details.drama, episodes.length)
-        : '';
-    final metaW = summary.isNotEmpty
-        ? 10 +
-              _measureTextWidth(
-                context,
-                summary,
-                const TextStyle(fontSize: 12.5, fontFeatures: _tabularFigures),
-              )
-        : details.loading
-        ? 10 +
-              14 +
-              6 +
-              _measureTextWidth(
-                context,
-                tr('正在加载'),
-                const TextStyle(fontSize: 12.5),
-              )
-        : 0.0;
-    final leftW = titleW + metaW + 4;
-
-    final rangeW = showPager
-        ? math.max(
-            56.0,
-            _measureTextWidth(
-                  context,
-                  rangeLabel,
-                  const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: _tabularFigures,
-                  ),
-                ) +
-                4,
-          )
-        : 0.0;
-    final pagerW = showPager ? 26 + 8 + rangeW + 8 + 26 + 4 : 0.0;
-
-    final locateFullW = current != null
-        ? 10 +
-              13.5 +
-              5 +
-              _measureTextWidth(
-                context,
-                tr('定位当前'),
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-              ) +
-              10 +
-              4
-        : 0.0;
-    final locateIconW = current != null ? 30.0 : 0.0;
-    final centeredFit =
-        availableWidth >= math.max(leftW, locateFullW) * 2 + pagerW + 24;
-    final inlineFullFit = availableWidth >= leftW + pagerW + locateFullW + 20;
-    final inlineCompactFit =
-        !inlineFullFit &&
-        current != null &&
-        availableWidth >= leftW + pagerW + locateIconW + 20;
-
-    final titleGroup = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 10,
-      children: [
-        Semantics(header: true, child: Text(tr('选集'), style: titleStyle)),
-        if (summary.isNotEmpty)
-          Text(
-            summary,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: colors.onSurfaceVariant,
-              fontFeatures: _tabularFigures,
-            ),
-          )
-        else if (details.loading)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              const SizedBox.square(
-                dimension: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              Text(
-                tr('正在加载'),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-
-    final centerPager = showPager
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              _StepIconButton(
-                tooltip: tr('上一组'),
-                icon: Icons.chevron_left_rounded,
-                onPressed: start > 0
-                    ? () => _jumpToWindow(start - windowSize)
-                    : null,
-              ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 56),
-                child: Text(
-                  rangeLabel,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.brightness == Brightness.dark
-                        ? colors.onSurface.withValues(alpha: .86)
-                        : colors.onSurfaceVariant,
-                    fontFeatures: _tabularFigures,
-                  ),
-                ),
-              ),
-              _StepIconButton(
-                tooltip: tr('下一组'),
-                icon: Icons.chevron_right_rounded,
-                onPressed: end < episodes.length
-                    ? () => _jumpToWindow(start + windowSize)
-                    : null,
-              ),
-            ],
-          )
-        : null;
-
-    final locate = current == null
-        ? null
-        : _LocateButton(
-            iconOnly: inlineCompactFit,
-            onTap: () => _locateCurrent(current),
-          );
-
-    if (centeredFit) {
-      return Row(
-        spacing: 12,
-        children: [
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: titleGroup,
-            ),
-          ),
-          ?centerPager,
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: locate,
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (inlineFullFit || inlineCompactFit) {
-      return Row(
-        children: [
-          titleGroup,
-          const Spacer(),
-          if (centerPager != null) ...[centerPager, const Spacer()],
-          ?locate,
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
-      children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [titleGroup, ?locate],
-        ),
-        if (centerPager != null) Center(child: centerPager),
-      ],
     );
   }
 
@@ -1610,6 +1400,261 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class EpisodeSelectionHeader extends StatelessWidget {
+  const EpisodeSelectionHeader({
+    super.key,
+    required this.details,
+    required this.start,
+    required this.windowSize,
+    required this.onStep,
+    this.onLocate,
+    this.headingStyle,
+    this.touch = false,
+  });
+
+  final DramaDetails details;
+  final int start;
+  final int windowSize;
+  final ValueChanged<int> onStep;
+  final ValueChanged<int>? onLocate;
+  final TextStyle? headingStyle;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _header(context, constraints.maxWidth),
+  );
+
+  Widget _header(BuildContext context, double availableWidth) {
+    final episodes = details.episodes;
+    final colors = Theme.of(context).colorScheme;
+    final showPager = episodes.length > windowSize;
+    final end = math.min(start + windowSize, episodes.length);
+    final current = onLocate == null ? null : details.currentIndex;
+    final titleStyle =
+        headingStyle ??
+        Theme.of(context).textTheme.titleLarge ??
+        const TextStyle(fontSize: 18, fontWeight: FontWeight.w600);
+    final rangeLabel = showPager
+        ? '${episodes[start].number}–${episodes[end - 1].number}'
+        : '';
+
+    final titleW = _measureTextWidth(context, tr('选集'), titleStyle);
+    final summary = episodes.isNotEmpty
+        ? _episodeSummary(details.drama, episodes.length)
+        : '';
+    final metaW = summary.isNotEmpty
+        ? 10 +
+              _measureTextWidth(
+                context,
+                summary,
+                const TextStyle(fontSize: 12.5, fontFeatures: _tabularFigures),
+              )
+        : details.loading
+        ? 10 +
+              14 +
+              6 +
+              _measureTextWidth(
+                context,
+                tr('正在加载'),
+                const TextStyle(fontSize: 12.5),
+              )
+        : 0.0;
+    final leftW = titleW + metaW + 4;
+
+    final rangeW = showPager
+        ? math.max(
+            56.0,
+            _measureTextWidth(
+                  context,
+                  rangeLabel,
+                  const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: _tabularFigures,
+                  ),
+                ) +
+                4,
+          )
+        : 0.0;
+    final stepSize = touch ? 48.0 : 26.0;
+    final stepGap = touch ? 0.0 : 8.0;
+    final pagerW = showPager ? 2 * (stepSize + stepGap) + rangeW + 4 : 0.0;
+
+    final locateFullW = current != null
+        ? 10 +
+              13.5 +
+              5 +
+              _measureTextWidth(
+                context,
+                tr('定位当前'),
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              ) +
+              10 +
+              4
+        : 0.0;
+    final locateIconW = current != null ? 30.0 : 0.0;
+    final centeredFit =
+        availableWidth >= math.max(leftW, locateFullW) * 2 + pagerW + 24;
+    final inlineFullFit = availableWidth >= leftW + pagerW + locateFullW + 20;
+    final inlineCompactFit =
+        !inlineFullFit &&
+        current != null &&
+        availableWidth >= leftW + pagerW + locateIconW + 20;
+
+    final titleGroup = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 10,
+      children: [
+        Semantics(header: true, child: Text(tr('选集'), style: titleStyle)),
+        if (summary.isNotEmpty)
+          Flexible(
+            child: Text(
+              summary,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: colors.onSurfaceVariant,
+                fontFeatures: _tabularFigures,
+              ),
+            ),
+          )
+        else if (details.loading)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              const SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              Text(
+                tr('正在加载'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+
+    final centerPager = showPager
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: stepGap,
+            children: [
+              _StepIconButton(
+                touch: touch,
+                tooltip: tr('上一组'),
+                icon: Icons.chevron_left_rounded,
+                onPressed: start > 0 ? () => onStep(start - windowSize) : null,
+              ),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 56),
+                  child: Text(
+                    rangeLabel,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: colors.brightness == Brightness.dark
+                          ? colors.onSurface.withValues(alpha: .86)
+                          : colors.onSurfaceVariant,
+                      fontFeatures: _tabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+              _StepIconButton(
+                touch: touch,
+                tooltip: tr('下一组'),
+                icon: Icons.chevron_right_rounded,
+                onPressed: end < episodes.length
+                    ? () => onStep(start + windowSize)
+                    : null,
+              ),
+            ],
+          )
+        : null;
+
+    if (touch) {
+      if (centerPager == null) return titleGroup;
+      if (availableWidth < leftW + 10 + pagerW) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            titleGroup,
+            Align(alignment: Alignment.centerRight, child: centerPager),
+          ],
+        );
+      }
+      return Row(
+        spacing: 10,
+        children: [
+          Expanded(child: titleGroup),
+          centerPager,
+        ],
+      );
+    }
+
+    final locate = current == null
+        ? null
+        : _LocateButton(
+            iconOnly: inlineCompactFit,
+            onTap: () => onLocate!(current),
+          );
+
+    if (centeredFit) {
+      return Row(
+        spacing: 12,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: titleGroup,
+            ),
+          ),
+          ?centerPager,
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: locate,
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (inlineFullFit || inlineCompactFit) {
+      return Row(
+        children: [
+          titleGroup,
+          const Spacer(),
+          if (centerPager != null) ...[centerPager, const Spacer()],
+          ?locate,
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [titleGroup, ?locate],
+        ),
+        if (centerPager != null) Center(child: centerPager),
+      ],
     );
   }
 }
@@ -1939,11 +1984,13 @@ class _TinyInlineButtonState extends State<_TinyInlineButton> {
 
 class _StepIconButton extends StatefulWidget {
   const _StepIconButton({
+    required this.touch,
     required this.tooltip,
     required this.icon,
     required this.onPressed,
   });
 
+  final bool touch;
   final String tooltip;
   final IconData icon;
   final VoidCallback? onPressed;
@@ -1961,14 +2008,34 @@ class _StepIconButtonState extends State<_StepIconButton> {
     final dark = colors.brightness == Brightness.dark;
     final enabled = widget.onPressed != null;
     final bg = _controlSurface(colors, hovered: enabled && _hovered);
+    if (widget.touch) {
+      return Opacity(
+        opacity: enabled ? 1 : .30,
+        child: IconButton(
+          tooltip: widget.tooltip,
+          onPressed: widget.onPressed,
+          style: IconButton.styleFrom(
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+            minimumSize: Size.zero,
+            fixedSize: const Size.square(26),
+            padding: EdgeInsets.zero,
+            shape: smoothShape(8),
+            backgroundColor: bg,
+            disabledBackgroundColor: bg,
+            foregroundColor: colors.onSurface,
+            disabledForegroundColor: colors.onSurfaceVariant,
+          ),
+          icon: Icon(widget.icon, size: 16),
+        ),
+      );
+    }
     return Tooltip(
       message: widget.tooltip,
       child: Opacity(
         opacity: enabled ? 1 : 0.30,
         child: MouseRegion(
-          cursor: enabled
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           onEnter: (_) {
             if (!_hovered) setState(() => _hovered = true);
           },

@@ -134,7 +134,7 @@ class _PosterButtonState extends State<_PosterButton> {
     );
     final scale = _pressed
         ? 0.982
-        : _hovered
+        : _hovered && AppScope.formFactorOf(context) != FormFactor.pad
         ? 1.018
         : 1.0;
     Widget content = AnimatedScale(

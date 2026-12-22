@@ -40,6 +40,32 @@ void main() {
     expect(details.groupEpisodes.map((episode) => episode.number).last, 80);
   });
 
+  test(
+    'switching group sizes keeps the resume episode and page boundaries',
+    () async {
+      final repository = FakeRepository()
+        ..details[first.id] = dramaDetail(first, count: 80);
+      final store = await openStore();
+      await store.saveWatch(watching(first, episode: 51));
+      final details = _open(repository, store, first)..setGroupSize(50);
+      await pumpEventQueue();
+
+      expect(details.groupCount, 2);
+      expect(details.group, 1);
+      expect(details.groupLabel(0), '1-50');
+      expect(details.groupLabel(1), '51-80');
+      expect(details.groupEpisodes.first.number, 51);
+      expect(details.groupEpisodes.last.number, 80);
+
+      details.setGroupSize(30);
+      expect(details.groupCount, 3);
+      expect(details.groupLabel(details.group), '31-60');
+      details.selectGroup(0);
+      details.setGroupSize(50);
+      expect(details.group, 0);
+    },
+  );
+
   test('a finished episode resumes from the next one', () async {
     final repository = FakeRepository()
       ..details[first.id] = dramaDetail(first, count: 10);

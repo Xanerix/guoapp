@@ -25,6 +25,12 @@ import 'motion/motion_widgets.dart';
   return (columns, gap, progress ? 22.0 : 24.0);
 }
 
+(int, double, double) _padGridMetrics(double width, {bool progress = false}) {
+  const gap = 16.0;
+  final columns = ((width + gap) / 136).floor().clamp(1, 99);
+  return (columns, gap, progress ? 20.0 : 22.0);
+}
+
 (int, double, double) _gridLayoutFor(FormFactor form, double width) =>
     switch (form) {
       FormFactor.phone => (3, 10.0, 22.0),
@@ -34,7 +40,7 @@ import 'motion/motion_widgets.dart';
         24.0,
       ),
       FormFactor.window => desktopGridMetrics(width),
-      FormFactor.pad => ((width / 180).floor().clamp(4, 9), 18.0, 22.0),
+      FormFactor.pad => _padGridMetrics(width),
     };
 
 (int, double, double) _posterGridLayoutFor(FormFactor form, double width) =>
@@ -42,7 +48,7 @@ import 'motion/motion_widgets.dart';
       FormFactor.phone => (3, 10.0, 20.0),
       FormFactor.television => (6, 20.0, 24.0),
       FormFactor.window => desktopGridMetrics(width, progress: true),
-      FormFactor.pad => (((width + 16) / 136).floor().clamp(1, 99), 16.0, 20.0),
+      FormFactor.pad => _padGridMetrics(width, progress: true),
     };
 
 (int, double, double) _gridLayout(BuildContext context, double width) =>

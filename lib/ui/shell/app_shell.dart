@@ -539,21 +539,13 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   bottomInset: bottomInset,
                   selectedIndex: tabs.indexOf(_tab),
                   onSelected: (index) => _tap(tabs[index]),
-                  destinations: [
-                    for (final tab in tabs)
-                      NavigationDestination(
-                        key: ValueKey('nav-${tab.name}'),
-                        icon: _badged(tab, Icon(tab.icon)),
-                        selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
-                        label: tab.label,
-                      ),
-                  ],
+                  destinations: _dockDestinations(tabs),
                 ),
               ),
             ),
           );
         }(),
-        FormFactor.pad || FormFactor.window => _wide(pages),
+        FormFactor.pad || FormFactor.window => _wide(pages, tabs),
         FormFactor.television => Scaffold(
           body: SafeArea(
             child: Column(
@@ -599,6 +591,16 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       },
     );
   }
+
+  List<NavigationDestination> _dockDestinations(List<AppTab> tabs) => [
+    for (final tab in tabs)
+      NavigationDestination(
+        key: ValueKey('nav-${tab.name}'),
+        icon: _badged(tab, Icon(tab.icon)),
+        selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
+        label: tab.label,
+      ),
+  ];
 
   Widget _badged(AppTab tab, Widget icon) => tab == AppTab.mine
       ? _DownloadBadge(downloads: _downloads!, child: icon)
@@ -784,67 +786,79 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     ];
   }
 
-  Widget _wide(Widget pages) {
+  Widget _wide(Widget pages, List<AppTab> tabs) {
     final window = AppScope.formFactorOf(context) == FormFactor.window;
-    final destinations = _destinations(window);
-    final roomy = AppScope.roomyOf(context);
-    final expanded = window
-        ? AppScope.desktopSideBarOf(context)
-        : roomy && widget.store.sideBarExpanded;
+    final useRail =
+        window ||
+        (AppScope.roomyOf(context) &&
+            MediaQuery.orientationOf(context) == Orientation.landscape);
+    final showDock = !useRail && MediaQuery.viewInsetsOf(context).bottom == 0;
+    final destinations = useRail ? _destinations(window) : null;
     final bodyContent = Column(
       children: [
         Expanded(child: pages),
-        DockedPlaybackBar(store: widget.store, bottomInset: true),
+        DockedPlaybackBar(store: widget.store, bottomInset: !showDock),
       ],
     );
     final inset = MediaQuery.paddingOf(context).left;
     final metrics = window ? _RailMetrics.desktop : _RailMetrics.tablet;
-    final target = expanded ? 1.0 : 0.0;
+    final target = window && AppScope.desktopSideBarOf(context) ? 1.0 : 0.0;
     return Scaffold(
+      bottomNavigationBar: showDock
+          ? NavigationDock(
+              preferences: const DockPreferences(
+                style: DockStyle.classic,
+                classicMaterial: DockMaterial.solid,
+                autoHide: false,
+              ),
+              bottomInset: MediaQuery.paddingOf(context).bottom,
+              selectedIndex: tabs.indexOf(_tab),
+              onSelected: (index) => _tap(tabs[index]),
+              destinations: _dockDestinations(tabs),
+            )
+          : null,
       body: TweenAnimationBuilder<double>(
         tween: Tween(begin: target, end: target),
-        duration: Motion.of(context, Motion.medium),
+        duration: window ? Motion.of(context, Motion.medium) : Duration.zero,
         curve: Curves.easeOutCubic,
         child: RepaintBoundary(
           key: const ValueKey('wide-layout'),
           child: Builder(
             builder: (body) => MediaQuery.removePadding(
               context: body,
-              removeLeft: true,
+              removeLeft: useRail,
               child: bodyContent,
             ),
           ),
         ),
         builder: (context, progress, content) {
-          final edge =
-              inset +
-              lerpDouble(
-                metrics.compactWidth,
-                metrics.expandedWidth,
-                progress,
-              )!;
+          final edge = useRail
+              ? inset +
+                    lerpDouble(
+                      metrics.compactWidth,
+                      metrics.expandedWidth,
+                      progress,
+                    )!
+              : 0.0;
           return Stack(
             fit: StackFit.expand,
             children: [
               Positioned.fill(left: edge, child: content!),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: edge,
-                child: _SideBar(
-                  destinations: destinations,
-                  metrics: metrics,
-                  expanded: expanded,
-                  progress: progress,
-                  onSettings: window
-                      ? () => openSettings(context, widget.store)
-                      : null,
-                  onToggle: !window && roomy
-                      ? () => widget.store.setSideBarExpanded(!expanded)
-                      : null,
+              if (destinations != null)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: edge,
+                  child: _SideBar(
+                    destinations: destinations,
+                    metrics: metrics,
+                    progress: progress,
+                    onSettings: window
+                        ? () => openSettings(context, widget.store)
+                        : null,
+                  ),
                 ),
-              ),
             ],
           );
         },
@@ -1042,18 +1056,14 @@ class _SideBar extends StatefulWidget {
   const _SideBar({
     required this.destinations,
     required this.metrics,
-    required this.expanded,
     required this.progress,
     this.onSettings,
-    this.onToggle,
   });
 
   final List<_RailDestination> destinations;
   final _RailMetrics metrics;
-  final bool expanded;
   final double progress;
   final VoidCallback? onSettings;
-  final VoidCallback? onToggle;
 
   @override
   State<_SideBar> createState() => _SideBarState();
@@ -1362,13 +1372,6 @@ class _SideBarState extends State<_SideBar>
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (widget.onToggle != null)
-                          _RailHeader(
-                            expanded: widget.expanded,
-                            onToggle: widget.onToggle!,
-                          )
-                        else if (!pinUser)
-                          const SizedBox(height: 12),
                         Expanded(
                           key: _scrollAreaKey,
                           child: SingleChildScrollView(
@@ -1602,42 +1605,6 @@ class _UserSettingsFooter extends StatelessWidget {
   }
 }
 
-class _RailHeader extends StatelessWidget {
-  const _RailHeader({required this.expanded, required this.onToggle});
-
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: _RailMetrics.tablet.compactWidth,
-          child: Center(
-            child: FocusRing(
-              radius: AppRadius.control,
-              child: IconButton(
-                key: const ValueKey('nav-rail-toggle'),
-                tooltip: expanded ? tr('收起侧栏') : tr('展开侧栏'),
-                onPressed: onToggle,
-                icon: ToggleIconSwitcher(
-                  child: Icon(
-                    expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
-                    key: ValueKey(expanded),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 enum _RailMetrics {
   desktop(
     expandedWidth: 208,
@@ -1647,9 +1614,9 @@ enum _RailMetrics {
     indicatorHeight: 18,
   ),
   tablet(
-    expandedWidth: 232,
+    expandedWidth: 80,
     compactWidth: 80,
-    itemHeight: 52,
+    itemHeight: 56,
     iconSize: 24,
     indicatorHeight: 20,
   );
@@ -1678,7 +1645,7 @@ enum _RailMetrics {
       DesktopTokens.headerTop + DesktopTokens.headerHeight / 2;
 
   double listTop(double rowHeight) =>
-      this == desktop ? _headerCenter - rowHeight / 2 : 4;
+      (this == desktop ? _headerCenter : 40.0) - rowHeight / 2;
 
   double rowHeightFor({required double availableHeight, required double rows}) {
     final normal = itemHeight + itemGap * 2;
@@ -1797,11 +1764,30 @@ class _RailItemState extends State<_RailItem> {
       child: iconWidget,
     );
     final badge = destination.badge;
-    final leading = Center(
-      child: badge == null
-          ? iconWidget
-          : _DownloadBadge(downloads: badge, child: iconWidget),
-    );
+    final icon = badge == null
+        ? iconWidget
+        : _DownloadBadge(downloads: badge, child: iconWidget);
+    final leading = desktop
+        ? Center(child: icon)
+        : Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 3,
+            children: [
+              icon,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  destination.label,
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: iconColor,
+                    height: 1.25,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          );
     final p = widget.progress.clamp(0.0, 1.0);
     final labelOpacity = const Interval(
       0.22,
@@ -1860,7 +1846,7 @@ class _RailItemState extends State<_RailItem> {
                         bottom: 0,
                         width: metrics.iconWidth,
                         child: TooltipVisibility(
-                          visible: p < 0.5,
+                          visible: desktop && p < 0.5,
                           child: Tooltip(
                             message: destination.label,
                             excludeFromSemantics: true,

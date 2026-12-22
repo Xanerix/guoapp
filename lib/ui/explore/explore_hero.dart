@@ -152,6 +152,9 @@ class ExploreHero extends StatelessWidget {
       ),
     );
     final body = _ExploreHeroBody(hero: this, base: base, backdrop: backdrop);
+    if (AppScope.formFactorOf(context) == FormFactor.pad) {
+      return _HeroScale(k: 1, child: body);
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final raw = math.max(
