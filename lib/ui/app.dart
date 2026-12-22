@@ -50,7 +50,7 @@ class DuanjuApp extends StatefulWidget {
 }
 
 class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
-  final _navigator = GlobalKey<NavigatorState>();
+  var _navigator = GlobalKey<NavigatorState>();
   final _traversalPolicy = ReadingOrderTraversalPolicy(
     requestFocusCallback: revealFocus,
   );
@@ -58,6 +58,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   int? _shellEpoch;
   Color? _systemColor;
   int? _profileEpoch;
+  var _displayMode = 'auto';
   var _television = false;
   FormFactor? _layout;
   (Color, bool, bool)? _themeKey;
@@ -313,6 +314,14 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   }
 
   void _resetRoutes(LocalStore? store) {
+    final displayMode = store?.displayMode ?? 'auto';
+    if (displayMode != _displayMode) {
+      _displayMode = displayMode;
+      _navigator = GlobalKey<NavigatorState>();
+      _shell = null;
+      _profileEpoch = store?.profileEpoch;
+      return;
+    }
     final epoch = store?.profileEpoch;
     if (epoch == _profileEpoch) return;
     final previous = _profileEpoch;
@@ -369,7 +378,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       );
     }
     _resetRoutes(store);
-    final formFactor = switch (store?.displayMode) {
+    final formFactor = switch (_displayMode) {
       'television' => FormFactor.television,
       'phone' => FormFactor.phone,
       'pad' => FormFactor.pad,
@@ -419,6 +428,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       );
     }
     return MaterialApp(
+      key: ValueKey(_displayMode),
       navigatorKey: _navigator,
       title: appName,
       debugShowCheckedModeBanner: false,
