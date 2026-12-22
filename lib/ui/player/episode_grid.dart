@@ -9,6 +9,7 @@ import '../../models.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 
 const _cellGap = 8.0;
 const _listTop = 14.0;
@@ -209,13 +210,18 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       position.maxScrollExtent,
     );
     if (animate) {
-      unawaited(
-        _scroll.animateTo(
-          target,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        ),
-      );
+      final duration = Motion.of(context, const Duration(milliseconds: 200));
+      if (duration == Duration.zero) {
+        _scroll.jumpTo(target);
+      } else {
+        unawaited(
+          _scroll.animateTo(
+            target,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
     } else {
       _scroll.jumpTo(target);
     }
@@ -255,7 +261,15 @@ class _EpisodeGridState extends State<EpisodeGrid> {
           child: PopupMenuButton<int>(
             tooltip: tr('选集分段'),
             position: PopupMenuPosition.under,
-            popUpAnimationStyle: AnimationStyle.noAnimation,
+            popUpAnimationStyle: AnimationStyle(
+              curve: Motion.enter,
+              reverseCurve: Motion.exit,
+              duration: Motion.of(context, const Duration(milliseconds: 180)),
+              reverseDuration: Motion.of(
+                context,
+                const Duration(milliseconds: 130),
+              ),
+            ),
             borderRadius: BorderRadius.circular(DesktopTokens.controlRadius),
             shape: smoothShape(AppRadius.control),
             menuPadding: const EdgeInsets.all(4),

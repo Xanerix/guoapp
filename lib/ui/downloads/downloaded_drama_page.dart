@@ -26,6 +26,7 @@ import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
+import '../widgets/motion/playback_route.dart';
 import '../widgets/status_view.dart';
 import 'download_actions.dart';
 import 'merge_actions.dart';
@@ -359,7 +360,8 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
       handle.session.start(index, position: position);
     }
     await Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
+      buildPlaybackRoute<void>(
+        context,
         builder: (_) => PlaybackPage(store: widget.store, handle: handle),
       ),
     );
@@ -407,7 +409,8 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     icon: icon ? Icons.refresh_rounded : null,
   );
 
-  void _openDetail(Drama drama) => openDramaDetail(context, widget.store, drama);
+  void _openDetail(Drama drama) =>
+      openDramaDetail(context, widget.store, drama);
 
   Widget _editButton(DownloadedDrama? item, {bool icon = true}) => _textButton(
     tr('编辑'),

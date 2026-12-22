@@ -27,6 +27,7 @@ import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/motion/motion_widgets.dart';
+import '../widgets/motion/playback_route.dart';
 import '../widgets/motion/poster_flight.dart';
 import '../widgets/pull_refresh.dart';
 import '../widgets/status_view.dart';
@@ -448,7 +449,8 @@ class _DetailPageState extends State<DetailPage> {
     }
     _watching = true;
     _watched = handle;
-    final route = MaterialPageRoute<void>(
+    final route = buildPlaybackRoute<void>(
+      context,
       builder: (_) => PlaybackPage(store: widget.store, handle: handle),
     );
     final closed = Navigator.of(context, rootNavigator: true).push(route);
