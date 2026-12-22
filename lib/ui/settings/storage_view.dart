@@ -115,7 +115,6 @@ class _StorageViewState extends State<StorageView> {
               actions: [
                 DesktopDialogButton(
                   label: tr('取消'),
-                  autofocus: true,
                   onPressed: () => Navigator.pop(context, false),
                 ),
                 DesktopDialogButton(

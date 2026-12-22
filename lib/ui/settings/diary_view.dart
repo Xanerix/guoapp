@@ -144,6 +144,48 @@ class _DiaryViewState extends State<DiaryView> {
                     icon: Icons.receipt_long_outlined,
                   );
                 }
+                final logCard = Material(
+                  color: desktop
+                      ? desktopSettingsCardColor(colors)
+                      : colors.surfaceContainer,
+                  shape: desktop
+                      ? smoothShape(
+                          AppRadius.item,
+                          side: BorderSide(
+                            color: desktopSettingsBorderColor(colors),
+                          ),
+                        )
+                      : RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: focusVisible(_focused)
+                              ? BorderSide(
+                                  color: colors.onSurface,
+                                  width: 2,
+                                )
+                              : BorderSide.none,
+                        ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SelectionArea(
+                    child: ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          entries[index],
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            color: _failure.hasMatch(entries[index])
+                                ? colors.error
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
                     desktop ? 6 : 16,
@@ -151,56 +193,14 @@ class _DiaryViewState extends State<DiaryView> {
                     desktop ? 6 : 16,
                     desktop ? 6 : 16,
                   ),
-                  child: Focus(
-                    onFocusChange: (focused) =>
-                        setState(() => _focused = focused),
-                    onKeyEvent: (_, event) => _onKey(event),
-                    child: Material(
-                      color: desktop
-                          ? desktopSettingsCardColor(colors)
-                          : colors.surfaceContainer,
-                      shape: desktop
-                          ? smoothShape(
-                              AppRadius.item,
-                              side: BorderSide(
-                                color: focusVisible(_focused)
-                                    ? colors.primary
-                                    : desktopSettingsBorderColor(colors),
-                                width: focusVisible(_focused) ? 1.5 : 1,
-                              ),
-                            )
-                          : RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              side: focusVisible(_focused)
-                                  ? BorderSide(
-                                      color: colors.onSurface,
-                                      width: 2,
-                                    )
-                                  : BorderSide.none,
-                            ),
-                      clipBehavior: Clip.antiAlias,
-                      child: SelectionArea(
-                        child: ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.all(12),
-                          itemCount: entries.length,
-                          itemBuilder: (context, index) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text(
-                              entries[index],
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 12,
-                                color: _failure.hasMatch(entries[index])
-                                    ? colors.error
-                                    : colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
+                  child: desktop
+                      ? logCard
+                      : Focus(
+                          onFocusChange: (focused) =>
+                              setState(() => _focused = focused),
+                          onKeyEvent: (_, event) => _onKey(event),
+                          child: logCard,
                         ),
-                      ),
-                    ),
-                  ),
                 );
               },
             ),

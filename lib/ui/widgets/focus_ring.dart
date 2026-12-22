@@ -102,8 +102,7 @@ class FocusOutlineScrollBehavior extends MaterialScrollBehavior {
     }
     final television =
         context.getInheritedWidgetOfExactType<AppScope>()?.television ?? false;
-    if (!television &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.touch) {
+    if (!television) {
       return indicator;
     }
     return FocusOutlineLayer(child: indicator);
@@ -453,12 +452,16 @@ class _FocusOutlineState extends State<FocusOutline> {
   @override
   Widget build(BuildContext context) {
     final television = AppScope.of(context).television;
-    if (!television && !widget.visible && _outline == null) {
+    if (!television) {
+      if (_outline != null) {
+        _outline = null;
+        _publish();
+      }
       return widget.child;
     }
     _ensureTracking(context);
     final colors = Theme.of(context).colorScheme;
-    _color = television ? colors.onSurface : colors.primary;
+    _color = colors.onSurface;
     final _Outline? outline = widget.visible
         ? (
             link: _link!,
@@ -504,20 +507,21 @@ class _FocusRingState extends State<FocusRing> {
   @override
   Widget build(BuildContext context) {
     final television = AppScope.of(context).television;
-    final visible = focusVisible(_focused);
-    Widget child = FocusOutline(
-      visible: visible,
-      radius: widget.radius,
-      offset: widget.offset,
-      child: widget.child,
-    );
-    if (television) {
-      child = AnimatedScale(
-        scale: visible ? widget.scale : 1,
-        duration: const Duration(milliseconds: 120),
-        child: child,
-      );
+    if (!television) {
+      _focused = false;
+      return widget.child;
     }
+    final visible = focusVisible(_focused);
+    final child = AnimatedScale(
+      scale: visible ? widget.scale : 1,
+      duration: const Duration(milliseconds: 120),
+      child: FocusOutline(
+        visible: visible,
+        radius: widget.radius,
+        offset: widget.offset,
+        child: widget.child,
+      ),
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,

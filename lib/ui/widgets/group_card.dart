@@ -68,84 +68,81 @@ class SettingsTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     if (AppScope.formFactorOf(context) == FormFactor.window) {
-      return TileFocus(
-        builder: (focusNode) => InkWell(
-          focusNode: focusNode,
-          onTap: enabled ? onTap : null,
-          splashFactory: NoSplash.splashFactory,
-          overlayColor: AppTheme.overlay(colors.onSurface),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              child: Row(
-                spacing: 14,
-                children: [
-                  if (icon != null)
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: ShapeDecoration(
-                        color: colors.surfaceContainerHighest,
-                        shape: smoothShape(9),
-                      ),
-                      child: Icon(
-                        icon,
-                        size: 18,
-                        color: colors.onSurfaceVariant,
-                      ),
+      return InkWell(
+        onTap: enabled ? onTap : null,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: AppTheme.overlay(colors.onSurface),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: Row(
+              spacing: 14,
+              children: [
+                if (icon != null)
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: ShapeDecoration(
+                      color: colors.surfaceContainerHighest,
+                      shape: smoothShape(9),
                     ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w500,
-                            color: !enabled
-                                ? colors.onSurfaceVariant
-                                : titleColor,
-                          ),
-                        ),
-                        if (subtitle case final subtitle?)
-                          Text(
-                            subtitle,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
+                    child: Icon(
+                      icon,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
-                  if (trailing case final trailing?)
-                    trailing
-                  else if (value != null || onTap != null)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
-                      children: [
-                        if (value case final value?)
-                          Text(
-                            value,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 13.5,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        if (onTap != null)
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                          color: !enabled
+                              ? colors.onSurfaceVariant
+                              : titleColor,
+                        ),
+                      ),
+                      if (subtitle case final subtitle?)
+                        Text(
+                          subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
                             color: colors.onSurfaceVariant,
                           ),
-                      ],
-                    ),
-                ],
-              ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (trailing case final trailing?)
+                  trailing
+                else if (value != null || onTap != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      if (value case final value?)
+                        Text(
+                          value,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 13.5,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      if (onTap != null)
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: colors.onSurfaceVariant,
+                        ),
+                    ],
+                  ),
+              ],
             ),
           ),
         ),

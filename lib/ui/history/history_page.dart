@@ -499,7 +499,6 @@ class _HistoryPageState extends State<HistoryPage> {
                         ),
                       ),
                       DesktopToolbarButton(
-                        focusNode: _editButton,
                         onPressed: view.shown.isEmpty ? null : _startEditing,
                         child: Text(tr('编辑')),
                       ),

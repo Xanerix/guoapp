@@ -97,10 +97,10 @@ class DesktopSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final focusSide = DesktopTokens.focusSide(colors);
+    final activeSide = BorderSide(color: colors.primary.withValues(alpha: .7));
     final border = SmoothInputBorder(
       radius: DesktopTokens.controlRadius,
-      borderSide: focusSide.copyWith(color: Colors.transparent),
+      borderSide: activeSide.copyWith(color: Colors.transparent),
     );
     final hasQuery = controller.text.isNotEmpty;
     final hintStyle = Theme.of(
@@ -138,7 +138,7 @@ class DesktopSearchField extends StatelessWidget {
           fillColor: DesktopTokens.controlFill(colors),
           hoverColor: DesktopTokens.controlHover(colors),
           enabledBorder: border,
-          focusedBorder: border.copyWith(borderSide: focusSide),
+          focusedBorder: border.copyWith(borderSide: activeSide),
           contentPadding: EdgeInsetsDirectional.only(
             top: 4,
             bottom: 4,
@@ -161,26 +161,21 @@ class DesktopSearchField extends StatelessWidget {
             height: DesktopTokens.iconTarget,
           ),
           suffixIcon: hasQuery
-              ? IconButton(
-                  tooltip: tr('清除'),
-                  style: ButtonStyle(
-                    side: WidgetStateProperty.resolveWith(
-                      (states) => states.contains(WidgetState.focused)
-                          ? focusSide
-                          : BorderSide.none,
+              ? ExcludeFocus(
+                  child: IconButton(
+                    tooltip: tr('清除'),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(
+                      Icons.cancel_rounded,
+                      size: DesktopTokens.iconSize,
                     ),
+                    color: colors.onSurfaceVariant,
+                    onPressed: () {
+                      controller.clear();
+                      onChanged?.call('');
+                      focusNode.requestFocus();
+                    },
                   ),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(
-                    Icons.cancel_rounded,
-                    size: DesktopTokens.iconSize,
-                  ),
-                  color: colors.onSurfaceVariant,
-                  onPressed: () {
-                    controller.clear();
-                    onChanged?.call('');
-                    focusNode.requestFocus();
-                  },
                 )
               : null,
         ),
@@ -194,82 +189,34 @@ class DesktopToolbarButton extends StatelessWidget {
     super.key,
     required this.child,
     required this.onPressed,
-    this.focusNode,
     this.color,
     this.horizontalPadding = 10,
   });
 
   final Widget child;
   final VoidCallback? onPressed;
-  final FocusNode? focusNode;
   final Color? color;
   final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     final foreground = color ?? Theme.of(context).colorScheme.onSurface;
-    return DesktopFocusBorder(
-      child: TextButton(
-        focusNode: focusNode,
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          foregroundColor: foreground,
-          iconColor: foreground,
-          minimumSize: const Size.square(DesktopTokens.controlHeight),
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          shape: smoothShape(DesktopTokens.controlRadius),
-          visualDensity: VisualDensity.standard,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          splashFactory: NoSplash.splashFactory,
-          overlayColor: foreground,
-        ),
-        child: child,
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: foreground,
+        iconColor: foreground,
+        minimumSize: const Size.square(DesktopTokens.controlHeight),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        shape: smoothShape(DesktopTokens.controlRadius),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: foreground,
       ),
+      child: child,
     );
   }
-}
-
-class DesktopFocusBorder extends StatefulWidget {
-  const DesktopFocusBorder({
-    super.key,
-    required this.child,
-    this.radius = DesktopTokens.controlRadius,
-  });
-  final Widget child;
-  final double radius;
-
-  @override
-  State<DesktopFocusBorder> createState() => _DesktopFocusBorderState();
-}
-
-class _DesktopFocusBorderState extends State<DesktopFocusBorder> {
-  final _focus = FocusNode(skipTraversal: true);
-  bool _visible = false;
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FocusableActionDetector(
-    focusNode: _focus,
-    includeFocusSemantics: false,
-    onShowFocusHighlight: (visible) => setState(() => _visible = visible),
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: ShapeDecoration(
-        shape: smoothShape(
-          widget.radius,
-          side: _visible
-              ? DesktopTokens.focusSide(Theme.of(context).colorScheme)
-              : BorderSide.none,
-        ),
-      ),
-      child: widget.child,
-    ),
-  );
 }
 
 class DesktopSegmentedControl extends StatelessWidget {
@@ -333,29 +280,27 @@ class DesktopSegmentedControl extends StatelessWidget {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: DesktopFocusBorder(
-        child: _SegmentLabels(
-          builder: (fontKey) => CupertinoSlidingSegmentedControl<T>(
-            groupValue: selected,
-            proportionalWidth: true,
-            padding: const EdgeInsets.all(3),
-            backgroundColor: DesktopTokens.controlFill(colors),
-            thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
-            onValueChanged: (id) {
-              if (id != null) onSelected(id);
-            },
-            children: {
-              for (final entry in options.entries)
-                entry.key: entry.key == selected && onSelectedBuilt != null
-                    ? Builder(
-                        builder: (context) {
-                          onSelectedBuilt(context);
-                          return segment(entry.key, entry.value, fontKey);
-                        },
-                      )
-                    : segment(entry.key, entry.value, fontKey),
-            },
-          ),
+      child: _SegmentLabels(
+        builder: (fontKey) => CupertinoSlidingSegmentedControl<T>(
+          groupValue: selected,
+          proportionalWidth: true,
+          padding: const EdgeInsets.all(3),
+          backgroundColor: DesktopTokens.controlFill(colors),
+          thumbColor: dark ? colors.outlineVariant : colors.surfaceContainer,
+          onValueChanged: (id) {
+            if (id != null) onSelected(id);
+          },
+          children: {
+            for (final entry in options.entries)
+              entry.key: entry.key == selected && onSelectedBuilt != null
+                  ? Builder(
+                      builder: (context) {
+                        onSelectedBuilt(context);
+                        return segment(entry.key, entry.value, fontKey);
+                      },
+                    )
+                  : segment(entry.key, entry.value, fontKey),
+          },
         ),
       ),
     );

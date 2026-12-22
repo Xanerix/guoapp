@@ -59,7 +59,6 @@ Widget _desktopConfirmation(
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   Widget button(String label, {required bool confirm}) => FilledButton(
-    autofocus: !confirm,
     onPressed: () => Navigator.pop(context, confirm),
     style: FilledButton.styleFrom(
       minimumSize: const Size(84, 34),

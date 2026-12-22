@@ -167,13 +167,11 @@ class DesktopDialogButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.tone = DesktopDialogButtonTone.secondary,
-    this.autofocus = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final DesktopDialogButtonTone tone;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +188,6 @@ class DesktopDialogButton extends StatelessWidget {
       ),
     };
     return FilledButton(
-      autofocus: autofocus,
       onPressed: onPressed,
       style: FilledButton.styleFrom(
         minimumSize: const Size(76, 34),
@@ -459,50 +456,46 @@ Future<T?> showOptionDialog<T>(
             spacing: 2,
             children: [
               for (final option in options.entries)
-                TileFocus(
-                  builder: (focusNode) => Material(
-                    color: option.key == selected
-                        ? (dark ? Colors.white : Colors.black).withValues(
-                            alpha: dark ? .09 : .06,
-                          )
-                        : Colors.transparent,
-                    shape: smoothShape(AppRadius.control),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      focusNode: focusNode,
-                      autofocus: option.key == selected,
-                      splashFactory: NoSplash.splashFactory,
-                      overlayColor: AppTheme.overlay(colors.onSurface),
-                      onTap: () => Navigator.pop(context, option.key),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                option.value,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontSize: 14,
-                                  fontWeight: option.key == selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: option.key == selected
-                                      ? colors.primary
-                                      : colors.onSurface,
-                                ),
+                Material(
+                  color: option.key == selected
+                      ? (dark ? Colors.white : Colors.black).withValues(
+                          alpha: dark ? .09 : .06,
+                        )
+                      : Colors.transparent,
+                  shape: smoothShape(AppRadius.control),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    splashFactory: NoSplash.splashFactory,
+                    overlayColor: AppTheme.overlay(colors.onSurface),
+                    onTap: () => Navigator.pop(context, option.key),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              option.value,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: 14,
+                                fontWeight: option.key == selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: option.key == selected
+                                    ? colors.primary
+                                    : colors.onSurface,
                               ),
                             ),
-                            if (option.key == selected)
-                              Icon(
-                                Icons.check_rounded,
-                                size: 17,
-                                color: colors.primary,
-                              ),
-                          ],
-                        ),
+                          ),
+                          if (option.key == selected)
+                            Icon(
+                              Icons.check_rounded,
+                              size: 17,
+                              color: colors.primary,
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -583,57 +576,54 @@ class SwitchTile extends StatelessWidget {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
       final enabled = onChanged != null;
-      return TileFocus(
-        builder: (focusNode) => InkWell(
-          focusNode: focusNode,
-          onTap: enabled ? () => onChanged!(!value) : null,
-          splashFactory: NoSplash.splashFactory,
-          overlayColor: AppTheme.overlay(colors.onSurface),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              child: Row(
-                spacing: 16,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [
+      return InkWell(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: AppTheme.overlay(colors.onSurface),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: Row(
+              spacing: 16,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                          color: enabled ? null : colors.onSurfaceVariant,
+                        ),
+                      ),
+                      if (subtitle case final subtitle?)
                         Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w500,
-                            color: enabled ? null : colors.onSurfaceVariant,
+                          subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            color: colors.onSurfaceVariant,
                           ),
                         ),
-                        if (subtitle case final subtitle?)
-                          Text(
-                            subtitle,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
+                    ],
+                  ),
+                ),
+                Semantics(
+                  label: title,
+                  child: Transform.scale(
+                    scale: .84,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: CupertinoSwitch(
+                      value: value,
+                      activeTrackColor: colors.primary,
+                      onChanged: onChanged,
                     ),
                   ),
-                  Semantics(
-                    label: title,
-                    child: Transform.scale(
-                      scale: .84,
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: CupertinoSwitch(
-                        value: value,
-                        activeTrackColor: colors.primary,
-                        onChanged: onChanged,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1053,8 +1043,7 @@ class _DesktopDropdownItem<T> extends StatelessWidget {
               alpha: dark ? .12 : .08,
             );
           }
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused)) {
+          if (states.contains(WidgetState.hovered)) {
             return (dark ? Colors.white : Colors.black).withValues(
               alpha: dark ? .07 : .045,
             );

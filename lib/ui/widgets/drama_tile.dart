@@ -100,7 +100,7 @@ class _PosterButtonState extends State<_PosterButton> {
         ],
       ),
     );
-    if (television || visible) {
+    if (television) {
       poster = FocusOutline(
         visible: visible,
         radius: _coverRadius,
@@ -150,7 +150,7 @@ class _PosterButtonState extends State<_PosterButton> {
         child: content,
       );
     }
-    if (widget.onMore != null && (television || desktopPlatform)) {
+    if (widget.onMore != null && television) {
       content = CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.contextMenu): widget.onMore!,

@@ -5,7 +5,6 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
-import 'desktop_page_header.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -132,7 +131,7 @@ class FollowPill extends StatelessWidget {
         ),
       );
       return desktopToolbar
-          ? DesktopFocusBorder(radius: corner, child: button)
+          ? button
           : FocusRing(radius: corner, child: button);
     },
   );

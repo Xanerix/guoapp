@@ -491,7 +491,6 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
           DesktopDialogButton(
             label: tr('保存'),
             tone: DesktopDialogButtonTone.primary,
-            autofocus: widget.fromLan,
             onPressed: _testing ? null : _save,
           ),
         ],

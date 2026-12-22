@@ -274,7 +274,7 @@ abstract final class AppTheme {
       canvasColor: scheme.surfaceContainer,
       dividerColor: border,
       hoverColor: dark ? const Color(0xFF2E2F32) : const Color(0xFFF5F7FA),
-      focusColor: scheme.primary.withValues(alpha: 0.12),
+      focusColor: Colors.transparent,
       pageTransitionsTheme: pageTransitions,
       cardTheme: CardThemeData(
         color: scheme.surfaceContainer,

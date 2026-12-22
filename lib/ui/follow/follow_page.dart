@@ -318,7 +318,6 @@ class _FollowPageState extends State<FollowPage> {
       return Tooltip(
         message: tr('刷新'),
         child: DesktopToolbarButton(
-          focusNode: _refreshButton,
           onPressed: refresh,
           horizontalPadding: 0,
           child: const Icon(Icons.refresh_rounded, size: 20),
@@ -559,7 +558,6 @@ class _FollowPageState extends State<FollowPage> {
                   ? [
                       ?_refreshButtonFor(view),
                       DesktopToolbarButton(
-                        focusNode: _editButton,
                         onPressed: view.shown.isEmpty ? null : _startEditing,
                         child: Text(tr('编辑')),
                       ),

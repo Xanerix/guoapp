@@ -595,8 +595,7 @@ ButtonStyle _menuButtonStyle(Color color) =>
     ).copyWith(
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.pressed)) return Colors.white24;
-        if (states.contains(WidgetState.focused) ||
-            states.contains(WidgetState.hovered)) {
+        if (states.contains(WidgetState.hovered)) {
           return Colors.white.withValues(alpha: .14);
         }
         return null;

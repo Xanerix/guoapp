@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import '../../app_language.dart';
 import '../../models.dart';
 import '../widgets/cover_image.dart';
-import '../widgets/desktop_page_header.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 
@@ -257,63 +256,61 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       valueListenable: _rangeStart,
       builder: (context, start, _) {
         final active = min(start, _lastRange);
-        return DesktopFocusBorder(
-          child: PopupMenuButton<int>(
-            tooltip: tr('选集分段'),
-            position: PopupMenuPosition.under,
-            popUpAnimationStyle: AnimationStyle(
-              curve: Motion.enter,
-              reverseCurve: Motion.exit,
-              duration: Motion.of(context, const Duration(milliseconds: 180)),
-              reverseDuration: Motion.of(
-                context,
-                const Duration(milliseconds: 130),
-              ),
+        return PopupMenuButton<int>(
+          tooltip: tr('选集分段'),
+          position: PopupMenuPosition.under,
+          popUpAnimationStyle: AnimationStyle(
+            curve: Motion.enter,
+            reverseCurve: Motion.exit,
+            duration: Motion.of(context, const Duration(milliseconds: 180)),
+            reverseDuration: Motion.of(
+              context,
+              const Duration(milliseconds: 130),
             ),
-            borderRadius: BorderRadius.circular(DesktopTokens.controlRadius),
-            shape: smoothShape(AppRadius.control),
-            menuPadding: const EdgeInsets.all(4),
-            onSelected: _jumpToRange,
-            itemBuilder: (context) => [
-              for (var i = 0; i < _episodes.length; i += _rangeSize)
-                PopupMenuItem<int>(
-                  value: i,
-                  height: 36,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
-                    spacing: 6,
-                    children: [
-                      if (i == active)
-                        Icon(
-                          Icons.check_rounded,
-                          color: colors.primary,
-                          size: 16,
-                        )
-                      else
-                        const SizedBox.square(dimension: 16),
-                      Text(_rangeLabel(i)),
-                    ],
+          ),
+          borderRadius: BorderRadius.circular(DesktopTokens.controlRadius),
+          shape: smoothShape(AppRadius.control),
+          menuPadding: const EdgeInsets.all(4),
+          onSelected: _jumpToRange,
+          itemBuilder: (context) => [
+            for (var i = 0; i < _episodes.length; i += _rangeSize)
+              PopupMenuItem<int>(
+                value: i,
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  spacing: 6,
+                  children: [
+                    if (i == active)
+                      Icon(
+                        Icons.check_rounded,
+                        color: colors.primary,
+                        size: 16,
+                      )
+                    else
+                      const SizedBox.square(dimension: 16),
+                    Text(_rangeLabel(i)),
+                  ],
+                ),
+              ),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: DesktopTokens.controlHeight,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                Text(
+                  _rangeLabel(active),
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-            ],
-            child: Container(
-              constraints: const BoxConstraints(
-                minHeight: DesktopTokens.controlHeight,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  Text(
-                    _rangeLabel(active),
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                ],
-              ),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+              ],
             ),
           ),
         );
@@ -781,15 +778,12 @@ class _EpisodeCell extends StatelessWidget {
       onTap: onPressed,
       child: Tooltip(
         message: label,
-        child: DesktopFocusBorder(
-          radius: AppRadius.control,
-          child: selected == null
-              ? button
-              : MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: IgnorePointer(child: button),
-                ),
-        ),
+        child: selected == null
+            ? button
+            : MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: IgnorePointer(child: button),
+              ),
       ),
     );
   }

@@ -16,7 +16,6 @@ abstract final class DesktopTokens {
   static const controlRadius = 9.0;
   static const iconSize = 16.0;
   static const iconTarget = 32.0;
-  static const focusWidth = 2.0;
 
   static Color controlFill(ColorScheme colors) => colors.onSurface.withValues(
     alpha: colors.brightness == Brightness.dark ? .09 : .07,
@@ -24,9 +23,6 @@ abstract final class DesktopTokens {
 
   static Color controlHover(ColorScheme colors) =>
       colors.onSurface.withValues(alpha: .03);
-
-  static BorderSide focusSide(ColorScheme colors) =>
-      BorderSide(color: colors.primary, width: focusWidth);
 }
 
 extension StatusColors on ColorScheme {

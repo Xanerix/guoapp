@@ -480,10 +480,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           box.maxWidth < groups.length * (labelWidth + 16);
                       return TabBar(
                         splashBorderRadius: radius,
-                        overlayColor: WidgetStateProperty.resolveWith(
-                          (states) => states.contains(WidgetState.focused)
-                              ? colors.primary.withValues(alpha: .10)
-                              : Colors.transparent,
+                        overlayColor: const WidgetStatePropertyAll(
+                          Colors.transparent,
                         ),
                         isScrollable: scrollable,
                         dividerHeight: 0,

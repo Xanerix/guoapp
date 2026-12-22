@@ -550,6 +550,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         for (final entry in labels.entries)
           MenuItemButton(
             key: ValueKey('download-source-${entry.key}'),
+            requestFocusOnHover: false,
             leadingIcon: entry.key == view.source
                 ? const Icon(Icons.check_rounded, size: 18)
                 : const SizedBox.square(dimension: 18),

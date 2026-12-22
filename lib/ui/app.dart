@@ -60,7 +60,6 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   int? _profileEpoch;
   var _television = false;
   FormFactor? _layout;
-  bool get _window => _layout == FormFactor.window;
   (Color, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
@@ -156,15 +155,6 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     if (PlayerKeyClaim.isClaimed(event)) return KeyEventResult.handled;
     if (_television) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (_window) {
-      if (event is KeyDownEvent &&
-          (key == LogicalKeyboardKey.tab ||
-              (focusedTextField() == null && _focusKeys.contains(key)))) {
-        FocusManager.instance.highlightStrategy =
-            FocusHighlightStrategy.alwaysTraditional;
-      }
-      return KeyEventResult.ignored;
-    }
     return key == LogicalKeyboardKey.tab ||
             focusedTextField() == null &&
                 !keyboardControlsFocused(event) &&
@@ -263,10 +253,6 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   }
 
   void _pointerDown(PointerDownEvent event) {
-    if (_window) {
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTouch;
-    }
     if (!desktopPlatform ||
         event.buttons != kBackMouseButton ||
         PlayerPointerClaim.isClaimed(event)) {

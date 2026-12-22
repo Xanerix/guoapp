@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
 import '../../catalog_sort.dart';
@@ -121,7 +120,6 @@ Future<bool?> showDesktopVipConfirmDialog(BuildContext context) {
       actions: [
         DesktopDialogButton(
           label: tr('取消'),
-          autofocus: true,
           onPressed: () => Navigator.pop(context, false),
         ),
         DesktopDialogButton(
@@ -936,38 +934,36 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
 
     Widget? downloadButton;
     if (widget.canDownload) {
-      final button = DesktopFocusBorder(
-        child: FilledButton(
-          onPressed: widget.ready ? widget.onDownload : null,
-          style: _actionButtonStyle(
-            background: secondaryBg,
-            foreground: secondaryFg,
-            disabledBackground: secondaryBg.withValues(alpha: .4),
-            fixedSize: downloadMode == 2 ? const Size.square(36) : null,
-            minimumSize: downloadMode == 2
-                ? const Size.square(36)
-                : const Size(0, 36),
-            padding: downloadMode == 2
-                ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 11),
-          ),
-          child: downloadMode == 2
-              ? const Icon(Icons.download_rounded, size: 16)
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 5,
-                  children: [
-                    const Icon(Icons.download_rounded, size: 16),
-                    Text(
-                      downloadMode == 0 ? tr('下载选集') : tr('下载'),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
+      final button = FilledButton(
+        onPressed: widget.ready ? widget.onDownload : null,
+        style: _actionButtonStyle(
+          background: secondaryBg,
+          foreground: secondaryFg,
+          disabledBackground: secondaryBg.withValues(alpha: .4),
+          fixedSize: downloadMode == 2 ? const Size.square(36) : null,
+          minimumSize: downloadMode == 2
+              ? const Size.square(36)
+              : const Size(0, 36),
+          padding: downloadMode == 2
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 11),
         ),
+        child: downloadMode == 2
+            ? const Icon(Icons.download_rounded, size: 16)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  const Icon(Icons.download_rounded, size: 16),
+                  Text(
+                    downloadMode == 0 ? tr('下载选集') : tr('下载'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
       );
       downloadButton = downloadMode == 0
           ? button
@@ -979,35 +975,33 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        DesktopFocusBorder(
-          child: FilledButton(
-            key: const ValueKey('detail-play'),
-            onPressed: widget.ready
-                ? () => widget.onPlay(details.resumeIndex, resume: true)
-                : null,
-            style: _actionButtonStyle(
-              background: colors.primary,
-              foreground: colors.onPrimary,
-              padding: const EdgeInsets.fromLTRB(12, 0, 15, 0),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                const Icon(Icons.play_arrow_rounded, size: 17),
-                Text(
-                  playLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: widget.ready ? colors.onPrimary : null,
-                    fontFeatures: _tabularFigures,
-                  ),
+        FilledButton(
+          key: const ValueKey('detail-play'),
+          onPressed: widget.ready
+              ? () => widget.onPlay(details.resumeIndex, resume: true)
+              : null,
+          style: _actionButtonStyle(
+            background: colors.primary,
+            foreground: colors.onPrimary,
+            padding: const EdgeInsets.fromLTRB(12, 0, 15, 0),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              const Icon(Icons.play_arrow_rounded, size: 17),
+              Text(
+                playLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: widget.ready ? colors.onPrimary : null,
+                  fontFeatures: _tabularFigures,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         _DesktopFollowButton(store: widget.store, drama: drama),
@@ -1015,18 +1009,16 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
         if (hasOther)
           Tooltip(
             message: tr('为其他用户追剧'),
-            child: DesktopFocusBorder(
-              child: FilledButton(
-                onPressed: widget.onManageOtherFollows,
-                style: _actionButtonStyle(
-                  background: secondaryBg,
-                  foreground: secondaryFg,
-                  fixedSize: const Size.square(36),
-                  minimumSize: const Size.square(36),
-                  padding: EdgeInsets.zero,
-                ),
-                child: const Icon(Icons.group_add_outlined, size: 16),
+            child: FilledButton(
+              onPressed: widget.onManageOtherFollows,
+              style: _actionButtonStyle(
+                background: secondaryBg,
+                foreground: secondaryFg,
+                fixedSize: const Size.square(36),
+                minimumSize: const Size.square(36),
+                padding: EdgeInsets.zero,
               ),
+              child: const Icon(Icons.group_add_outlined, size: 16),
             ),
           ),
       ],
@@ -1770,54 +1762,52 @@ class _DesktopFollowButton extends StatelessWidget {
       final foreground = followed
           ? _accentForeground(colors)
           : (dark ? colors.onSurface.withValues(alpha: .88) : colors.onSurface);
-      return DesktopFocusBorder(
-        child: FilledButton(
-          key: const ValueKey('follow-toggle'),
-          onPressed: () => _toggle(context),
-          style: _actionButtonStyle(
-            background: background,
-            foreground: foreground,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 5,
-            children: [
-              ToggleIconSwitcher(
-                child: Icon(
-                  followed ? Icons.check_rounded : Icons.add_rounded,
-                  key: ValueKey(followed),
-                  size: 16,
-                ),
+      return FilledButton(
+        key: const ValueKey('follow-toggle'),
+        onPressed: () => _toggle(context),
+        style: _actionButtonStyle(
+          background: background,
+          foreground: foreground,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            ToggleIconSwitcher(
+              child: Icon(
+                followed ? Icons.check_rounded : Icons.add_rounded,
+                key: ValueKey(followed),
+                size: 16,
               ),
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  Visibility(
-                    visible: false,
-                    maintainSize: true,
-                    maintainAnimation: true,
-                    maintainState: true,
-                    child: Text(
-                      tr('已追剧'),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    followed ? tr('已追剧') : tr('追剧'),
-                    style: TextStyle(
+            ),
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                Visibility(
+                  visible: false,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: Text(
+                    tr('已追剧'),
+                    style: const TextStyle(
                       fontSize: 12.5,
-                      fontWeight: followed ? FontWeight.w600 : FontWeight.w500,
-                      color: foreground,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+                Text(
+                  followed ? tr('已追剧') : tr('追剧'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: followed ? FontWeight.w600 : FontWeight.w500,
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       );
     },
@@ -1836,7 +1826,6 @@ class _DesktopTagChip extends StatefulWidget {
 
 class _DesktopTagChipState extends State<_DesktopTagChip> {
   bool _hovered = false;
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1862,15 +1851,7 @@ class _DesktopTagChipState extends State<_DesktopTagChip> {
     final content = AnimatedContainer(
       duration: Motion.of(context, const Duration(milliseconds: 140)),
       curve: Curves.easeOutCubic,
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: smoothShape(
-          AppRadius.tag,
-          side: _focused
-              ? BorderSide(color: colors.primary, width: 1.5)
-              : BorderSide.none,
-        ),
-      ),
+      decoration: ShapeDecoration(color: bg, shape: smoothShape(AppRadius.tag)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
         child: label,
@@ -1879,21 +1860,13 @@ class _DesktopTagChipState extends State<_DesktopTagChip> {
     if (!interactive) return content;
     return Tooltip(
       message: tr('搜索标签「{0}」', [widget.tag]),
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (hovered) {
-          if (_hovered != hovered) setState(() => _hovered = hovered);
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
         },
-        onShowFocusHighlight: (focused) {
-          if (_focused != focused) setState(() => _focused = focused);
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap?.call();
-              return null;
-            },
-          ),
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
         },
         child: GestureDetector(onTap: widget.onTap, child: content),
       ),
@@ -1920,65 +1893,48 @@ class _TinyInlineButton extends StatefulWidget {
 
 class _TinyInlineButtonState extends State<_TinyInlineButton> {
   bool _hovered = false;
-  bool _focused = false;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) {
-        if (_hovered != v) setState(() => _hovered = v);
-      },
-      onShowFocusHighlight: (v) {
-        if (_focused != v) setState(() => _focused = v);
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            widget.onTap();
-            return null;
-          },
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    onEnter: (_) {
+      if (!_hovered) setState(() => _hovered = true);
+    },
+    onExit: (_) {
+      if (_hovered) setState(() => _hovered = false);
+    },
+    child: GestureDetector(
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: Motion.of(context, const Duration(milliseconds: 140)),
+        curve: Curves.easeOutCubic,
+        decoration: ShapeDecoration(
+          color: _hovered
+              ? widget.color.withValues(alpha: .10)
+              : Colors.transparent,
+          shape: smoothShape(AppRadius.tag),
         ),
-      },
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Motion.of(context, const Duration(milliseconds: 140)),
-          curve: Curves.easeOutCubic,
-          decoration: ShapeDecoration(
-            color: _hovered
-                ? widget.color.withValues(alpha: .10)
-                : Colors.transparent,
-            shape: smoothShape(
-              AppRadius.tag,
-              side: _focused
-                  ? BorderSide(color: colors.primary, width: 1.5)
-                  : BorderSide.none,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
-                Text(
-                  widget.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: widget.color,
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 2,
+            children: [
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: widget.color,
                 ),
-                Icon(widget.icon, size: 15, color: widget.color),
-              ],
-            ),
+              ),
+              Icon(widget.icon, size: 15, color: widget.color),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _StepIconButton extends StatefulWidget {
@@ -1998,7 +1954,6 @@ class _StepIconButton extends StatefulWidget {
 
 class _StepIconButtonState extends State<_StepIconButton> {
   bool _hovered = false;
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -2006,31 +1961,19 @@ class _StepIconButtonState extends State<_StepIconButton> {
     final dark = colors.brightness == Brightness.dark;
     final enabled = widget.onPressed != null;
     final bg = _controlSurface(colors, hovered: enabled && _hovered);
-    final side = _focused
-        ? BorderSide(color: colors.primary, width: 1.5)
-        : BorderSide.none;
     return Tooltip(
       message: widget.tooltip,
       child: Opacity(
         opacity: enabled ? 1 : 0.30,
-        child: FocusableActionDetector(
-          enabled: enabled,
-          mouseCursor: enabled
+        child: MouseRegion(
+          cursor: enabled
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
-          onShowHoverHighlight: (v) {
-            if (_hovered != v) setState(() => _hovered = v);
+          onEnter: (_) {
+            if (!_hovered) setState(() => _hovered = true);
           },
-          onShowFocusHighlight: (v) {
-            if (_focused != v) setState(() => _focused = v);
-          },
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPressed?.call();
-                return null;
-              },
-            ),
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
           },
           child: GestureDetector(
             onTap: widget.onPressed,
@@ -2039,10 +1982,7 @@ class _StepIconButtonState extends State<_StepIconButton> {
               curve: Curves.easeOutCubic,
               width: 26,
               height: 26,
-              decoration: ShapeDecoration(
-                color: bg,
-                shape: smoothShape(8, side: side),
-              ),
+              decoration: ShapeDecoration(color: bg, shape: smoothShape(8)),
               child: Icon(
                 widget.icon,
                 size: 16,
@@ -2074,7 +2014,6 @@ class _LocateButton extends StatefulWidget {
 
 class _LocateButtonState extends State<_LocateButton> {
   bool _hovered = false;
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -2083,21 +2022,13 @@ class _LocateButtonState extends State<_LocateButton> {
     final fg = dark
         ? colors.onSurface.withValues(alpha: _hovered ? 1 : .86)
         : colors.onSurface;
-    final button = FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) {
-        if (_hovered != v) setState(() => _hovered = v);
+    final button = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
       },
-      onShowFocusHighlight: (v) {
-        if (_focused != v) setState(() => _focused = v);
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            widget.onTap();
-            return null;
-          },
-        ),
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
       },
       child: GestureDetector(
         onTap: widget.onTap,
@@ -2112,12 +2043,7 @@ class _LocateButtonState extends State<_LocateButton> {
           alignment: widget.iconOnly ? Alignment.center : null,
           decoration: ShapeDecoration(
             color: _controlSurface(colors, hovered: _hovered),
-            shape: smoothShape(
-              DesktopTokens.controlRadius,
-              side: _focused
-                  ? BorderSide(color: colors.primary, width: 1.5)
-                  : BorderSide.none,
-            ),
+            shape: smoothShape(DesktopTokens.controlRadius),
           ),
           child: widget.iconOnly
               ? Icon(Icons.my_location_rounded, size: 14, color: fg)
@@ -2164,7 +2090,6 @@ class _SeasonDropdownButton extends StatefulWidget {
 
 class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
   bool _hovered = false;
-  bool _focused = false;
   bool _open = false;
 
   String _seasonMeta(DramaSeason season) {
@@ -2215,21 +2140,13 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
         .firstOrNull;
     final label = current?.label ?? widget.seasons.first.label;
 
-    return FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) {
-        if (_hovered != v) setState(() => _hovered = v);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
       },
-      onShowFocusHighlight: (v) {
-        if (_focused != v) setState(() => _focused = v);
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            unawaited(_openMenu());
-            return null;
-          },
-        ),
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
       },
       child: GestureDetector(
         onTap: () => unawaited(_openMenu()),
@@ -2240,12 +2157,7 @@ class _SeasonDropdownButtonState extends State<_SeasonDropdownButton> {
           padding: const EdgeInsets.fromLTRB(9, 0, 6, 0),
           decoration: ShapeDecoration(
             color: _controlSurface(colors, hovered: _open || _hovered),
-            shape: smoothShape(
-              8,
-              side: _focused
-                  ? BorderSide(color: colors.primary, width: 1.5)
-                  : BorderSide.none,
-            ),
+            shape: smoothShape(8),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -2615,7 +2527,6 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
   double _width = 1;
   bool _hovered = false;
   bool _dragging = false;
-  bool _focused = false;
 
   int get _total => widget.episodes.length;
 
@@ -2804,24 +2715,6 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
     });
   }
 
-  KeyEventResult _onKeyEvent(KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.arrowLeft &&
-        key != LogicalKeyboardKey.arrowRight) {
-      return KeyEventResult.ignored;
-    }
-    final mult = HardwareKeyboard.instance.isShiftPressed ? 2 : 1;
-    final delta =
-        (key == LogicalKeyboardKey.arrowRight ? 1 : -1) *
-        widget.windowSize *
-        mult;
-    final target = _snapFor((_model.windowStart + delta).toDouble());
-    syncSnap(target);
-    widget.onWindowChanged(target);
-    return KeyEventResult.handled;
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -2834,9 +2727,6 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
               ? Colors.white
               : const Color(0xFFF3F5F8));
     const height = 34.0;
-    final background = _focused
-        ? Color.alphaBlend(colors.primary.withValues(alpha: .12), trackColor)
-        : trackColor;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2847,53 +2737,43 @@ class _EpisodeTimelineState extends State<_EpisodeTimeline>
             Semantics(
               slider: true,
               label: tr('选集时间轴'),
-              child: Focus(
-                onFocusChange: (focused) {
-                  final visible =
-                      focused &&
-                      FocusManager.instance.highlightMode ==
-                          FocusHighlightMode.traditional;
-                  if (_focused != visible) setState(() => _focused = visible);
-                },
-                onKeyEvent: (_, event) => _onKeyEvent(event),
-                child: Listener(
-                  onPointerSignal: _onPointerSignal,
-                  child: MouseRegion(
-                    cursor: _dragging
-                        ? SystemMouseCursors.grabbing
-                        : SystemMouseCursors.grab,
-                    onEnter: (_) => setState(() => _hovered = true),
-                    onHover: (e) {
-                      if (!_dragging) _setAimFromX(e.localPosition.dx);
-                    },
-                    onExit: (_) {
-                      setState(() => _hovered = false);
-                      if (!_dragging) _clearAim();
-                    },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragDown: _onDragDown,
-                      onHorizontalDragStart: _onDragStart,
-                      onHorizontalDragUpdate: _onDragUpdate,
-                      onHorizontalDragEnd: _onDragEnd,
-                      onHorizontalDragCancel: _onDragCancel,
-                      onTapUp: (_) => _finishSnap(),
-                      child: ClipRSuperellipse(
-                        borderRadius: BorderRadius.circular(
-                          DesktopTokens.controlRadius,
-                        ),
-                        child: ColoredBox(
-                          color: background,
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              size: Size(_width, height),
-                              painter: _TimelinePainter(
-                                model: _model,
-                                episodes: widget.episodes,
-                                currentIndex: widget.currentIndex,
-                                windowSize: widget.windowSize,
-                                colors: colors,
-                              ),
+              child: Listener(
+                onPointerSignal: _onPointerSignal,
+                child: MouseRegion(
+                  cursor: _dragging
+                      ? SystemMouseCursors.grabbing
+                      : SystemMouseCursors.grab,
+                  onEnter: (_) => setState(() => _hovered = true),
+                  onHover: (e) {
+                    if (!_dragging) _setAimFromX(e.localPosition.dx);
+                  },
+                  onExit: (_) {
+                    setState(() => _hovered = false);
+                    if (!_dragging) _clearAim();
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragDown: _onDragDown,
+                    onHorizontalDragStart: _onDragStart,
+                    onHorizontalDragUpdate: _onDragUpdate,
+                    onHorizontalDragEnd: _onDragEnd,
+                    onHorizontalDragCancel: _onDragCancel,
+                    onTapUp: (_) => _finishSnap(),
+                    child: ClipRSuperellipse(
+                      borderRadius: BorderRadius.circular(
+                        DesktopTokens.controlRadius,
+                      ),
+                      child: ColoredBox(
+                        color: trackColor,
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(_width, height),
+                            painter: _TimelinePainter(
+                              model: _model,
+                              episodes: widget.episodes,
+                              currentIndex: widget.currentIndex,
+                              windowSize: widget.windowSize,
+                              colors: colors,
                             ),
                           ),
                         ),
@@ -3120,7 +3000,6 @@ class _DesktopEpisodeCell extends StatefulWidget {
 
 class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
   bool _hovered = false;
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -3134,7 +3013,6 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
     final tintedLight = _tintedLightSurface(colors);
     final Color bg;
     final Color fg;
-    var side = BorderSide.none;
 
     if (current) {
       bg = _hovered
@@ -3165,13 +3043,6 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
       fg = dark
           ? (_hovered ? Colors.white : const Color(0xFFF2F3F5))
           : colors.onSurface;
-    }
-
-    if (_focused) {
-      side = BorderSide(
-        color: current ? colors.onPrimary : colors.primary,
-        width: DesktopTokens.focusWidth,
-      );
     }
 
     final textStyle = TextStyle(
@@ -3257,7 +3128,7 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
       curve: Curves.easeOutCubic,
       decoration: ShapeDecoration(
         color: bg,
-        shape: smoothShape(AppRadius.control, side: side),
+        shape: smoothShape(AppRadius.control),
       ),
       child: content,
     );
@@ -3290,21 +3161,13 @@ class _DesktopEpisodeCellState extends State<_DesktopEpisodeCell> {
       selected: current,
       label: semanticsLabel,
       excludeSemantics: true,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) {
-          if (_hovered != v) setState(() => _hovered = v);
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
         },
-        onShowFocusHighlight: (v) {
-          if (_focused != v) setState(() => _focused = v);
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
-          ),
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -3404,11 +3267,6 @@ class _DesktopOtherFollowsDialogState extends State<DesktopOtherFollowsDialog> {
     final colors = theme.colorScheme;
     final followed = _followed;
     final others = _others;
-    final firstEnabled = others.indexWhere(
-      (profile) =>
-          (followed?.contains(profile.id) ?? false) ||
-          profile.allows(widget.drama.source),
-    );
     return DesktopSettingsDialogFrame(
       title: tr('为其他用户追剧'),
       maxWidth: 440,
@@ -3443,7 +3301,6 @@ class _DesktopOtherFollowsDialogState extends State<DesktopOtherFollowsDialog> {
                           context,
                           profile: profile,
                           checked: followed.contains(profile.id),
-                          autofocus: index == firstEnabled,
                         ),
                       ],
                     ],
@@ -3464,7 +3321,6 @@ class _DesktopOtherFollowsDialogState extends State<DesktopOtherFollowsDialog> {
         DesktopDialogButton(
           label: tr('完成'),
           tone: DesktopDialogButtonTone.primary,
-          autofocus: followed != null && firstEnabled < 0,
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
@@ -3475,7 +3331,6 @@ class _DesktopOtherFollowsDialogState extends State<DesktopOtherFollowsDialog> {
     BuildContext context, {
     required LocalProfile profile,
     required bool checked,
-    required bool autofocus,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -3486,49 +3341,43 @@ class _DesktopOtherFollowsDialogState extends State<DesktopOtherFollowsDialog> {
         : !profile.browse
         ? tr('仅看追剧')
         : null;
-    return DesktopFocusBorder(
-      radius: AppRadius.control,
-      child: InkWell(
-        autofocus: autofocus,
-        onTap: enabled ? () => _toggle(profile, !checked) : null,
-        splashFactory: NoSplash.splashFactory,
-        overlayColor: AppTheme.overlay(colors.onSurface),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            spacing: 12,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      profile.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: enabled
-                            ? colors.onSurface
-                            : colors.onSurfaceVariant,
-                      ),
+    return InkWell(
+      onTap: enabled ? () => _toggle(profile, !checked) : null,
+      splashFactory: NoSplash.splashFactory,
+      overlayColor: AppTheme.overlay(colors.onSurface),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  Text(
+                    profile.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: enabled
+                          ? colors.onSurface
+                          : colors.onSurfaceVariant,
                     ),
-                    if (subtitle != null)
-                      Text(subtitle, style: theme.textTheme.bodySmall),
-                  ],
-                ),
+                  ),
+                  if (subtitle != null)
+                    Text(subtitle, style: theme.textTheme.bodySmall),
+                ],
               ),
-              ExcludeFocus(
-                child: Checkbox(
-                  value: checked,
-                  onChanged: enabled
-                      ? (value) => _toggle(profile, value ?? false)
-                      : null,
-                ),
-              ),
-            ],
-          ),
+            ),
+            Checkbox(
+              value: checked,
+              onChanged: enabled
+                  ? (value) => _toggle(profile, value ?? false)
+                  : null,
+            ),
+          ],
         ),
       ),
     );
