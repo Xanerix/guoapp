@@ -1317,8 +1317,21 @@ class _SideBarState extends State<_SideBar>
     final items = pinUser
         ? destinations.take(destinations.length - 1)
         : destinations;
-    final mainItems = items.where((item) => !item.pinToBottom);
-    final bottomItems = items.where((item) => item.pinToBottom);
+    final mainItems = items.where((item) => !item.pinToBottom).toList();
+    final bottomItems = items.where((item) => item.pinToBottom).toList();
+    final groupCount =
+        mainItems.skip(1).where((item) => item.startsGroup).length +
+        (bottomItems.isEmpty ? 0 : 1);
+    final footerRows = widget.onSettings == null
+        ? 1.0
+        : 2.0 -
+              const Interval(
+                0.4,
+                1.0,
+                curve: Curves.easeOutCubic,
+              ).transform(widget.progress.clamp(0.0, 1.0));
+    const listBottom = 4.0;
+    const footerBottom = 12.0;
     final palette = Theme.of(context).colorScheme;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
@@ -1334,6 +1347,14 @@ class _SideBarState extends State<_SideBar>
                   _lastSize = constraints.biggest;
                   _scheduleSync(animate: false);
                 }
+                final rowHeight = widget.metrics.rowHeightFor(
+                  availableHeight:
+                      constraints.maxHeight -
+                      groupCount * _RailMetrics.groupSpacing -
+                      listBottom -
+                      footerBottom,
+                  rows: mainItems.length + bottomItems.length + footerRows,
+                );
                 return Stack(
                   key: _barKey,
                   fit: StackFit.expand,
@@ -1354,9 +1375,9 @@ class _SideBarState extends State<_SideBar>
                             controller: _scroll,
                             padding: EdgeInsets.fromLTRB(
                               _RailMetrics.horizontalPadding,
-                              widget.metrics.listTop,
+                              widget.metrics.listTop(rowHeight),
                               _RailMetrics.horizontalPadding,
-                              4,
+                              listBottom,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1371,6 +1392,7 @@ class _SideBarState extends State<_SideBar>
                                     destination: item,
                                     progress: widget.progress,
                                     metrics: widget.metrics,
+                                    rowHeight: rowHeight,
                                     itemKey: _keyFor(item.name),
                                   ),
                                 ],
@@ -1387,6 +1409,7 @@ class _SideBarState extends State<_SideBar>
                               destination: item,
                               progress: widget.progress,
                               metrics: widget.metrics,
+                              rowHeight: rowHeight,
                               itemKey: _keyFor(item.name),
                             ),
                           ),
@@ -1394,8 +1417,12 @@ class _SideBarState extends State<_SideBar>
                           const SizedBox(height: _RailMetrics.groupSpacing),
                         if (pinUser)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.only(
+                              bottom: footerBottom,
+                            ),
                             child: _UserSettingsFooter(
+                              rowHeight: rowHeight,
+                              rows: footerRows,
                               user: destinations.last,
                               userKey: _keyFor(destinations.last.name),
                               onSettings: widget.onSettings,
@@ -1480,12 +1507,16 @@ class _SideBarState extends State<_SideBar>
 
 class _UserSettingsFooter extends StatelessWidget {
   const _UserSettingsFooter({
+    required this.rowHeight,
+    required this.rows,
     required this.user,
     required this.userKey,
     required this.onSettings,
     required this.progress,
   });
 
+  final double rowHeight;
+  final double rows;
   final _RailDestination user;
   final GlobalKey userKey;
   final VoidCallback? onSettings;
@@ -1499,6 +1530,7 @@ class _UserSettingsFooter extends StatelessWidget {
         metrics.expandedWidth - 2 * _RailMetrics.horizontalPadding;
     final account = _RailItem(
       destination: user,
+      rowHeight: rowHeight,
       progress: progress,
       metrics: metrics,
       itemKey: userKey,
@@ -1514,13 +1546,7 @@ class _UserSettingsFooter extends StatelessWidget {
         child: account,
       );
     }
-    final rowHeight = metrics.itemHeight + _RailMetrics.itemGap * 2;
     final p = progress.clamp(0.0, 1.0);
-    final lift = const Interval(
-      0.4,
-      1.0,
-      curve: Curves.easeOutCubic,
-    ).transform(p);
     final settingsWidth = lerpDouble(metrics.iconWidth, metrics.itemHeight, p)!;
     final settings = _RailItem(
       destination: _RailDestination(
@@ -1531,6 +1557,7 @@ class _UserSettingsFooter extends StatelessWidget {
       ),
       progress: 0,
       metrics: metrics,
+      rowHeight: rowHeight,
       rotateOnHover: true,
     );
     return Padding(
@@ -1545,8 +1572,8 @@ class _UserSettingsFooter extends StatelessWidget {
             metrics.iconWidth,
             innerWidth - settingsWidth - 6,
           );
-          final footerHeight = rowHeight * (2 - lift);
-          final settingsTop = rowHeight * (1 - lift);
+          final footerHeight = rowHeight * rows;
+          final settingsTop = footerHeight - rowHeight;
           return SizedBox(
             height: footerHeight,
             child: Stack(
@@ -1647,15 +1674,23 @@ enum _RailMetrics {
   final double indicatorHeight;
 
   double get iconWidth => compactWidth - 2 * horizontalPadding;
-  double get listTop => this == desktop
-      ? DesktopTokens.headerTop +
-            (DesktopTokens.headerHeight - itemHeight) / 2 -
-            itemGap
-      : 4;
+  static const _headerCenter =
+      DesktopTokens.headerTop + DesktopTokens.headerHeight / 2;
+
+  double listTop(double rowHeight) =>
+      this == desktop ? _headerCenter - rowHeight / 2 : 4;
+
+  double rowHeightFor({required double availableHeight, required double rows}) {
+    final normal = itemHeight + itemGap * 2;
+    if (this != desktop) return normal;
+    final fitted = (availableHeight - _headerCenter) / (rows - 0.5);
+    return fitted.clamp(42.0 + itemGap * 2, normal);
+  }
 }
 
 class _RailItem extends StatefulWidget {
   const _RailItem({
+    required this.rowHeight,
     required this.destination,
     required this.progress,
     required this.metrics,
@@ -1664,6 +1699,7 @@ class _RailItem extends StatefulWidget {
     this.rotateOnHover = false,
   });
 
+  final double rowHeight;
   final _RailDestination destination;
   final double progress;
   final _RailMetrics metrics;
@@ -1779,7 +1815,8 @@ class _RailItemState extends State<_RailItem> {
       0.0,
       itemExpandedWidth - metrics.iconWidth - 12,
     );
-    return Padding(
+    return Container(
+      height: widget.rowHeight,
       padding: const EdgeInsets.symmetric(vertical: _RailMetrics.itemGap),
       child: Semantics(
         button: true,
@@ -1793,7 +1830,6 @@ class _RailItemState extends State<_RailItem> {
           child: AnimatedContainer(
             duration: colorDuration,
             curve: Curves.easeOutCubic,
-            height: metrics.itemHeight,
             decoration: ShapeDecoration(color: fillColor, shape: shape),
             child: Material(
               type: MaterialType.transparency,
