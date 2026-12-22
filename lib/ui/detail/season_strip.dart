@@ -22,7 +22,9 @@ class SeasonStrip extends StatefulWidget {
     required this.currentStatus,
     required this.collapsed,
     required this.onSelected,
+    this.padDetail = false,
   });
+  final bool padDetail;
   final bool collapsed;
   final List<DramaSeason> seasons;
   final String current;
@@ -82,10 +84,12 @@ class _SeasonStripState extends State<SeasonStrip> {
   }
 
   String _status(DramaSeason season, bool selected) {
-    if (selected) return widget.currentStatus;
-    final watched = widget.store.watched(season.drama.id);
-    if (watched != null && !watched.finished) {
-      return tr('看至第{0}集', [watched.episode]);
+    if (selected && !widget.padDetail) return widget.currentStatus;
+    if (!selected) {
+      final watched = widget.store.watched(season.drama.id);
+      if (watched != null && !watched.finished) {
+        return tr('看至第{0}集', [watched.episode]);
+      }
     }
     if (season.upcoming) return tr('待上线');
     return season.drama.episodes > 0
@@ -118,8 +122,64 @@ class _SeasonStripState extends State<SeasonStrip> {
     );
   }
 
+  Widget _seasonList() => ListView.separated(
+    controller: _scroll,
+    scrollDirection: Axis.horizontal,
+    padding: widget.padDetail
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    itemCount: widget.seasons.length,
+    separatorBuilder: (_, _) => const SizedBox(width: _gap),
+    itemBuilder: (context, index) =>
+        _card(context, widget.seasons[index], widget.onSelected),
+  );
+
+  Widget _padSection(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final hasDates = widget.seasons.any((season) => season.onlineLabel != null);
+    final cardHeight =
+        (hasDates ? 82.0 : 62.0) *
+        (scaler.scale(widget.tagSize) / widget.tagSize).clamp(
+          1.0,
+          double.infinity,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Row(
+          spacing: 10,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                tr('分季'),
+                style: TextStyle(
+                  fontSize: widget.sectionSize,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                tr('共 {0} 季', [widget.seasons.length]),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: cardHeight, child: _seasonList()),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.padDetail) return _padSection(context);
     final colors = Theme.of(context).colorScheme;
     final background = colors.surfaceContainerHighest.withValues(alpha: .55);
     final currentLabel = widget.seasons
@@ -180,19 +240,7 @@ class _SeasonStripState extends State<SeasonStrip> {
             ],
           ),
         ),
-        if (!widget.collapsed)
-          SizedBox(
-            height: 90,
-            child: ListView.separated(
-              controller: _scroll,
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              itemCount: widget.seasons.length,
-              separatorBuilder: (_, _) => const SizedBox(width: _gap),
-              itemBuilder: (context, index) =>
-                  _card(context, widget.seasons[index], widget.onSelected),
-            ),
-          ),
+        if (!widget.collapsed) SizedBox(height: 90, child: _seasonList()),
       ],
     );
     if (widget.collapsed) {
@@ -223,16 +271,22 @@ class _SeasonStripState extends State<SeasonStrip> {
   ) {
     final colors = Theme.of(context).colorScheme;
     final selected = season.drama.id == widget.current;
-    final foreground = selected ? colors.onPrimaryContainer : colors.onSurface;
+    final selectedColor = widget.padDetail
+        ? colors.primary
+        : colors.primaryContainer;
+    final onSelectedColor = widget.padDetail
+        ? colors.onPrimary
+        : colors.onPrimaryContainer;
+    final foreground = selected ? onSelectedColor : colors.onSurface;
     final muted = selected
-        ? colors.onPrimaryContainer.withValues(alpha: .8)
+        ? onSelectedColor.withValues(alpha: widget.padDetail ? .9 : .8)
         : colors.onSurfaceVariant;
     final status = _status(season, selected);
     final online = season.onlineLabel;
     return FocusRing(
       radius: 12,
       child: Material(
-        color: selected ? colors.primaryContainer : colors.surfaceContainer,
+        color: selected ? selectedColor : colors.surfaceContainer,
         shape: smoothShape(AppRadius.control),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -251,6 +305,9 @@ class _SeasonStripState extends State<SeasonStrip> {
                     Flexible(
                       child: Text(
                         season.label,
+                        semanticsLabel: selected && widget.padDetail
+                            ? '${season.label}，${tr('当前')}'
+                            : null,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -260,7 +317,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                         ),
                       ),
                     ),
-                    if (selected)
+                    if (selected && !widget.padDetail)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 5,
@@ -296,7 +353,9 @@ class _SeasonStripState extends State<SeasonStrip> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: widget.tagSize * .85,
-                      color: muted.withValues(alpha: .7),
+                      color: widget.padDetail
+                          ? muted
+                          : muted.withValues(alpha: .7),
                     ),
                   ),
               ],

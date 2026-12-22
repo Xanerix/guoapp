@@ -619,7 +619,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             poster = StaggerWave(wave: 0, child: poster);
           }
 
-          final stats = _buildStats(context, drama);
+          final stats = DetailMetadata.stats(context, drama);
           final tags = _buildTags(context, drama);
           final bodyWidth = math.min(
             820.0,
@@ -633,7 +633,10 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
               spacing: 10,
               children: [
                 StaggerWave(wave: 0, child: _buildTitleBlock(context, drama)),
-                StaggerWave(wave: 1, child: _buildMetaLine(context, drama)),
+                StaggerWave(
+                  wave: 1,
+                  child: DetailMetadata.summary(context, drama),
+                ),
                 if (stats != null) StaggerWave(wave: 1, child: stats),
                 StaggerWave(
                   wave: 2,
@@ -724,118 +727,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildMetaLine(BuildContext context, Drama drama) {
-    final colors = Theme.of(context).colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    final parts = [
-      SourceSite.byId(drama.source).name,
-      if (drama.category.isNotEmpty) drama.category,
-      if (drama.source == 'huangdou')
-        drama.vipStatus == null
-            ? tr('VIP 状态待补齐')
-            : drama.vip
-            ? tr('VIP 内容')
-            : tr('免费内容'),
-    ];
-    final sepColor = colors.onSurface.withValues(alpha: dark ? .28 : .26);
-    final baseStyle = TextStyle(
-      fontFamilyFallback: AppTheme.cjkFontFallback,
-      fontSize: 12.5,
-      height: 1.4,
-      leadingDistribution: TextLeadingDistribution.even,
-      color: dark
-          ? colors.onSurface.withValues(alpha: .78)
-          : colors.onSurfaceVariant,
-      fontFeatures: _tabularFigures,
-    );
-
-    InlineSpan separator() => WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: sepColor,
-            shape: const CircleBorder(),
-          ),
-          child: const SizedBox.square(dimension: 2.5),
-        ),
-      ),
-    );
-
-    final spans = <InlineSpan>[];
-    var needsSep = false;
-
-    if (drama.vip) {
-      spans.add(
-        const WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Padding(padding: EdgeInsets.only(right: 8), child: VipBadge()),
-        ),
-      );
-    }
-
-    if (drama.score.isNotEmpty) {
-      spans.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 3),
-            child: Icon(
-              Icons.star_rounded,
-              size: 14.5,
-              color: dark ? const Color(0xFFE2C07D) : const Color(0xFFD08700),
-            ),
-          ),
-        ),
-      );
-      spans.add(
-        TextSpan(
-          text: drama.score,
-          style: baseStyle.copyWith(
-            fontWeight: FontWeight.w600,
-            color: dark ? const Color(0xFFE2C07D) : const Color(0xFFB87400),
-          ),
-        ),
-      );
-      needsSep = true;
-    }
-
-    for (final part in parts) {
-      if (needsSep) spans.add(separator());
-      spans.add(TextSpan(text: part));
-      needsSep = true;
-    }
-
-    return Text.rich(
-      TextSpan(style: baseStyle, children: spans),
-      strutStyle: const StrutStyle(
-        fontSize: 12.5,
-        height: 1.4,
-        leadingDistribution: TextLeadingDistribution.even,
-        forceStrutHeight: true,
-      ),
-    );
-  }
-
-  Widget? _buildStats(BuildContext context, Drama drama) {
-    final stats = [
-      if (drama.onlineDate.isNotEmpty) tr('{0} 上线', [drama.onlineDate]),
-      if (drama.views.isNotEmpty && drama.views != '0')
-        tr('播放 {0}', [drama.views]),
-    ];
-    if (stats.isEmpty) return null;
-    final colors = Theme.of(context).colorScheme;
-    return Text(
-      stats.join(' · '),
-      style: TextStyle(
-        fontSize: 12,
-        color: colors.onSurfaceVariant,
-        fontFeatures: _tabularFigures,
-      ),
     );
   }
 
@@ -1399,6 +1290,120 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             style: labelStyle,
           ),
         ],
+      ),
+    );
+  }
+}
+
+abstract final class DetailMetadata {
+  static Widget summary(BuildContext context, Drama drama) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final parts = [
+      SourceSite.byId(drama.source).name,
+      if (drama.category.isNotEmpty) drama.category,
+      if (drama.source == 'huangdou')
+        drama.vipStatus == null
+            ? tr('VIP 状态待补齐')
+            : drama.vip
+            ? tr('VIP 内容')
+            : tr('免费内容'),
+    ];
+    final sepColor = colors.onSurface.withValues(alpha: dark ? .28 : .26);
+    final baseStyle = TextStyle(
+      fontFamilyFallback: AppTheme.cjkFontFallback,
+      fontSize: 12.5,
+      height: 1.4,
+      leadingDistribution: TextLeadingDistribution.even,
+      color: dark
+          ? colors.onSurface.withValues(alpha: .78)
+          : colors.onSurfaceVariant,
+      fontFeatures: _tabularFigures,
+    );
+
+    InlineSpan separator() => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: sepColor,
+            shape: const CircleBorder(),
+          ),
+          child: const SizedBox.square(dimension: 2.5),
+        ),
+      ),
+    );
+
+    final spans = <InlineSpan>[];
+    var needsSep = false;
+
+    if (drama.vip) {
+      spans.add(
+        const WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(padding: EdgeInsets.only(right: 8), child: VipBadge()),
+        ),
+      );
+    }
+
+    if (drama.score.isNotEmpty) {
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 3),
+            child: Icon(
+              Icons.star_rounded,
+              size: 14.5,
+              color: dark ? const Color(0xFFE2C07D) : const Color(0xFFD08700),
+            ),
+          ),
+        ),
+      );
+      spans.add(
+        TextSpan(
+          text: drama.score,
+          style: baseStyle.copyWith(
+            fontWeight: FontWeight.w600,
+            color: dark ? const Color(0xFFE2C07D) : const Color(0xFFB87400),
+          ),
+        ),
+      );
+      needsSep = true;
+    }
+
+    for (final part in parts) {
+      if (needsSep) spans.add(separator());
+      spans.add(TextSpan(text: part));
+      needsSep = true;
+    }
+
+    return Text.rich(
+      TextSpan(style: baseStyle, children: spans),
+      strutStyle: const StrutStyle(
+        fontSize: 12.5,
+        height: 1.4,
+        leadingDistribution: TextLeadingDistribution.even,
+        forceStrutHeight: true,
+      ),
+    );
+  }
+
+  static Widget? stats(BuildContext context, Drama drama) {
+    final stats = [
+      if (drama.onlineDate.isNotEmpty) tr('{0} 上线', [drama.onlineDate]),
+      if (drama.views.isNotEmpty && drama.views != '0')
+        tr('播放 {0}', [drama.views]),
+    ];
+    if (stats.isEmpty) return null;
+    final colors = Theme.of(context).colorScheme;
+    return Text(
+      stats.join(' · '),
+      style: TextStyle(
+        fontSize: 12,
+        color: colors.onSurfaceVariant,
+        fontFeatures: _tabularFigures,
       ),
     );
   }

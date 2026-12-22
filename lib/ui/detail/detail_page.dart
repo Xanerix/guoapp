@@ -858,8 +858,6 @@ class _DetailPageState extends State<DetailPage> {
           ],
         ),
         if (!inline) actions,
-        if (_stats(drama, m) case final stats?)
-          StaggerWave(wave: 1, child: stats),
         if (_tags(drama, m) case final tags?) StaggerWave(wave: 2, child: tags),
         if (drama.description.isNotEmpty)
           StaggerWave(wave: 3, child: _description(drama, m)),
@@ -996,7 +994,7 @@ class _DetailPageState extends State<DetailPage> {
         child: DramaCover(
           drama: drama,
           radius: m.coverRadius,
-          details: m != _phone || drama.vip || drama.badge.isNotEmpty,
+          details: m == _phone && (drama.vip || drama.badge.isNotEmpty),
         ),
       ),
     ),
@@ -1014,10 +1012,6 @@ class _DetailPageState extends State<DetailPage> {
       height: 1.5,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
-    final meta = [
-      SourceSite.byId(drama.source).name,
-      if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: spacing,
@@ -1049,8 +1043,17 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ],
         ),
-        if (m != _pad) ...[
-          if (m == _phone) Text(meta.join(' · '), style: sub(m.meta)),
+        if (m == _pad) ...[
+          DetailMetadata.summary(context, drama),
+          ?DetailMetadata.stats(context, drama),
+        ] else ...[
+          Text(
+            [
+              SourceSite.byId(drama.source).name,
+              if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
+            ].join(' · '),
+            style: sub(m.meta),
+          ),
           if (drama.score.isNotEmpty || drama.category.isNotEmpty)
             Wrap(
               spacing: 10,
@@ -1077,22 +1080,16 @@ class _DetailPageState extends State<DetailPage> {
                   Text(drama.category, style: sub(m.meta)),
               ],
             ),
-        ] else ...[
-          Text(meta.join(' · '), style: sub(m.meta)),
-          if (drama.score.isNotEmpty)
-            Text(tr('评分 {0}', [drama.score]), style: sub(m.meta)),
-          if (drama.category.isNotEmpty)
-            Text(drama.category, style: sub(m.meta)),
+          if (drama.source == 'huangdou')
+            Text(
+              drama.vipStatus == null
+                  ? tr('VIP 状态待补齐')
+                  : drama.vip
+                  ? tr('VIP 内容')
+                  : tr('免费内容'),
+              style: sub(m.tag),
+            ),
         ],
-        if (drama.source == 'huangdou')
-          Text(
-            drama.vipStatus == null
-                ? tr('VIP 状态待补齐')
-                : drama.vip
-                ? tr('VIP 内容')
-                : tr('免费内容'),
-            style: sub(m.tag),
-          ),
         ...trailing,
       ],
     );
@@ -1111,7 +1108,7 @@ class _DetailPageState extends State<DetailPage> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       spacing: m == _phone ? 8 : 12,
       children: [
-        _headline(details, m, spacing: 6),
+        _headline(details, m, spacing: m == _pad ? 10 : 6),
         if (showFollow)
           Wrap(
             spacing: 8,
@@ -1422,6 +1419,7 @@ class _DetailPageState extends State<DetailPage> {
     tagSize: m.tag,
     sectionSize: m.section,
     currentStatus: tr('正在浏览'),
+    padDetail: m == _pad,
     collapsed: false,
     onSelected: (season) => unawaited(_selectSeason(season)),
   );
