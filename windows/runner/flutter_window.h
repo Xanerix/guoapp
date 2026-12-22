@@ -50,6 +50,7 @@ class FlutterWindow : public Win32Window {
   void KeepMiniAspect(WPARAM edge, RECT* frame);
   flutter::EncodableValue WindowFrame();
   bool SetWindowFrame(const flutter::EncodableMap& args);
+  void ApplyMinimumTrackSize(HWND window, MINMAXINFO* info) const;
   bool SetBossKey(const flutter::EncodableMap* args);
   void ToggleHidden();
 
@@ -63,6 +64,8 @@ class FlutterWindow : public Win32Window {
   Microsoft::WRL::ComPtr<ITaskbarList2> taskbar_;
   bool fullscreen_ = false;
   bool restore_maximized_ = false;
+  double minimum_width_ = 0;
+  double minimum_height_ = 0;
   int child_resize_defer_depth_ = 0;
   bool deferred_child_resize_ = false;
   bool in_size_move_ = false;

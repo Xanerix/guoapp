@@ -273,11 +273,18 @@ void main() {
           ..dpr = 1.25;
         await w.fit(16 / 9, client: const Size(984, 760.8));
         expect(w.outer * w.dpr, const Size(1250, 742));
-        expect(w.writes.single.$2.height * w.dpr, closeTo(742.25, 1e-9));
+        expect(w.writes.last.$2.height * w.dpr, closeTo(742.25, 1e-9));
         await w.wide.restore();
         expect(w.outer, original);
-        expect(w.writes.last.$2.height * w.dpr, closeTo(1001.25, 1e-9));
-        expect(w.writes.map((call) => call.$1), ['size', 'size']);
+        expect(w.writes[2].$2.height * w.dpr, closeTo(1001.25, 1e-9));
+        expect(w.writes.map((call) => call.$1), [
+          'minimum',
+          'size',
+          'size',
+          'minimum',
+        ]);
+        expect(w.writes.first.$2.width, desktopMinimumSize.width);
+        expect(w.writes.last, ('minimum', desktopMinimumSize));
       },
     );
 

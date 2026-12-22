@@ -29,6 +29,17 @@ typedef IOSPictureInPicturePlayback = ({
 });
 
 const desktopMinimumSize = Size(960, 640);
+
+Future<void> setDesktopMinimumSize(Size size) {
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    return AppDevice.channel.invokeMethod<void>('setMinimumSize', {
+      'width': size.width,
+      'height': size.height,
+    });
+  }
+  return windowManager.setMinimumSize(size);
+}
+
 const _miniExtent = 480.0;
 const _miniTrayHintKey = 'miniTrayHintShown';
 

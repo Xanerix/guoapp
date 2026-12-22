@@ -56,15 +56,21 @@ Size? computeWideWindowSize({
 }
 
 class WideWindow {
-  WideWindow(this._window, {required this._inMiniWindow});
+  WideWindow(
+    this._window, {
+    required this._inMiniWindow,
+    Future<void> Function(Size size)? setMinimumSize,
+  }) : _setMinimumSize = setMinimumSize ?? _window.setMinimumSize;
 
   static final instance = WideWindow(
     windowManager,
     inMiniWindow: () => PictureInPicture.instance.window,
+    setMinimumSize: setDesktopMinimumSize,
   );
 
   final WindowManager _window;
   final bool Function() _inMiniWindow;
+  final Future<void> Function(Size size) _setMinimumSize;
   Future<void> _pending = Future.value();
   Size? _restoreSize;
   bool _relaxedMinimumSize = false;
@@ -106,10 +112,9 @@ class WideWindow {
     final size = _windows
         ? _windowsSize(target, devicePixelRatio)
         : Size(target.width.roundToDouble(), target.height.roundToDouble());
-    if (!_windows &&
-        (size.width < desktopMinimumSize.width ||
-            size.height < desktopMinimumSize.height)) {
-      await _window.setMinimumSize(
+    if (size.width < desktopMinimumSize.width ||
+        size.height < desktopMinimumSize.height) {
+      await _setMinimumSize(
         Size(
           math.min(desktopMinimumSize.width, size.width),
           math.min(desktopMinimumSize.height, size.height),
@@ -132,7 +137,7 @@ class WideWindow {
       );
     }
     if (_relaxedMinimumSize) {
-      if (!mini) await _window.setMinimumSize(desktopMinimumSize);
+      if (!mini) await _setMinimumSize(desktopMinimumSize);
       _relaxedMinimumSize = false;
     }
     _restoreSize = null;

@@ -47,6 +47,9 @@ Future<void> main() async {
     enablePortableData();
     if (portableDataPath == null) await migrateWindowsData();
     await windowManager.ensureInitialized();
+    try {
+      await setDesktopMinimumSize(desktopMinimumSize);
+    } catch (_) {}
     await rememberWindowFrame(rememberMaximized: true);
   }
   if (Platform.isMacOS || Platform.isLinux) {

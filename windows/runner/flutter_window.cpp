@@ -63,6 +63,18 @@ std::optional<int> IntArgument(const flutter::EncodableMap& args,
   return std::nullopt;
 }
 
+std::optional<double> DoubleArgument(const flutter::EncodableMap& args,
+                                     const char* key) {
+  const auto found = args.find(flutter::EncodableValue(key));
+  if (found == args.end()) return std::nullopt;
+  if (const auto* value = std::get_if<double>(&found->second)) return *value;
+  if (const auto* value = std::get_if<int32_t>(&found->second)) return *value;
+  if (const auto* value = std::get_if<int64_t>(&found->second)) {
+    return static_cast<double>(*value);
+  }
+  return std::nullopt;
+}
+
 bool BoolArgument(const flutter::EncodableMap& args, const char* key) {
   const auto found = args.find(flutter::EncodableValue(key));
   if (found == args.end()) return false;
@@ -190,6 +202,19 @@ bool FlutterWindow::OnCreate() {
             return;
           }
           EnterMiniWindow(*aspect, *args);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "setMinimumSize") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          const auto width = args ? DoubleArgument(*args, "width") : std::nullopt;
+          const auto height = args ? DoubleArgument(*args, "height") : std::nullopt;
+          if (!width || !height || !(*width >= 0) || !(*height >= 0)) {
+            result->Error("bad_args", "width and height are required");
+            return;
+          }
+          minimum_width_ = *width;
+          minimum_height_ = *height;
           result->Success();
           return;
         }
@@ -728,6 +753,22 @@ bool FlutterWindow::SetWindowFrame(const flutter::EncodableMap& args) {
   return true;
 }
 
+void FlutterWindow::ApplyMinimumTrackSize(HWND window, MINMAXINFO* info) const {
+  if (mini_ || minimum_width_ <= 0 || minimum_height_ <= 0) return;
+  const double scale = WindowScale(window);
+  LONG width = std::lround(minimum_width_ * scale);
+  LONG height = std::lround(minimum_height_ * scale);
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                     &monitor)) {
+    width = std::min(width, monitor.rcWork.right - monitor.rcWork.left);
+    height = std::min(height, monitor.rcWork.bottom - monitor.rcWork.top);
+  }
+  info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x, width);
+  info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y, height);
+}
+
 bool FlutterWindow::SetBossKey(const flutter::EncodableMap* args) {
   HWND window = GetHandle();
   UnregisterHotKey(window, kBossKeyId);
@@ -832,6 +873,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (resize_recovery_pending_) {
       ScheduleResizeRecovery();
     }
+  }
+
+  if (message == WM_GETMINMAXINFO) {
+    if (flutter_controller_) {
+      flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
+                                                    lparam);
+    }
+    ApplyMinimumTrackSize(hwnd, reinterpret_cast<MINMAXINFO*>(lparam));
+    return 0;
   }
 
   bool forward_to_plugins = true;
