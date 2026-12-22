@@ -4,6 +4,7 @@ abstract final class AppBreakpoints {
   static const expanded = 600.0;
   static const roomy = 840.0;
   static const wideSearch = 900.0;
+  static const desktopSideBar = 1080.0;
 }
 
 abstract final class DesktopTokens {

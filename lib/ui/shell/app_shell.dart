@@ -788,7 +788,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final window = AppScope.formFactorOf(context) == FormFactor.window;
     final destinations = _destinations(window);
     final roomy = AppScope.roomyOf(context);
-    final expanded = roomy && (window || widget.store.sideBarExpanded);
+    final expanded = window
+        ? AppScope.desktopSideBarOf(context)
+        : roomy && widget.store.sideBarExpanded;
     final bodyContent = Column(
       children: [
         Expanded(child: pages),

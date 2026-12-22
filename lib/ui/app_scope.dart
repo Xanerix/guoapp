@@ -18,7 +18,7 @@ bool get desktopPlatform => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-enum _Breakpoint { formFactor, roomy, wideSearch, playerRoomy }
+enum _Breakpoint { formFactor, roomy, wideSearch, playerRoomy, desktopSideBar }
 
 FormFactor _autoFormFactor(Size size) {
   if (desktopPlatform) {
@@ -43,6 +43,7 @@ class WindowBreakpoints extends StatelessWidget {
       roomy: size.width >= AppBreakpoints.roomy,
       wideSearch: size.width >= AppBreakpoints.wideSearch,
       playerRoomy: size.width - 32 >= AppBreakpoints.roomy,
+      desktopSideBar: size.width >= AppBreakpoints.desktopSideBar,
       child: child,
     );
   }
@@ -54,6 +55,7 @@ class _WindowBreakpointsModel extends InheritedModel<_Breakpoint> {
     required this.roomy,
     required this.wideSearch,
     required this.playerRoomy,
+    required this.desktopSideBar,
     required super.child,
   });
 
@@ -61,6 +63,7 @@ class _WindowBreakpointsModel extends InheritedModel<_Breakpoint> {
   final bool roomy;
   final bool wideSearch;
   final bool playerRoomy;
+  final bool desktopSideBar;
 
   static _WindowBreakpointsModel? maybeOf(
     BuildContext context,
@@ -75,7 +78,8 @@ class _WindowBreakpointsModel extends InheritedModel<_Breakpoint> {
       formFactor != oldWidget.formFactor ||
       roomy != oldWidget.roomy ||
       wideSearch != oldWidget.wideSearch ||
-      playerRoomy != oldWidget.playerRoomy;
+      playerRoomy != oldWidget.playerRoomy ||
+      desktopSideBar != oldWidget.desktopSideBar;
 
   @override
   bool updateShouldNotifyDependent(
@@ -88,6 +92,8 @@ class _WindowBreakpointsModel extends InheritedModel<_Breakpoint> {
         _Breakpoint.roomy => roomy != oldWidget.roomy,
         _Breakpoint.wideSearch => wideSearch != oldWidget.wideSearch,
         _Breakpoint.playerRoomy => playerRoomy != oldWidget.playerRoomy,
+        _Breakpoint.desktopSideBar =>
+          desktopSideBar != oldWidget.desktopSideBar,
       };
       if (changed) return true;
     }
@@ -149,6 +155,13 @@ class AppScope extends InheritedWidget {
         _Breakpoint.playerRoomy,
       )?.playerRoomy ??
       MediaQuery.sizeOf(context).width - 32 >= AppBreakpoints.roomy;
+
+  static bool desktopSideBarOf(BuildContext context) =>
+      _WindowBreakpointsModel.maybeOf(
+        context,
+        _Breakpoint.desktopSideBar,
+      )?.desktopSideBar ??
+      MediaQuery.sizeOf(context).width >= AppBreakpoints.desktopSideBar;
 
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
