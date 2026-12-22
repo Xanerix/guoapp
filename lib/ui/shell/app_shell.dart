@@ -1377,9 +1377,9 @@ class _SideBarState extends State<_SideBar>
                           child: SingleChildScrollView(
                             controller: _scroll,
                             padding: EdgeInsets.fromLTRB(
-                              _RailMetrics.horizontalPadding,
+                              widget.metrics.horizontalPadding,
                               widget.metrics.listTop(rowHeight),
-                              _RailMetrics.horizontalPadding,
+                              widget.metrics.horizontalPadding,
                               listBottom,
                             ),
                             child: Column(
@@ -1405,8 +1405,8 @@ class _SideBarState extends State<_SideBar>
                         ),
                         for (final item in bottomItems)
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: _RailMetrics.horizontalPadding,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: widget.metrics.horizontalPadding,
                             ),
                             child: _RailItem(
                               destination: item,
@@ -1529,8 +1529,7 @@ class _UserSettingsFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     const metrics = _RailMetrics.desktop;
     final open = onSettings;
-    final expandedInner =
-        metrics.expandedWidth - 2 * _RailMetrics.horizontalPadding;
+    final expandedInner = metrics.expandedWidth - 2 * metrics.horizontalPadding;
     final account = _RailItem(
       destination: user,
       rowHeight: rowHeight,
@@ -1543,9 +1542,7 @@ class _UserSettingsFooter extends StatelessWidget {
     );
     if (open == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: _RailMetrics.horizontalPadding,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: metrics.horizontalPadding),
         child: account,
       );
     }
@@ -1564,9 +1561,7 @@ class _UserSettingsFooter extends StatelessWidget {
       rotateOnHover: true,
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: _RailMetrics.horizontalPadding,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: metrics.horizontalPadding),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final innerWidth = constraints.maxWidth;
@@ -1614,11 +1609,11 @@ enum _RailMetrics {
     indicatorHeight: 18,
   ),
   tablet(
-    expandedWidth: 80,
-    compactWidth: 80,
-    itemHeight: 56,
-    iconSize: 24,
-    indicatorHeight: 20,
+    expandedWidth: 88,
+    compactWidth: 88,
+    itemHeight: 64,
+    iconSize: 26,
+    indicatorHeight: 22,
   );
 
   const _RailMetrics({
@@ -1629,7 +1624,6 @@ enum _RailMetrics {
     required this.indicatorHeight,
   });
 
-  static const double horizontalPadding = 12;
   static const double itemGap = 3;
   static const double groupSpacing = 20 - itemGap * 2;
   static const double indicatorWidth = 3;
@@ -1640,12 +1634,13 @@ enum _RailMetrics {
   final double iconSize;
   final double indicatorHeight;
 
+  double get horizontalPadding => this == tablet ? 8 : 12;
   double get iconWidth => compactWidth - 2 * horizontalPadding;
   static const _headerCenter =
       DesktopTokens.headerTop + DesktopTokens.headerHeight / 2;
 
   double listTop(double rowHeight) =>
-      (this == desktop ? _headerCenter : 40.0) - rowHeight / 2;
+      this == desktop ? _headerCenter - rowHeight / 2 : 26.0 - itemGap;
 
   double rowHeightFor({required double availableHeight, required double rows}) {
     final normal = itemHeight + itemGap * 2;
@@ -1779,7 +1774,7 @@ class _RailItemState extends State<_RailItem> {
                 child: Text(
                   destination.label,
                   maxLines: 1,
-                  style: theme.textTheme.labelSmall?.copyWith(
+                  style: theme.textTheme.labelMedium?.copyWith(
                     color: iconColor,
                     height: 1.25,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -1796,7 +1791,7 @@ class _RailItemState extends State<_RailItem> {
     ).transform(p);
     final itemExpandedWidth =
         widget.expandedWidth ??
-        (metrics.expandedWidth - 2 * _RailMetrics.horizontalPadding);
+        (metrics.expandedWidth - 2 * metrics.horizontalPadding);
     final labelWidth = math.max(
       0.0,
       itemExpandedWidth - metrics.iconWidth - 12,

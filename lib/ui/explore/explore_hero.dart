@@ -108,7 +108,7 @@ class ExploreHero extends StatelessWidget {
           width: 440,
           title: 26,
           meta: 14,
-          button: 44,
+          button: 48,
           detail: true,
         ),
         FormFactor.television => (
@@ -199,8 +199,14 @@ class ExploreHero extends StatelessWidget {
     final buttonText = Theme.of(context).textTheme.labelLarge;
     final television = AppScope.of(context).television;
     final muted = Colors.white.withValues(alpha: 0.78);
+    final pad = AppScope.formFactorOf(context) == FormFactor.pad;
     final buttonSize = Size(0, metrics.button);
-    final buttonFontSize = television ? 14 * k : metrics.meta;
+    final buttonFontSize = pad
+        ? 16.0
+        : television
+        ? 14 * k
+        : metrics.meta;
+    final buttonPadding = (pad ? 22 : 20) * k;
     final dimPrimary =
         television &&
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional &&
@@ -232,8 +238,13 @@ class ExploreHero extends StatelessWidget {
                   ? Colors.white
                   : colors.onPrimaryFixed,
               minimumSize: buttonSize,
-              padding: EdgeInsets.fromLTRB(14 * k, 0, 20 * k, 0),
-              iconSize: 18 * k,
+              padding: EdgeInsets.fromLTRB(
+                (pad ? 16 : 14) * k,
+                0,
+                buttonPadding,
+                0,
+              ),
+              iconSize: (pad ? 20 : 18) * k,
               textStyle: (buttonText ?? const TextStyle()).copyWith(
                 fontSize: buttonFontSize,
                 fontWeight: FontWeight.w700,
@@ -255,7 +266,7 @@ class ExploreHero extends StatelessWidget {
                 backgroundColor: Colors.white.withValues(alpha: 0.16),
                 foregroundColor: Colors.white,
                 minimumSize: buttonSize,
-                padding: EdgeInsets.symmetric(horizontal: 20 * k),
+                padding: EdgeInsets.symmetric(horizontal: buttonPadding),
                 textStyle: (buttonText ?? const TextStyle()).copyWith(
                   fontSize: buttonFontSize,
                 ),
