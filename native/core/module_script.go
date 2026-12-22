@@ -729,8 +729,24 @@ func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTe
 	if usePublicOnly {
 		reqCtx = withPublicNetworkOnly(reqCtx)
 	}
-	response, err := p.host.FetchText(reqCtx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
-		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
+	started := time.Now()
+	textRequest := TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
+		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors}
+	response, err := p.host.FetchText(reqCtx, textRequest)
+	if moduleTracer.Load() != nil {
+		method := "GET"
+		if textRequest.Body != nil {
+			method = "POST"
+		}
+		header := map[string]string{}
+		for name, value := range map[string]string{"Referer": request.Referer, "User-Agent": request.UserAgent, "Cookie": request.Cookie} {
+			if value != "" {
+				header[name] = value
+			}
+		}
+		traceModuleExchange(ModuleExchange{Module: p.module.manifest.ID, Method: method, URL: request.URL, Header: header,
+			Body: textRequest.Body, FinalURL: response.URL, ResponseBody: []byte(response.Body), Elapsed: time.Since(started), Err: err})
+	}
 	if err == nil && discoverySource {
 		p.recordDiscoveredURL("", response.URL)
 		if response.Body != "" {
@@ -753,6 +769,7 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 	}
 	noRedirect := request.NoRedirect && p.module.manifest.API >= 2
 	discoverySource := p.isDiscoverySource(request.URL)
+	started := time.Now()
 	response, err := p.host.Fetch(ctx, HTTPRequest{
 		Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
 		Body: body, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, Limit: request.Limit,
@@ -760,6 +777,11 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 		AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket, Direct: request.Direct,
 		PublicNetworkOnly: dynamic, ValidateRedirect: p.redirectValidator(),
 	})
+	if moduleTracer.Load() != nil {
+		traceModuleExchange(ModuleExchange{Module: p.module.manifest.ID, Method: request.Method, URL: request.URL, Header: request.Headers,
+			Body: body, Status: response.Status, FinalURL: response.URL, ResponseHeader: response.Header, ResponseBody: response.Body,
+			Elapsed: time.Since(started), Err: err})
+	}
 	if discoverySource {
 		p.recordDiscoveredResponse(request.URL, response, request.Binary)
 	}

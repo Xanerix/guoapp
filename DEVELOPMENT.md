@@ -118,7 +118,10 @@ Flutter 界面 + Go 原生核心。站源请求、解析、签名、缓存、下
   - 解析：`parseUrl(raw)`、`resolveUrl(base, ref)`（按 `base` 解析相对地址）、`parseHtml(text)`（返回 `{ tag, attrs, text, children }` 节点树）、`preserveIntegers(text)`（把 JSON 里超出安全范围的整数改成字符串，再交给 `JSON.parse`）。
   - 字节与加密：`utf8Encode`、`utf8Decode`、`hexEncode`、`hexDecode`、`base64Encode`、`base64Decode`、`md5`、`sha256`、`sha512`、`randomBytes(n)`、`aesCbcEncrypt(key, iv, data)`、`aesCbcDecrypt(key, iv, data)`（都不处理填充）、`aesGcmSeal(key, nonce, plain, aad)`、`aesGcmOpen(key, nonce, sealed, aad)`（校验失败抛错）、`ecdhP256KeyPair()`（返回 `{ privateKey, publicKey }`）、`ecdhP256(privateKey, publicKey)`、`hkdfSha256(secret, salt, info, length)`、`gzip(data)`、`gunzip(data)`（解压后上限 20MB）。字节用 `Uint8Array` 表示，输入也接受字符串（按 UTF-8）和数字数组。站点私有的签名算法写在模块里，JS 的 `BigInt` 足够快。
 - 并发：同一个模块会有多个互不共享变量的实例同时执行，跨调用的数据放进状态或缓存；读改写的过程用 `host.exclusive` 包起来，它不可重入，嵌套调用会抛错。
-- 调试：在 `native` 下执行 `go run ./cmd/moduletool <模块目录> <请求 JSON>`，在临时数据目录里加载该模块并依次执行请求，例如 `{"action":"catalog","source":"jsexample","page":1}`。
+- 调试：在 `native` 下执行 `go run ./cmd/moduletool [选项] <模块目录> <命令>`，真实访问站点。
+  - 命令：`search <关键词> [分类]`、`catalog [分类]`、`detail <剧 ID>`、`play <剧 ID> [集数]`（解析播放并试读开头，CENC 走解密地址），剧 ID 可省略站源前缀；也可以直接传一个或多个请求 JSON，例如 `{"action":"seasons","drama":{"id":"jsexample:1"}}`。
+  - 数据目录默认在用户缓存目录的 `guoapp-moduletool/<模块标识>`，跨次保留状态和缓存，避免每次重新注册设备；`-fresh` 清空后再跑，`-data <目录>` 指定位置。
+  - `-trace <目录>` 把模块的每个请求和响应（含请求头、请求体，嵌套 JSON 字符串会展开）各写成一个文件，`-raw` 输出完整 JSON，`-page` 指定页码。运行后会打印本次新增的诊断日志，失败时退出码为 1。
 - 运行环境不是浏览器也不是 Node：没有 `fetch`、`URL`、`Buffer`、`atob`、`TextEncoder` 这些全局对象。
 - 剧和分集的 ID 会写进用户的追剧、记录和下载，发布后不能改格式。
 
