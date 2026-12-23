@@ -27,7 +27,6 @@ Future<bool?> showDestructiveConfirmation(
             content: Text(message),
             actions: [
               FocusRing(
-                radius: 20,
                 child: TextButton(
                   autofocus: true,
                   onPressed: () => Navigator.pop(context, false),
@@ -35,7 +34,6 @@ Future<bool?> showDestructiveConfirmation(
                 ),
               ),
               FocusRing(
-                radius: 20,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: colors.error,

@@ -493,7 +493,6 @@ class FeedFooter extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       FocusRing(
-                        radius: 999,
                         child: TextButton(
                           onPressed: feed.hasMore
                               ? feed.loadMore
@@ -616,10 +615,7 @@ class _SkeletonTile extends StatelessWidget {
           widthFactor: width,
           heightFactor: .7,
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(4),
-            ),
+            decoration: ShapeDecoration(color: fill, shape: smoothShape(4)),
           ),
         ),
       ),

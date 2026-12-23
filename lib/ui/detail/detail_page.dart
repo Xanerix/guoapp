@@ -1768,7 +1768,6 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.of(context).pop(),
@@ -1946,7 +1945,6 @@ class _OtherFollowsDialogState extends State<_OtherFollowsDialog> {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: FilledButton(
             autofocus: followed != null && firstEnabled < 0,
             onPressed: () => Navigator.of(context).pop(),

@@ -118,7 +118,6 @@ class PlayerBindingsSettings extends StatelessWidget {
                     onPressed: bindings.isDefault ? null : resetAll,
                   )
                 : FocusRing(
-                    radius: 20,
                     child: OutlinedButton.icon(
                       onPressed: bindings.isDefault ? null : resetAll,
                       icon: const Icon(Icons.restore_rounded),

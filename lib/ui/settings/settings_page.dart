@@ -469,17 +469,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       final labelWidth = (englishActive ? 94 : 32) * scale;
                       final compact =
                           box.maxWidth < groups.length * (labelWidth + 52);
-                      final radius = BorderRadius.circular(AppRadius.item);
-                      final shape =
-                          AppScope.formFactorOf(context) == FormFactor.window
-                          ? smoothShape(AppRadius.item)
-                          : RoundedRectangleBorder(borderRadius: radius);
+                      final shape = smoothShape(AppRadius.item);
                       const inset = 4.0;
                       const weight = 2.0;
                       final scrollable =
                           box.maxWidth < groups.length * (labelWidth + 16);
                       return TabBar(
-                        splashBorderRadius: radius,
                         overlayColor: const WidgetStatePropertyAll(
                           Colors.transparent,
                         ),

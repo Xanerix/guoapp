@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../native_text_input.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 
 class FormTextField extends StatelessWidget {
   const FormTextField({
@@ -117,7 +118,7 @@ class _TelevisionTextFieldState extends State<_TelevisionTextField> {
         autofocus: _field.autofocus,
         canRequestFocus: _field.enabled,
         focusColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        customBorder: smoothShape(AppRadius.control),
         onTap: _field.enabled ? _edit : null,
         child: InputDecorator(
           decoration: _field.decoration.copyWith(enabled: _field.enabled),

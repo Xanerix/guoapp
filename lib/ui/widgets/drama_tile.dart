@@ -370,9 +370,9 @@ class ProgressPoster extends StatelessWidget {
           top: 8,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(6),
+              shape: smoothShape(AppRadius.tag),
             ),
             child: Text(
               tag,
@@ -391,9 +391,9 @@ class ProgressPoster extends StatelessWidget {
           top: 8,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: colors.primary,
-              borderRadius: BorderRadius.circular(6),
+              shape: smoothShape(AppRadius.tag),
             ),
             child: Text(
               badge,
@@ -409,8 +409,10 @@ class ProgressPoster extends StatelessWidget {
       if (television)
         const IgnorePointer(
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.all(Radius.circular(_coverRadius)),
+            decoration: ShapeDecoration(
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.all(Radius.circular(_coverRadius)),
+              ),
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
@@ -431,9 +433,9 @@ class ProgressPoster extends StatelessWidget {
               child: Container(
                 key: const ValueKey('poster-corner-badge'),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: Colors.black.withValues(alpha: 0.68),
-                  borderRadius: BorderRadius.circular(6),
+                  shape: smoothShape(AppRadius.tag),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

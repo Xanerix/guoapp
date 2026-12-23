@@ -737,9 +737,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                     tooltip: tr('全屏'),
                     style: IconButton.styleFrom(
                       backgroundColor: Colors.white.withValues(alpha: .14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      shape: smoothShape(AppRadius.control),
                     ),
                   ),
                 ),
@@ -877,9 +875,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: Colors.black.withValues(alpha: .72),
-                        borderRadius: BorderRadius.circular(12),
+                        shape: smoothShape(AppRadius.control),
                       ),
                       child: Text(
                         _hint,
@@ -899,7 +897,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
             right: right + 12,
             child: Material(
               color: const Color(0xE6322424),
-              borderRadius: BorderRadius.circular(10),
+              shape: smoothShape(10),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
                 child: Row(
@@ -982,9 +980,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
 
   Widget _seekBubble(double value) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-    decoration: BoxDecoration(
+    decoration: ShapeDecoration(
       color: Colors.black.withValues(alpha: .5),
-      borderRadius: BorderRadius.circular(12),
+      shape: smoothShape(AppRadius.control),
     ),
     child: Text.rich(
       TextSpan(
@@ -1093,7 +1091,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     final status = _status(drama);
     return Material(
       color: Colors.white.withValues(alpha: .14),
-      borderRadius: BorderRadius.circular(12),
+      shape: smoothShape(AppRadius.control),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: _openEpisodes,
@@ -1325,7 +1323,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Material(
         color: colors.surfaceContainerHighest.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(12),
+        shape: smoothShape(AppRadius.control),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
@@ -1414,7 +1412,7 @@ class SeasonSheet extends StatelessWidget {
                   color: current
                       ? colors.primaryContainer
                       : colors.surfaceContainerHighest.withValues(alpha: .55),
-                  borderRadius: BorderRadius.circular(14),
+                  shape: smoothShape(AppRadius.item),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: current

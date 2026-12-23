@@ -592,10 +592,12 @@ class _ModePreview extends StatelessWidget {
       builder: (context, box) => Container(
         height: (box.maxWidth * .46).clamp(54.0, 120.0),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
+        decoration: ShapeDecoration(
+          shape: smoothShape(
+            10,
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
           ),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -820,10 +822,12 @@ class _DockPreview extends StatelessWidget {
     return Container(
       height: 116,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
+        shape: smoothShape(
+          AppRadius.item,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -837,9 +841,11 @@ class _DockPreview extends StatelessWidget {
                 for (final palette in cards)
                   Expanded(
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(10),
+                      decoration: ShapeDecoration(
+                        shape: const RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(10),
+                          ),
                         ),
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
@@ -891,10 +897,9 @@ class _DockStylePreview extends StatelessWidget {
     return Container(
       height: 54,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
+        shape: smoothShape(10, side: BorderSide(color: colors.outlineVariant)),
       ),
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -1126,10 +1131,14 @@ class _HeaderPreview extends StatelessWidget {
           for (final palette in cards)
             Expanded(
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: frosted
-                      ? const BorderRadius.vertical(bottom: Radius.circular(10))
-                      : BorderRadius.circular(10),
+                decoration: ShapeDecoration(
+                  shape: frosted
+                      ? const RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.vertical(
+                            bottom: Radius.circular(10),
+                          ),
+                        )
+                      : smoothShape(10),
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -1167,10 +1176,12 @@ class _HeaderPreview extends StatelessWidget {
     return Container(
       height: 124,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
+        shape: smoothShape(
+          AppRadius.item,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
       ),
       child: frosted
           ? Stack(

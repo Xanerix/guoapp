@@ -268,7 +268,6 @@ class _EpisodeGridState extends State<EpisodeGrid> {
               const Duration(milliseconds: 130),
             ),
           ),
-          borderRadius: BorderRadius.circular(DesktopTokens.controlRadius),
           shape: smoothShape(AppRadius.control),
           menuPadding: const EdgeInsets.all(4),
           onSelected: _jumpToRange,
@@ -345,7 +344,12 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                 ),
               ),
               if (!widget.selecting && _episodes.length > _rangeSize)
-                _rangeMenu(context),
+                Material(
+                  type: MaterialType.transparency,
+                  shape: smoothShape(DesktopTokens.controlRadius),
+                  clipBehavior: Clip.antiAlias,
+                  child: _rangeMenu(context),
+                ),
             ],
           ),
         ),
@@ -549,7 +553,12 @@ class _EpisodeCell extends StatelessWidget {
         : watched || marker != null
         ? colors.onSurfaceVariant
         : colors.onSurface;
-    final radius = BorderRadius.circular(12);
+    final shape = smoothShape(
+      AppRadius.control,
+      side: selected == true
+          ? BorderSide(color: colors.primary, width: 2)
+          : BorderSide.none,
+    );
     final style = TextStyle(
       fontSize: 15,
       fontWeight: current ? FontWeight.w700 : FontWeight.w500,
@@ -615,11 +624,13 @@ class _EpisodeCell extends StatelessWidget {
                     right: 0,
                     top: 0,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: vipGold,
-                        borderRadius: BorderRadius.only(
-                          topRight: Radius.circular(12),
-                          bottomLeft: Radius.circular(6),
+                        shape: RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.only(
+                            topRight: Radius.circular(AppRadius.control),
+                            bottomLeft: Radius.circular(AppRadius.tag),
+                          ),
                         ),
                       ),
                       child: Padding(
@@ -653,15 +664,9 @@ class _EpisodeCell extends StatelessWidget {
       ].join(tr('，')),
       excludeSemantics: true,
       child: Ink(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: radius,
-          border: selected == true
-              ? Border.all(color: colors.primary, width: 2)
-              : null,
-        ),
+        decoration: ShapeDecoration(color: background, shape: shape),
         child: InkWell(
-          borderRadius: radius,
+          customBorder: shape,
           overlayColor: AppTheme.overlay(foreground),
           onTap: onPressed,
           child: body,

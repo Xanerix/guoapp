@@ -227,7 +227,6 @@ class SectionHeader extends StatelessWidget {
           ),
           if (action != null)
             FocusRing(
-              radius: 999,
               child: TextButton(onPressed: onAction, child: Text(action!)),
             ),
         ],

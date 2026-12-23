@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 import 'translated_text.dart';
 
@@ -238,7 +239,6 @@ class _ChoicePanel<T> extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: FocusRing(
-                radius: 999,
                 child: TextButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
@@ -277,8 +277,8 @@ class _ChoiceCell<T> extends StatelessWidget {
       radius: radius,
       child: Material(
         color: selected ? colors.secondaryContainer : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radius),
+        shape: smoothShape(
+          radius,
           side: selected
               ? BorderSide.none
               : BorderSide(color: colors.outlineVariant),
@@ -361,10 +361,7 @@ class _AnchoredRoute<T> extends PopupRoute<T> {
     final panel = Material(
       color: colors.surfaceContainerHigh,
       elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
+      shape: smoothShape(16, side: BorderSide(color: colors.outlineVariant)),
       clipBehavior: Clip.antiAlias,
       child: Builder(builder: builder),
     );

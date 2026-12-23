@@ -311,7 +311,6 @@ class _ModulesPageState extends State<ModulesPage>
         content: Text(message),
         actions: [
           FocusRing(
-            radius: 20,
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context, false),
@@ -319,7 +318,6 @@ class _ModulesPageState extends State<ModulesPage>
             ),
           ),
           FocusRing(
-            radius: 20,
             child: FilledButton(
               onPressed: () => Navigator.pop(context, true),
               child: Text(tr('卸载')),
@@ -1326,7 +1324,6 @@ class _InstalledCard extends StatelessWidget {
           : [
               if (update != null) ...[
                 FocusRing(
-                  radius: 20,
                   child: FilledButton.tonalIcon(
                     style: _cardButton(colors, primary: true),
                     onPressed: onUpdate,
@@ -1335,7 +1332,6 @@ class _InstalledCard extends StatelessWidget {
                   ),
                 ),
                 FocusRing(
-                  radius: 20,
                   child: IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
                     tooltip: tr('卸载'),
@@ -1345,7 +1341,6 @@ class _InstalledCard extends StatelessWidget {
                 ),
               ] else
                 FocusRing(
-                  radius: 20,
                   child: FilledButton.tonalIcon(
                     style: _cardButton(colors),
                     onPressed: onUninstall,
@@ -1392,7 +1387,6 @@ class _IndexCard extends StatelessWidget {
               child: Text(tr('安装')),
             )
           : FocusRing(
-              radius: 20,
               child: FilledButton.tonalIcon(
                 style: _cardButton(colors, primary: true),
                 onPressed: onInstall,
@@ -1422,11 +1416,7 @@ class _ModuleTitle extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: ShapeDecoration(
             color: colors.errorContainer,
-            shape: AppScope.formFactorOf(context) == FormFactor.window
-                ? smoothShape(AppRadius.tag)
-                : RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                  ),
+            shape: smoothShape(AppRadius.tag),
           ),
           child: Text(
             tr('限制级'),
@@ -1633,7 +1623,7 @@ class _FoldedText extends StatelessWidget {
         scale: 1,
         child: InkWell(
           focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          customBorder: smoothShape(8),
           onTap: () => showDialog<void>(
             context: context,
             builder: (_) => _FullTextDialog(text),
@@ -1714,7 +1704,6 @@ class _ModuleDialog extends StatelessWidget {
     actions: [
       if (install) ...[
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
@@ -1722,7 +1711,6 @@ class _ModuleDialog extends StatelessWidget {
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(module.installed ? tr('更新') : tr('安装')),
@@ -1730,7 +1718,6 @@ class _ModuleDialog extends StatelessWidget {
         ),
       ] else
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context),
@@ -1787,7 +1774,6 @@ class _ModuleMenu extends StatelessWidget {
           ),
         if (update != null)
           FocusRing(
-            radius: 20,
             child: FilledButton.tonalIcon(
               onPressed: onUpdate,
               icon: const Icon(Icons.cloud_upload_outlined),
@@ -1795,7 +1781,6 @@ class _ModuleMenu extends StatelessWidget {
             ),
           ),
         FocusRing(
-          radius: 20,
           child: FilledButton.tonalIcon(
             autofocus: toggle == null,
             onPressed: onUninstall,
@@ -1804,7 +1789,6 @@ class _ModuleMenu extends StatelessWidget {
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton.tonalIcon(
             autofocus: true,
             onPressed: toggle == null ? null : () => toggle(!enabled),
@@ -1851,14 +1835,12 @@ class _AddressDialogState extends State<_AddressDialog> {
     ),
     actions: [
       FocusRing(
-        radius: 20,
         child: TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(tr('取消')),
         ),
       ),
       FocusRing(
-        radius: 20,
         child: FilledButton(onPressed: _submit, child: Text(tr('下一步'))),
       ),
     ],

@@ -102,11 +102,7 @@ class FollowPill extends StatelessWidget {
               ? MaterialTapTargetSize.shrinkWrap
               : null,
           padding: EdgeInsets.fromLTRB(height / 4, 0, height * 0.35, 0),
-          shape: desktopToolbar || detail
-              ? smoothShape(corner)
-              : RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(corner),
-                ),
+          shape: smoothShape(corner),
           splashFactory: desktopToolbar ? NoSplash.splashFactory : null,
           iconSize: height * 0.45,
           textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(

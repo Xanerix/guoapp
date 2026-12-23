@@ -9,6 +9,7 @@ import '../../cover_loader.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../cover_blur.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 
 const vipGold = Color(0xFFF6C86B);
@@ -20,9 +21,9 @@ class VipBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-    decoration: BoxDecoration(
+    decoration: ShapeDecoration(
       color: vipGold,
-      borderRadius: BorderRadius.circular(6),
+      shape: smoothShape(AppRadius.tag),
     ),
     child: const Text(
       'VIP',
@@ -189,13 +190,15 @@ class RankBadge extends StatelessWidget {
       height: 26,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: !top
             ? const Color(0x8C000000)
             : theme.brightness == Brightness.dark
             ? theme.colorScheme.inversePrimary
             : theme.colorScheme.primary,
-        borderRadius: const BorderRadius.only(bottomRight: Radius.circular(10)),
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.only(bottomRight: Radius.circular(10)),
+        ),
       ),
       child: Text(
         '$rank',

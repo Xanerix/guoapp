@@ -82,7 +82,6 @@ class _UnlockPageState extends State<UnlockPage> {
                     )
                   else ...[
                     FocusRing(
-                      radius: 24,
                       child: FilledButton(
                         autofocus: true,
                         style: _buttonStyle,
@@ -94,7 +93,6 @@ class _UnlockPageState extends State<UnlockPage> {
                       ),
                     ),
                     FocusRing(
-                      radius: 24,
                       child: OutlinedButton(
                         style: _buttonStyle,
                         onPressed: _busy
@@ -104,7 +102,6 @@ class _UnlockPageState extends State<UnlockPage> {
                       ),
                     ),
                     FocusRing(
-                      radius: 24,
                       child: TextButton(
                         style: _buttonStyle,
                         onPressed: _busy

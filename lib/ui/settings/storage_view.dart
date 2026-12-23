@@ -287,7 +287,6 @@ class _StorageViewState extends State<StorageView> {
                       ),
                     )
                   : FocusRing(
-                      radius: 999,
                       child: IconButton(
                         tooltip: tr('复制路径'),
                         onPressed: () =>

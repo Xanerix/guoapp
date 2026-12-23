@@ -6,6 +6,7 @@ import '../app_build.dart';
 import '../app_language.dart';
 import '../local_store.dart';
 import 'app_scope.dart';
+import 'theme/app_theme.dart';
 import 'widgets/focus_ring.dart';
 
 const termsVersion = 2;
@@ -140,7 +141,7 @@ class _TermsPageState extends State<TermsPage> {
                         scale: 1,
                         child: Material(
                           color: theme.colorScheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(18),
+                          shape: smoothShape(18),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
                             autofocus: television && index == 0,
@@ -191,7 +192,6 @@ class _TermsPageState extends State<TermsPage> {
                     ),
                   const SizedBox(height: 8),
                   FocusRing(
-                    radius: 24,
                     child: FilledButton(
                       style: const ButtonStyle(
                         minimumSize: WidgetStatePropertyAll(

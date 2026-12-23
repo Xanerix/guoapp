@@ -1457,7 +1457,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
           children: [
             for (final value in values)
               InkWell(
-                borderRadius: BorderRadius.circular(8),
+                customBorder: smoothShape(8),
                 hoverColor: Colors.white.withValues(alpha: .14),
                 onTap: () => onSelected(value),
                 child: Container(
@@ -1556,11 +1556,11 @@ class PlayerSurfaceState extends State<PlayerSurface> {
                             horizontal: 16,
                             vertical: 10,
                           ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: Colors.black.withValues(
                         alpha: boosting ? .6 : .72,
                       ),
-                      borderRadius: BorderRadius.circular(boosting ? 10 : 12),
+                      shape: smoothShape(boosting ? 10 : 12),
                     ),
                     child: Text(
                       text,
@@ -1585,7 +1585,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
       alignment: Alignment.topCenter,
       child: Material(
         color: const Color(0xE6322424),
-        borderRadius: BorderRadius.circular(10),
+        shape: smoothShape(10),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
           child: Row(

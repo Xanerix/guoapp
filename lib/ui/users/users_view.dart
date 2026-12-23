@@ -496,7 +496,6 @@ class UsersView extends StatelessWidget {
                         : () => switchToProfile(context, store, profile),
                     trailing: admin
                         ? FocusRing(
-                            radius: 20,
                             child: IconButton(
                               tooltip: tr('编辑 {0}', [profile.name]),
                               onPressed: () => _edit(context, profile),

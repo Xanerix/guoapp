@@ -145,14 +145,12 @@ Future<_UpdateChoice?> _askUpdate(
           if (hasDirect) (_UpdateChoice.download, tr('GitHub 发布页')),
         ])
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: () => Navigator.pop(dialogContext, choice),
               child: Text(label),
             ),
           ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             autofocus: true,
             onPressed: () => Navigator.pop(

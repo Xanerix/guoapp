@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 
 enum BarAppearance { standard, plain, accent }
@@ -25,7 +26,7 @@ class BarButton extends StatelessWidget {
     final standard = appearance == BarAppearance.standard;
     final accent = appearance == BarAppearance.accent;
     return FocusRing(
-      radius: 999,
+      radius: standard ? AppRadius.control : 999,
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,

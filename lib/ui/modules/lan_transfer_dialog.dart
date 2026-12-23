@@ -7,6 +7,7 @@ import 'package:qr/qr.dart';
 import '../../app_language.dart';
 import '../../lan_module_server.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 
 Future<LanModulePayload?> showLanTransferDialog(BuildContext context) =>
@@ -89,9 +90,9 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
     } else {
       final qr = Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          shape: smoothShape(AppRadius.control),
         ),
         child: _QrCodeView(data: currentUrl, size: television ? 200 : 180),
       );
@@ -143,7 +144,6 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
       actions: [
         if (urls.length > 1)
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: _nextAddress,
               child: Text(
@@ -152,7 +152,6 @@ class _LanTransferDialogState extends State<_LanTransferDialog> {
             ),
           ),
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context),

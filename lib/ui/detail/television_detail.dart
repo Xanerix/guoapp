@@ -9,6 +9,7 @@ import '../../content_translation.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../theme/app_theme.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/translated_text.dart';
 import 'poster_glow.dart';
@@ -571,9 +572,9 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         Align(
           alignment: Alignment.topLeft,
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: const [
+            decoration: ShapeDecoration(
+              shape: smoothShape(10),
+              shadows: const [
                 BoxShadow(
                   color: Color(0x73000000),
                   blurRadius: 30,
@@ -634,9 +635,9 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                     children: [
                       for (final tag in drama.tags.take(12))
                         DecoratedBox(
-                          decoration: BoxDecoration(
+                          decoration: ShapeDecoration(
                             color: Colors.white.withValues(alpha: .08),
-                            borderRadius: BorderRadius.circular(4),
+                            shape: smoothShape(4),
                           ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -1033,10 +1034,12 @@ class _Surface extends StatelessWidget {
       scale: focused ? scale : 1,
       duration: _focusDuration,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: focused ? Colors.white : color,
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: focused ? _focusShadow : null,
+          shape: radius == height / 2
+              ? const StadiumBorder()
+              : smoothShape(radius),
+          shadows: focused ? _focusShadow : null,
         ),
         child: SizedBox(
           height: height,

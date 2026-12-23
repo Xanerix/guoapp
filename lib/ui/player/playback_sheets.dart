@@ -547,7 +547,7 @@ class _Choice extends StatelessWidget {
       enabled: onSelected != null,
       child: Material(
         color: selected ? colors.primary : colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        shape: smoothShape(AppRadius.control),
         clipBehavior: Clip.antiAlias,
         animationDuration: Duration.zero,
         child: InkWell(

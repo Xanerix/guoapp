@@ -208,7 +208,6 @@ class BatchInstallDialog extends StatelessWidget {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
@@ -216,7 +215,6 @@ class BatchInstallDialog extends StatelessWidget {
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(tr('全部安装')),

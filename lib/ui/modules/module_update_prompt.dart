@@ -80,14 +80,12 @@ Future<void> checkModuleUpdatesAtStartup(
           (_ModuleUpdateChoice.later, tr('稍后')),
         ])
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: () => Navigator.pop(dialog, choice),
               child: Text(label),
             ),
           ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             autofocus: true,
             onPressed: () => Navigator.pop(dialog, _ModuleUpdateChoice.update),

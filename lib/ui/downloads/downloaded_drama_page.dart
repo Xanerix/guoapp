@@ -22,6 +22,7 @@ import '../detail/detail_page.dart';
 import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
@@ -267,7 +268,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
           ),
           actions: [
             FocusRing(
-              radius: 20,
               child: TextButton(
                 onPressed: () => stopped = true,
                 child: Text(tr('停止')),
@@ -393,7 +393,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
 
   Widget _textButton(String label, VoidCallback? onPressed, {IconData? icon}) =>
       FocusRing(
-        radius: 20,
         child: icon == null
             ? TextButton(onPressed: onPressed, child: Text(label))
             : TextButton.icon(
@@ -432,7 +431,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     Set<String> selection, {
     bool compact = false,
   }) => FocusRing(
-    radius: 20,
     child: FilledButton.tonalIcon(
       style: compact
           ? FilledButton.styleFrom(
@@ -452,7 +450,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     Set<String> selection, {
     bool compact = false,
   }) => FocusRing(
-    radius: 20,
     child: FilledButton.tonalIcon(
       style: compact
           ? FilledButton.styleFrom(
@@ -472,7 +469,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     Set<String> selection, {
     bool compact = false,
   }) => FocusRing(
-    radius: 20,
     child: FilledButton.tonalIcon(
       style: compact
           ? FilledButton.styleFrom(
@@ -494,7 +490,6 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   }) {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
-      radius: 20,
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: colors.error,
@@ -740,7 +735,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
           padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
           child: Material(
             color: colors.secondaryContainer,
-            borderRadius: BorderRadius.circular(12),
+            shape: smoothShape(AppRadius.control),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
               child: Row(
@@ -1098,7 +1093,6 @@ class _FillDialog extends StatelessWidget {
     DownloadFill? result,
     bool primary = false,
   }) => FocusRing(
-    radius: 20,
     child: primary
         ? FilledButton(
             onPressed: () => Navigator.pop(context, result),
@@ -1212,8 +1206,8 @@ class _EpisodeCard extends StatelessWidget {
         radius: 14,
         child: Material(
           color: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          shape: smoothShape(
+            AppRadius.item,
             side: selected == true
                 ? BorderSide(color: colors.primary, width: 2)
                 : BorderSide.none,

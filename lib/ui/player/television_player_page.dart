@@ -9,6 +9,7 @@ import '../../drama_skip_range.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'danmaku_overlay.dart';
@@ -1023,10 +1024,10 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                       horizontal: 12,
                       vertical: 4,
                     ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: const [
+                      shape: smoothShape(8),
+                      shadows: const [
                         BoxShadow(
                           color: Color(0x59000000),
                           blurRadius: 14,
@@ -1241,10 +1242,10 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     };
     return Container(
       padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: const Color(0xF018181A),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
+        shape: smoothShape(16),
+        shadows: const [
           BoxShadow(
             color: Color(0x80000000),
             blurRadius: 32,
@@ -1277,7 +1278,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                     child: InkWell(
                       focusNode: _options[index],
                       onTap: () => _pick(menu, value),
-                      borderRadius: BorderRadius.circular(10),
+                      customBorder: smoothShape(10),
                       focusColor: Colors.transparent,
                       hoverColor: Colors.transparent,
                       highlightColor: Colors.transparent,
@@ -1285,9 +1286,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                       child: Container(
                         height: 44,
                         padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
-                        decoration: BoxDecoration(
+                        decoration: ShapeDecoration(
                           color: focused ? colors.primary : null,
-                          borderRadius: BorderRadius.circular(10),
+                          shape: smoothShape(10),
                         ),
                         child: Row(
                           spacing: 8,
@@ -1349,10 +1350,10 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         return Container(
           width: 396,
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: const Color(0xF018181A),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: const [
+            shape: smoothShape(16),
+            shadows: const [
               BoxShadow(
                 color: Color(0x80000000),
                 blurRadius: 32,
@@ -1418,7 +1419,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                         child: InkWell(
                           focusNode: _options[index],
                           onTap: () => _pick(_Menu.skip, item),
-                          borderRadius: BorderRadius.circular(10),
+                          customBorder: smoothShape(10),
                           focusColor: Colors.transparent,
                           hoverColor: Colors.transparent,
                           highlightColor: Colors.transparent,
@@ -1426,11 +1427,11 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                           child: Container(
                             height: 44,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
+                            decoration: ShapeDecoration(
                               color: focused
                                   ? colors.primary
                                   : Colors.white.withValues(alpha: .06),
-                              borderRadius: BorderRadius.circular(10),
+                              shape: smoothShape(10),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -1486,7 +1487,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                       child: InkWell(
                         focusNode: _options[index],
                         onTap: () => _pick(_Menu.skip, item),
-                        borderRadius: BorderRadius.circular(10),
+                        customBorder: smoothShape(10),
                         focusColor: Colors.transparent,
                         hoverColor: Colors.transparent,
                         highlightColor: Colors.transparent,
@@ -1496,11 +1497,11 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                             horizontal: 12,
                             vertical: 10,
                           ),
-                          decoration: BoxDecoration(
+                          decoration: ShapeDecoration(
                             color: focused
                                 ? colors.primary
                                 : Colors.white.withValues(alpha: .06),
-                            borderRadius: BorderRadius.circular(10),
+                            shape: smoothShape(10),
                           ),
                           child: Row(
                             spacing: 10,
@@ -1599,9 +1600,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       alignment: Alignment.topCenter,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: const Color(0xE6322424),
-          borderRadius: BorderRadius.circular(12),
+          shape: smoothShape(AppRadius.control),
         ),
         child: Text(
           warning,

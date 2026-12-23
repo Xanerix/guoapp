@@ -562,7 +562,6 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
       actions: [
         if (widget.hasExisting && !widget.fromLan)
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: _testing
                   ? null
@@ -575,21 +574,18 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
             ),
           ),
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: _testing ? null : _test,
             child: Text(_testing ? tr('测试中…') : tr('测试连接')),
           ),
         ),
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: _testing ? null : () => Navigator.pop(context),
             child: Text(tr('取消')),
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             autofocus: widget.fromLan,
             onPressed: _testing ? null : _save,

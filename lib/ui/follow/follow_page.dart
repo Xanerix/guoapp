@@ -271,7 +271,6 @@ class _FollowPageState extends State<FollowPage> {
     IconData? icon,
     FocusNode? focusNode,
   }) => FocusRing(
-    radius: 20,
     child: icon == null
         ? TextButton(
             focusNode: focusNode,
@@ -299,7 +298,6 @@ class _FollowPageState extends State<FollowPage> {
           ? tr('检查中 {0}/{1}', [updater.manualCompleted, total])
           : tr('检查中');
       return FocusRing(
-        radius: 20,
         child: TextButton.icon(
           focusNode: _refreshButton,
           onPressed: updater.cancelRefresh,
@@ -369,7 +367,6 @@ class _FollowPageState extends State<FollowPage> {
       );
     }
     return FocusRing(
-      radius: 20,
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: colors.error,

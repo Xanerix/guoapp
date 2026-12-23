@@ -480,7 +480,7 @@ class _UserCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final profile = store.profile;
     return FocusRing(
-      radius: 20,
+      radius: AppRadius.card,
       child: Material(
         color: colors.surfaceContainer,
         shape: smoothShape(AppRadius.card),
@@ -553,7 +553,7 @@ class _AllHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
-      radius: 12,
+      radius: AppRadius.item,
       child: Material(
         color: colors.surfaceContainer,
         shape: smoothShape(AppRadius.item),
@@ -619,7 +619,7 @@ class _TelevisionEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
-      radius: 20,
+      radius: AppRadius.card,
       scale: 1,
       child: Material(
         color: colors.surfaceContainer,

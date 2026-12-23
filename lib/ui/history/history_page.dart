@@ -190,7 +190,6 @@ class _HistoryPageState extends State<HistoryPage> {
     IconData? icon,
     FocusNode? focusNode,
   }) => FocusRing(
-    radius: 20,
     child: icon == null
         ? TextButton(
             focusNode: focusNode,
@@ -237,7 +236,6 @@ class _HistoryPageState extends State<HistoryPage> {
     final colors = Theme.of(context).colorScheme;
     final selection = view.selection!;
     return FocusRing(
-      radius: 20,
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: colors.error,

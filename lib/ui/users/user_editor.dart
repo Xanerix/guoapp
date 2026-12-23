@@ -325,7 +325,6 @@ class _UserEditorState extends State<UserEditor> {
           children: [
             if (_profile != null && !_admin)
               FocusRing(
-                radius: 20,
                 child: TextButton(
                   style: TextButton.styleFrom(foregroundColor: colors.error),
                   onPressed: _busy ? null : _delete,
@@ -334,7 +333,6 @@ class _UserEditorState extends State<UserEditor> {
               ),
             const Spacer(),
             FocusRing(
-              radius: 20,
               child: FilledButton(
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -852,7 +850,6 @@ class _Field extends StatelessWidget {
               horizontal: 16,
               vertical: 14,
             ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ],

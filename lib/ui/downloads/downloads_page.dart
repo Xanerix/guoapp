@@ -12,6 +12,7 @@ import '../../models.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
+import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
@@ -260,7 +261,6 @@ class _DownloadsPageState extends State<DownloadsPage>
       return DesktopToolbarButton(onPressed: onPressed, child: Text(label));
     }
     return FocusRing(
-      radius: 20,
       child: icon == null
           ? TextButton(onPressed: onPressed, child: Text(label))
           : TextButton.icon(
@@ -373,7 +373,6 @@ class _DownloadsPageState extends State<DownloadsPage>
       );
     }
     return FocusRing(
-      radius: 20,
       child: FilledButton.icon(
         style: destructive
             ? FilledButton.styleFrom(
@@ -1014,8 +1013,8 @@ class _JobRow extends StatelessWidget {
         radius: 16,
         child: Material(
           color: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+          shape: smoothShape(
+            16,
             side: selected == true
                 ? BorderSide(color: colors.primary, width: 2)
                 : BorderSide.none,
@@ -1108,7 +1107,6 @@ class _JobRow extends StatelessWidget {
                   ),
                   if (selected == null && !job.converting)
                     FocusRing(
-                      radius: 20,
                       child: IconButton.filledTonal(
                         tooltip: failed
                             ? tr('重试')
@@ -1183,7 +1181,7 @@ class _MergeRow extends StatelessWidget {
       ].join(tr('，')),
       child: Material(
         color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
+        shape: smoothShape(16),
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1250,7 +1248,6 @@ class _MergeRow extends StatelessWidget {
               ),
               if (!task.finished)
                 FocusRing(
-                  radius: 20,
                   child: IconButton.filledTonal(
                     tooltip: tr('取消合并'),
                     onPressed: onCancel,

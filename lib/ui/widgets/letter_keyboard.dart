@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -228,7 +229,7 @@ class _Key extends StatelessWidget {
     final style = FilledButton.styleFrom(
       padding: EdgeInsets.zero,
       minimumSize: Size.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: smoothShape(10),
     );
     return FocusRing(
       radius: 10,

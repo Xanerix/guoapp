@@ -126,7 +126,6 @@ class _SourceAccountButtonState extends State<SourceAccountButton> {
   Widget build(BuildContext context) {
     final loggedIn = _account?.loggedIn ?? false;
     return FocusRing(
-      radius: 20,
       child: FilledButton.tonalIcon(
         style: widget.style,
         onPressed: widget.admin && _account != null && !_busy ? _toggle : null,
@@ -429,7 +428,6 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
           Align(
             alignment: Alignment.centerLeft,
             child: FocusRing(
-              radius: 20,
               child: TextButton(
                 onPressed: _busy ? null : () => _register(registerUrl),
                 child: Text(tr('没有账号？在浏览器中注册')),
@@ -500,7 +498,6 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: _busy
                 ? null
@@ -519,12 +516,10 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
         ),
         if (config == null && _loadError != null)
           FocusRing(
-            radius: 20,
             child: FilledButton(onPressed: _loadConfig, child: Text(tr('重试'))),
           )
         else if (_verifying)
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: _busy || _reloading
                   ? null
@@ -534,7 +529,6 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
           )
         else if (config != null)
           FocusRing(
-            radius: 20,
             child: FilledButton(
               onPressed: _busy ? null : _next,
               child: Text(config.usesSliderCaptcha ? tr('下一步') : tr('登录')),
@@ -725,7 +719,7 @@ class _SliderCaptchaState extends State<_SliderCaptcha> {
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
-              ClipRRect(
+              ClipRSuperellipse(
                 borderRadius: BorderRadius.circular(8),
                 child: SizedBox.fromSize(
                   size: background,

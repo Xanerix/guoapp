@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app_device.dart';
 import '../../app_language.dart';
 import '../../playback_session.dart';
+import '../theme/app_theme.dart';
 import 'fade_presence.dart';
 import 'player_surface.dart';
 
@@ -225,9 +226,9 @@ class _SwipeControlsState extends State<SwipeControls> {
       alignment: const Alignment(0, -.4),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: Colors.black.withValues(alpha: .5),
-          borderRadius: BorderRadius.circular(12),
+          shape: smoothShape(AppRadius.control),
         ),
         child: child,
       ),

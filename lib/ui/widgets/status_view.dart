@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../theme/app_theme.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -56,9 +57,9 @@ class StatusView extends StatelessWidget {
                       key: const ValueKey(false),
                       width: 80,
                       height: 80,
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: theme.colorScheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(26),
+                        shape: smoothShape(26),
                       ),
                       child: Icon(
                         icon,
@@ -89,7 +90,6 @@ class StatusView extends StatelessWidget {
             if (action case final action?) ...[
               const SizedBox(height: 24),
               FocusRing(
-                radius: 999,
                 child: FilledButton(
                   autofocus: autofocus,
                   onPressed: onAction,

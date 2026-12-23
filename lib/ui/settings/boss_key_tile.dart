@@ -189,14 +189,12 @@ class _BossKeyDialogState extends State<_BossKeyDialog> {
         actions: [
           if (current != null)
             FocusRing(
-              radius: 20,
               child: TextButton(
                 onPressed: () => Navigator.pop(context, (key: null)),
                 child: Text(tr('清除')),
               ),
             ),
           FocusRing(
-            radius: 20,
             child: TextButton(
               onPressed: () => Navigator.pop(context),
               child: Text(tr('取消')),

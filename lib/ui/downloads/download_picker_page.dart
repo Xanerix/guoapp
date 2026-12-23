@@ -101,7 +101,6 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
   }
 
   Widget _selectAllButton() => FocusRing(
-    radius: 20,
     child: TextButton(
       onPressed: _submitting ? null : _toggleAll,
       child: FadeSwitcher(
@@ -112,7 +111,6 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
   );
 
   Widget _submitButton() => FocusRing(
-    radius: 20,
     child: FilledButton.icon(
       onPressed: _selected.isEmpty || _submitting ? null : _submit,
       icon: ToggleIconSwitcher(

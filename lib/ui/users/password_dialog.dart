@@ -100,14 +100,12 @@ class _PasswordDialogState extends State<_PasswordDialog>
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: Text(tr('取消')),
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             onPressed: _busy ? null : _submit,
             child: FadeSwitcher(

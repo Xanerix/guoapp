@@ -1077,7 +1077,6 @@ class _SearchPageState extends State<SearchPage> {
                 DesktopToolbarButton(onPressed: clear, child: Text(tr('清空')))
               else
                 FocusRing(
-                  radius: 999,
                   child: TextButton(onPressed: clear, child: Text(tr('清空'))),
                 ),
             ],

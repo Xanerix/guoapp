@@ -395,6 +395,8 @@ abstract final class AppTheme {
           overlayColor: overlay(ink),
         ),
       ),
+      chipTheme: ChipThemeData(shape: smoothShape(8)),
+      checkboxTheme: CheckboxThemeData(shape: smoothShape(2)),
       switchTheme: SwitchThemeData(
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected)
@@ -461,10 +463,7 @@ abstract final class AppTheme {
         ),
         actionTextColor: scheme.primary,
         closeIconColor: scheme.onSurfaceVariant,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: border, width: .6),
-        ),
+        shape: smoothShape(22, side: BorderSide(color: border, width: .6)),
         elevation: AppElevation.snackBar,
       ),
     );
@@ -474,6 +473,7 @@ abstract final class AppTheme {
   static ThemeData _television(ThemeData theme) {
     final colors = theme.colorScheme;
     final button = ButtonStyle(
+      shape: WidgetStatePropertyAll(smoothShape(AppRadius.control)),
       overlayColor: WidgetStateProperty.resolveWith<Color?>(
         (states) => states.contains(WidgetState.focused)
             ? colors.onSurface.withValues(alpha: 0.12)

@@ -517,9 +517,9 @@ class _TimelinePreview extends StatelessWidget {
       padding: cardColor == null
           ? const EdgeInsets.fromLTRB(8, 6, 8, 0)
           : const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(12),
+        shape: smoothShape(AppRadius.control),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -710,12 +710,14 @@ class _SkipCard extends StatelessWidget {
     final active = seconds > 0;
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: active
-            ? Border.all(color: accent.withValues(alpha: .36))
-            : null,
+        shape: smoothShape(
+          AppRadius.control,
+          side: active
+              ? BorderSide(color: accent.withValues(alpha: .36))
+              : BorderSide.none,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -794,9 +796,9 @@ class _SkipCard extends StatelessWidget {
               Expanded(
                 child: Container(
                   height: 30,
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
                     color: colors.onSurface.withValues(alpha: .07),
-                    borderRadius: BorderRadius.circular(8),
+                    shape: smoothShape(8),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Row(
@@ -833,7 +835,7 @@ class _SkipCard extends StatelessWidget {
                   message: tr('清除'),
                   child: Material(
                     color: colors.onSurface.withValues(alpha: .08),
-                    borderRadius: BorderRadius.circular(8),
+                    shape: smoothShape(8),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: onClear,

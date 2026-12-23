@@ -685,9 +685,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: Colors.black.withValues(alpha: .72),
-                        borderRadius: BorderRadius.circular(12),
+                        shape: smoothShape(AppRadius.control),
                       ),
                       child: Text(
                         _hint,
@@ -1290,7 +1290,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   Widget _saveWarning(String warning) => Material(
     color: const Color(0xE6322424),
-    borderRadius: BorderRadius.circular(10),
+    shape: smoothShape(10),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
       child: Row(
@@ -1393,7 +1393,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final session = _session;
     return Material(
       color: const Color(0xE0141414),
-      borderRadius: BorderRadius.circular(12),
+      shape: smoothShape(AppRadius.control),
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: switch (panel) {
@@ -1434,7 +1434,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         children: [
           for (final value in values)
             InkWell(
-              borderRadius: BorderRadius.circular(8),
+              customBorder: smoothShape(8),
               onTap: () {
                 _closePanel();
                 onSelected(value);

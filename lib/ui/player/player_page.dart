@@ -444,15 +444,12 @@ class _PlayerPageState extends State<PlayerPage>
     );
     final surface = Theme(
       data: dark,
-      child: _desktopWindow
-          ? ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(_filled ? 0 : 18),
-              child: video,
-            )
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(_filled ? 0 : 16),
-              child: video,
-            ),
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(
+          _filled ? 0 : (_desktopWindow ? 18 : 16),
+        ),
+        child: video,
+      ),
     );
     return PopScope(
       canPop:
@@ -750,7 +747,7 @@ class _PlayerPageState extends State<PlayerPage>
         : kAlwaysCompleteAnimation;
     final drawerWidth = overlayLayout ? panelWidth + 32 : panelWidth;
     final panelContent = !desktop
-        ? ClipRRect(
+        ? ClipRSuperellipse(
             borderRadius: BorderRadius.circular(20),
             child: ColoredBox(
               color: colors.surfaceContainerLow,

@@ -1254,7 +1254,6 @@ class _RenderingTileState extends State<_RenderingTile> {
         content: Text(tr('需要重启应用才能生效，正在进行的下载会中断。')),
         actions: [
           FocusRing(
-            radius: 20,
             child: TextButton(
               autofocus: true,
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -1262,7 +1261,6 @@ class _RenderingTileState extends State<_RenderingTile> {
             ),
           ),
           FocusRing(
-            radius: 20,
             child: FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
               child: Text(tr('立即重启')),
@@ -1407,14 +1405,12 @@ class _ProxyDialogState extends State<_ProxyDialog> {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(tr('取消')),
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(onPressed: _submit, child: Text(tr('保存'))),
         ),
       ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import 'bar_button.dart';
 import 'choice_panel.dart';
 import 'desktop_page_header.dart';
@@ -232,7 +233,7 @@ class _Tab extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          customBorder: smoothShape(8),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: padding),
             child: Center(

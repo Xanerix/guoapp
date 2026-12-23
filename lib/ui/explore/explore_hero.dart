@@ -6,6 +6,7 @@ import '../../app_language.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
+import '../theme/app_theme.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/drama_grid.dart';
@@ -222,7 +223,6 @@ class ExploreHero extends StatelessWidget {
       spacing: (television ? 14 : 12) * k,
       children: [
         FocusRing(
-          radius: 999,
           child: FilledButton.icon(
             autofocus: television && ShellForeground.of(context),
             onFocusChange: television ? onPlayFocusChange : null,
@@ -256,7 +256,6 @@ class ExploreHero extends StatelessWidget {
         ),
         if (metrics.detail)
           FocusRing(
-            radius: 999,
             child: FilledButton(
               onPressed: () {
                 primeFlight();
@@ -436,11 +435,9 @@ class ExploreHero extends StatelessWidget {
                   spacing: metrics.gap,
                   children: [
                     DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(
-                          metrics.coverRadius,
-                        ),
-                        boxShadow: const [
+                      decoration: ShapeDecoration(
+                        shape: smoothShape(metrics.coverRadius),
+                        shadows: const [
                           BoxShadow(
                             color: Color(0x59000000),
                             blurRadius: 20,

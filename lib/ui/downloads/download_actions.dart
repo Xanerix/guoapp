@@ -5,6 +5,7 @@ import '../../download_collections.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 
 String formatBytes(int bytes) => bytes >= 1 << 30
@@ -59,7 +60,6 @@ Future<bool> confirmRemoval(
       content: Text(message),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
@@ -67,7 +67,6 @@ Future<bool> confirmRemoval(
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: colors.error,
@@ -118,9 +117,9 @@ class SourceTag extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
+        shape: smoothShape(AppRadius.tag),
       ),
       child: Text(
         SourceSite.byId(source).name,

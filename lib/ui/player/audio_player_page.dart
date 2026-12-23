@@ -553,14 +553,16 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     final currentSeason = seasons
         .where((season) => season.drama.id == session.detail.drama.id)
         .firstOrNull;
-    return ClipRRect(
+    return ClipRSuperellipse(
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
         color: Colors.black.withValues(alpha: .36),
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: .1)),
+          decoration: ShapeDecoration(
+            shape: smoothShape(
+              20,
+              side: BorderSide(color: Colors.white.withValues(alpha: .1)),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -729,7 +731,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Material(
         color: const Color(0xE6322424),
-        borderRadius: BorderRadius.circular(10),
+        shape: smoothShape(10),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
           child: Row(
@@ -783,9 +785,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     final cover = AspectRatio(
       aspectRatio: 3 / 4,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const [
+        decoration: ShapeDecoration(
+          shape: smoothShape(18),
+          shadows: const [
             BoxShadow(
               color: Color(0x73000000),
               blurRadius: 32,

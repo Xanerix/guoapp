@@ -251,7 +251,6 @@ class DanmakuSettings extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: FocusRing(
-            radius: 20,
             child: OutlinedButton.icon(
               onPressed: () => _editWords(context),
               icon: const Icon(Icons.filter_alt_outlined, size: 18),
@@ -621,9 +620,9 @@ class _WordsDialogState extends State<_WordsDialog> {
                 SizedBox(
                   height: (_words.length * 48).clamp(48, 288).toDouble(),
                   child: Container(
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
+                      shape: smoothShape(AppRadius.control),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Scrollbar(
@@ -677,14 +676,12 @@ class _WordsDialogState extends State<_WordsDialog> {
       ),
       actions: [
         FocusRing(
-          radius: 20,
           child: TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(tr('取消')),
           ),
         ),
         FocusRing(
-          radius: 20,
           child: FilledButton(
             onPressed: () => Navigator.pop(context, _words),
             child: Text(tr('保存')),

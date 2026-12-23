@@ -1112,7 +1112,7 @@ class SettingsGroupItem extends StatelessWidget {
       return Semantics(
         selected: selected,
         child: FocusRing(
-          radius: 12,
+          radius: AppRadius.item,
           child: Material(
             color: selected
                 ? colors.accentOn(colors.surface)

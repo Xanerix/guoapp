@@ -111,7 +111,6 @@ class _DiaryViewState extends State<DiaryView> {
                   ),
                 ] else ...[
                   FocusRing(
-                    radius: 999,
                     child: TextButton.icon(
                       onPressed: _copy,
                       icon: const Icon(Icons.copy_rounded),
@@ -119,7 +118,6 @@ class _DiaryViewState extends State<DiaryView> {
                     ),
                   ),
                   FocusRing(
-                    radius: 999,
                     child: TextButton.icon(
                       onPressed: DiaryService.clear,
                       icon: const Icon(Icons.delete_outline_rounded),
@@ -155,8 +153,8 @@ class _DiaryViewState extends State<DiaryView> {
                             color: desktopSettingsBorderColor(colors),
                           ),
                         )
-                      : RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
+                      : smoothShape(
+                          20,
                           side: focusVisible(_focused)
                               ? BorderSide(
                                   color: colors.onSurface,
