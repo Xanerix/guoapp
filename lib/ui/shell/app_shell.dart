@@ -84,7 +84,14 @@ class ShellForeground extends InheritedWidget {
 }
 
 class ShellBars extends InheritedWidget {
-  const ShellBars({super.key, required this.hidden, required super.child});
+  const ShellBars({
+    super.key,
+    required this.hidden,
+    required this.onChoiceSheet,
+    required super.child,
+  });
+
+  final ValueChanged<ModalBottomSheetRoute<dynamic>> onChoiceSheet;
 
   final ValueListenable<double> hidden;
 
@@ -123,7 +130,8 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> with WidgetsBindingObserver {
+class AppShellState extends State<AppShell>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final _navigators = [
     for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
   ];
@@ -158,6 +166,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _pagesKey = GlobalKey();
   final _explore = GlobalKey<ExplorePageState>();
   final _bars = ValueNotifier<double>(0);
+  Animation<double>? _choiceSheet;
+  late final AnimationController _barSnap;
+  double _barSnapFrom = 0;
+  double _barSnapTo = 0;
   late var _tab = widget.store.canBrowse ? AppTab.explore : AppTab.follow;
   late final _visitedTabs = <AppTab>{_tab};
   AppTab _categoriesOrigin = AppTab.explore;
@@ -195,6 +207,14 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _barSnap = AnimationController(vsync: this, duration: Motion.short)
+      ..addListener(() {
+        _bars.value = lerpDouble(
+          _barSnapFrom,
+          _barSnapTo,
+          Curves.easeOutCubic.transform(_barSnap.value),
+        )!;
+      });
     WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addListener(_followFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -306,6 +326,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _followEntry.dispose();
     _mineEntry.dispose();
     _header.dispose();
+    _barSnap.dispose();
     _bars.dispose();
     _exitWindow?.cancel();
     _startupTimer?.cancel();
@@ -334,6 +355,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _select(AppTab tab) {
     final switching = tab != _tab;
     if (tab == AppTab.categories && _tab != tab) _categoriesOrigin = _tab;
+    _barSnap.stop();
     _bars.value = 0;
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
@@ -357,11 +379,13 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) {
       if (notification is ScrollStartNotification && metrics is PageMetrics) {
+        _barSnap.stop();
         _bars.value = 0;
       }
       return false;
     }
     if (notification is ScrollUpdateNotification) {
+      if (_barSnap.isAnimating) _barSnap.stop();
       final delta = notification.scrollDelta ?? 0;
       final before = metrics.extentBefore;
       final next = (_bars.value + delta / PageHeader.phoneHeight).clamp(
@@ -372,9 +396,34 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     } else if (notification is ScrollEndNotification) {
       final hide =
           _bars.value >= .5 && metrics.extentBefore >= PageHeader.phoneHeight;
-      _bars.value = hide ? 1 : 0;
+      _snapBars(hide ? 1 : 0);
     }
     return false;
+  }
+
+  void _followSheet(ModalBottomSheetRoute<dynamic> route) {
+    final animation = route.animation!;
+    setState(() => _choiceSheet = animation);
+    route.completed.whenComplete(() {
+      if (mounted && _choiceSheet == animation) {
+        setState(() => _choiceSheet = null);
+      }
+    });
+  }
+
+  void _snapBars(double target) {
+    if (_bars.value == target) return;
+    _barSnap.stop();
+    _barSnapFrom = _bars.value;
+    _barSnapTo = target;
+    final duration = Motion.of(context, Motion.short);
+    if (duration == Duration.zero) {
+      _bars.value = target;
+      return;
+    }
+    _barSnap
+      ..duration = duration
+      ..forward(from: 0);
   }
 
   void _tap(AppTab tab) {
@@ -389,7 +438,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     for (final position in _tabScrolls[tab.index].positions) {
       if (position.pixels <= position.minScrollExtent) continue;
       unawaited(
-        position.animateTo(
+        position.moveTo(
           position.minScrollExtent,
           duration: Motion.of(context, Motion.long),
           curve: Motion.enter,
@@ -522,6 +571,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           final dockPrefs = widget.store.dockPreferences;
           return ShellBars(
             hidden: _bars,
+            onChoiceSheet: _followSheet,
             child: Scaffold(
               extendBody: true,
               body: NotificationListener<ScrollNotification>(
@@ -529,6 +579,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 child: pages,
               ),
               bottomNavigationBar: _PhoneBottomBar(
+                choiceSheet: _choiceSheet,
                 foreground: foreground,
                 covered: covered,
                 store: widget.store,
@@ -597,7 +648,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       NavigationDestination(
         key: ValueKey('nav-${tab.name}'),
         icon: _badged(tab, Icon(tab.icon)),
-        selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
+        selectedIcon: tab.icon == tab.selectedIcon
+            ? null
+            : _badged(tab, Icon(tab.selectedIcon)),
         label: tab.label,
       ),
   ];
@@ -793,7 +846,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         (AppScope.roomyOf(context) &&
             MediaQuery.orientationOf(context) == Orientation.landscape);
     final showDock = !useRail && MediaQuery.viewInsetsOf(context).bottom == 0;
-    final destinations = useRail ? _destinations(window) : null;
+    final destinations =
+        window || AppScope.formFactorOf(context) == FormFactor.pad
+        ? _destinations(window)
+        : null;
     final bodyContent = Column(
       children: [
         Expanded(child: pages),
@@ -802,24 +858,49 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     final inset = MediaQuery.paddingOf(context).left;
     final metrics = window ? _RailMetrics.desktop : _RailMetrics.tablet;
-    final target = window && AppScope.desktopSideBarOf(context) ? 1.0 : 0.0;
+    final target = window
+        ? (AppScope.desktopSideBarOf(context) ? 1.0 : 0.0)
+        : (useRail ? 1.0 : 0.0);
     return Scaffold(
-      bottomNavigationBar: showDock
-          ? NavigationDock(
-              preferences: const DockPreferences(
-                style: DockStyle.classic,
-                classicMaterial: DockMaterial.solid,
-                autoHide: false,
+      bottomNavigationBar: !window
+          ? TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: showDock ? 1 : 0),
+              duration: Motion.of(context, Motion.medium),
+              curve: Curves.easeOutCubic,
+              builder: (context, progress, child) => progress == 0
+                  ? const SizedBox.shrink()
+                  : ClipRect(
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: progress,
+                        child: ExcludeFocus(
+                          excluding: !showDock && progress > 0,
+                          child: IgnorePointer(
+                            ignoring: !showDock && progress > 0,
+                            child: ExcludeSemantics(
+                              excluding: !showDock && progress > 0,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+              child: NavigationDock(
+                preferences: const DockPreferences(
+                  style: DockStyle.classic,
+                  classicMaterial: DockMaterial.solid,
+                  autoHide: false,
+                ),
+                bottomInset: MediaQuery.paddingOf(context).bottom,
+                selectedIndex: tabs.indexOf(_tab),
+                onSelected: (index) => _tap(tabs[index]),
+                destinations: _dockDestinations(tabs),
               ),
-              bottomInset: MediaQuery.paddingOf(context).bottom,
-              selectedIndex: tabs.indexOf(_tab),
-              onSelected: (index) => _tap(tabs[index]),
-              destinations: _dockDestinations(tabs),
             )
           : null,
       body: TweenAnimationBuilder<double>(
-        tween: Tween(begin: target, end: target),
-        duration: window ? Motion.of(context, Motion.medium) : Duration.zero,
+        tween: Tween<double>(end: target),
+        duration: Motion.of(context, Motion.medium),
         curve: Curves.easeOutCubic,
         child: RepaintBoundary(
           key: const ValueKey('wide-layout'),
@@ -832,31 +913,40 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ),
         ),
         builder: (context, progress, content) {
-          final edge = useRail
+          final edge = window
               ? inset +
                     lerpDouble(
                       metrics.compactWidth,
                       metrics.expandedWidth,
                       progress,
                     )!
-              : 0.0;
+              : lerpDouble(0, inset + metrics.compactWidth, progress)!;
           return Stack(
             fit: StackFit.expand,
             children: [
               Positioned.fill(left: edge, child: content!),
-              if (destinations != null)
+              if (destinations != null && (window || progress > 0))
                 Positioned(
                   left: 0,
                   top: 0,
                   bottom: 0,
                   width: edge,
-                  child: _SideBar(
-                    destinations: destinations,
-                    metrics: metrics,
-                    progress: progress,
-                    onSettings: window
-                        ? () => openSettings(context, widget.store)
-                        : null,
+                  child: ExcludeFocus(
+                    excluding: !useRail,
+                    child: IgnorePointer(
+                      ignoring: !useRail,
+                      child: ExcludeSemantics(
+                        excluding: !useRail,
+                        child: _SideBar(
+                          destinations: destinations,
+                          metrics: metrics,
+                          progress: window ? progress : 0,
+                          onSettings: window
+                              ? () => openSettings(context, widget.store)
+                              : null,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -869,6 +959,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
 class _PhoneBottomBar extends StatelessWidget {
   const _PhoneBottomBar({
+    required this.choiceSheet,
     required this.foreground,
     required this.covered,
     required this.store,
@@ -876,6 +967,7 @@ class _PhoneBottomBar extends StatelessWidget {
     required this.dockBuilder,
   });
 
+  final Animation<double>? choiceSheet;
   final bool foreground;
   final bool covered;
   final LocalStore store;
@@ -891,18 +983,21 @@ class _PhoneBottomBar extends StatelessWidget {
     final extent = NavigationDock.extentOf(context, style: preferences.style);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final reserveDock = !covered && !keyboardOpen;
-    final visible = foreground && reserveDock;
+    final sheet = choiceSheet;
+    final visible = reserveDock && (foreground || sheet != null);
     final playback = DockedPlaybackBar(store: store);
     final bottomInset = keyboardOpen
         ? MediaQuery.paddingOf(context).bottom
         : MediaQuery.viewPaddingOf(context).bottom;
     final dock = dockBuilder(classic ? bottomInset : 0.0);
     final content = AnimatedBuilder(
-      animation: hidden,
+      animation: sheet == null ? hidden : Listenable.merge([hidden, sheet]),
       child: dock,
       builder: (context, child) {
-        final active = visible && hidden.value < 1;
-        final dockHidden = visible ? hidden.value : 1.0;
+        final dockHidden = visible
+            ? lerpDouble(hidden.value, 1, sheet?.value ?? 0)!
+            : 1.0;
+        final active = foreground && sheet == null && dockHidden < 1;
         final shift = reserveDock ? extent * dockHidden : 0.0;
         return Transform.translate(
           offset: Offset(0, shift),
@@ -916,7 +1011,7 @@ class _PhoneBottomBar extends StatelessWidget {
                 child: Transform.translate(
                   offset: Offset(0, bottomInset * dockHidden),
                   child: TickerMode(
-                    enabled: active,
+                    enabled: dockHidden < 1,
                     child: ExcludeFocus(
                       excluding: !active,
                       child: IgnorePointer(ignoring: !active, child: child),

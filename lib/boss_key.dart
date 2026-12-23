@@ -104,6 +104,10 @@ Future<bool> _register(BossKey? value) async {
 
 Future<void> _handle(MethodCall call) async {
   if (call.method == 'bossKeyHidden') MediaControls.instance.pause();
+  if (call.method == 'disableAnimationsChanged') {
+    AppDevice.updateWindowsAnimations(call.arguments as bool);
+    return;
+  }
   handleMiniEdgeCall(call);
   PictureInPicture.instance.handleDesktopCall(call);
 }

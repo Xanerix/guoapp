@@ -710,7 +710,6 @@ class _DockSectionState extends State<_DockSection> {
       if (widget.store.historyTab)
         NavigationDestination(
           icon: const Icon(Icons.history_rounded),
-          selectedIcon: const Icon(Icons.history_rounded),
           label: tr('历史'),
         ),
       NavigationDestination(

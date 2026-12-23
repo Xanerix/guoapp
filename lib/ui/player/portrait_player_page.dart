@@ -1217,11 +1217,13 @@ class EpisodeSheet extends StatefulWidget {
 class _EpisodeSheetState extends State<EpisodeSheet> {
   final _selected = <int>{};
   bool _selecting = false;
+  int _toolbarGeneration = 0;
 
   PlaybackSession get _session => widget.session;
 
   void _select(bool selecting) => setState(() {
     _selecting = selecting;
+    _toolbarGeneration++;
     _selected.clear();
   });
 
@@ -1237,61 +1239,92 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SheetHeader(
-            children: _selecting
-                ? [
-                    Expanded(
-                      child: Text(
-                        tr('已选 {0} 集', [_selected.length]),
-                        style: sheetTitle,
-                      ),
+          AnimatedSize(
+            duration: Motion.of(context, Motion.short),
+            curve: Motion.standard,
+            alignment: Alignment.topCenter,
+            child: AnimatedSwitcher(
+              duration: Motion.of(context, Motion.short),
+              switchInCurve: Motion.enter,
+              switchOutCurve: Motion.exit,
+              transitionBuilder: (child, animation) {
+                final active = child.key == ValueKey(_toolbarGeneration);
+                return IgnorePointer(
+                  ignoring: !active,
+                  child: ExcludeFocus(
+                    excluding: !active,
+                    child: ExcludeSemantics(
+                      excluding: !active,
+                      child: FadeTransition(opacity: animation, child: child),
                     ),
-                    TextButton(
-                      onPressed: () => _select(false),
-                      child: Text(tr('取消')),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        all
-                            ? _selected.clear()
-                            : _selected.addAll(
-                                List.generate(episodes.length, (i) => i),
-                              );
-                      }),
-                      child: Text(all ? tr('取消全选') : tr('全选')),
-                    ),
-                    FilledButton(
-                      onPressed: _selected.isEmpty
-                          ? null
-                          : () {
-                              final indexes = _selected.toList()..sort();
-                              Navigator.pop(context);
-                              widget.onDownload(indexes);
-                            },
-                      child: Text(tr('下载')),
-                    ),
-                  ]
-                : [
-                    Expanded(child: Text(tr('选集'), style: sheetTitle)),
-                    if (widget.canDownload)
-                      IconButton(
-                        onPressed: () => _select(true),
-                        icon: const Icon(Icons.download_rounded),
-                        tooltip: tr('下载选集'),
-                      ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded),
-                      tooltip: tr('关闭'),
-                    ),
-                  ],
+                  ),
+                );
+              },
+              child: SheetHeader(
+                key: ValueKey(_toolbarGeneration),
+                children: _selecting
+                    ? [
+                        Expanded(
+                          child: Text(
+                            tr('已选 {0} 集', [_selected.length]),
+                            style: sheetTitle,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => _select(false),
+                          child: Text(tr('取消')),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            all
+                                ? _selected.clear()
+                                : _selected.addAll(
+                                    List.generate(episodes.length, (i) => i),
+                                  );
+                          }),
+                          child: Text(all ? tr('取消全选') : tr('全选')),
+                        ),
+                        FilledButton(
+                          onPressed: _selected.isEmpty
+                              ? null
+                              : () {
+                                  final indexes = _selected.toList()..sort();
+                                  Navigator.pop(context);
+                                  widget.onDownload(indexes);
+                                },
+                          child: Text(tr('下载')),
+                        ),
+                      ]
+                    : [
+                        Expanded(child: Text(tr('选集'), style: sheetTitle)),
+                        if (widget.canDownload)
+                          IconButton(
+                            onPressed: () => _select(true),
+                            icon: const Icon(Icons.download_rounded),
+                            tooltip: tr('下载选集'),
+                          ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close_rounded),
+                          tooltip: tr('关闭'),
+                        ),
+                      ],
+              ),
+            ),
           ),
           Expanded(
             child: ListenableBuilder(
               listenable: _session,
               builder: (context, _) => EpisodeGrid(
-                header: !_selecting && _session.detail.seasons.isNotEmpty
-                    ? _seasonBar(context)
+                header: _session.detail.seasons.isNotEmpty
+                    ? AnimatedSize(
+                        duration: Motion.of(context, Motion.short),
+                        curve: Motion.standard,
+                        alignment: Alignment.topCenter,
+                        child: _selecting
+                            ? const SizedBox.shrink()
+                            : _seasonBar(context),
+                      )
                     : null,
                 episodes: episodes,
                 current: _session.index,

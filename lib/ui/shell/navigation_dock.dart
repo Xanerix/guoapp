@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../dock_preferences.dart';
 import '../theme/motion.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'dock_glass.dart';
 import 'dock_motion.dart';
 
@@ -227,6 +228,25 @@ class _NavigationDockState extends State<NavigationDock>
     );
   }
 
+  Widget _classicIcon(NavigationDestination destination, bool selected) {
+    final showSelectedIcon = selected && destination.selectedIcon != null;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: selected ? 1.0 : 0.0),
+      duration: selected ? Motion.of(context, Motion.short) : Duration.zero,
+      builder: (context, t, child) =>
+          Transform.scale(scale: 1 - .16 * 4 * t * (1 - t), child: child),
+      child: FadeSwitcher(
+        duration: Motion.short,
+        child: KeyedSubtree(
+          key: ValueKey(showSelectedIcon),
+          child: showSelectedIcon
+              ? destination.selectedIcon!
+              : destination.icon,
+        ),
+      ),
+    );
+  }
+
   Widget _classicBar(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -242,7 +262,7 @@ class _NavigationDockState extends State<NavigationDock>
     final bar = Theme(
       data: theme.copyWith(splashFactory: NoSplash.splashFactory),
       child: NavigationBar(
-        animationDuration: Duration.zero,
+        animationDuration: Motion.of(context, Motion.short),
         height: NavigationDock._classicHeight,
         indicatorColor: Colors.transparent,
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -259,7 +279,16 @@ class _NavigationDockState extends State<NavigationDock>
         }),
         selectedIndex: widget.selectedIndex,
         onDestinationSelected: widget.onSelected,
-        destinations: widget.destinations,
+        destinations: [
+          for (final (index, destination) in widget.destinations.indexed)
+            NavigationDestination(
+              key: destination.key,
+              icon: _classicIcon(destination, index == widget.selectedIndex),
+              label: destination.label,
+              tooltip: destination.tooltip,
+              enabled: destination.enabled,
+            ),
+        ],
       ),
     );
     return ClipRect(

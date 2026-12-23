@@ -122,7 +122,7 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip>
       position.maxScrollExtent,
     );
     unawaited(
-      _scroll.animateTo(
+      position.moveTo(
         target,
         duration: Motion.of(context, Motion.medium),
         curve: Curves.easeOutCubic,

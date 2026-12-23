@@ -281,11 +281,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                   spacing: 6,
                   children: [
                     if (i == active)
-                      Icon(
-                        Icons.check_rounded,
-                        color: colors.primary,
-                        size: 16,
-                      )
+                      Icon(Icons.check_rounded, color: colors.primary, size: 16)
                     else
                       const SizedBox.square(dimension: 16),
                     Text(_rangeLabel(i)),
@@ -553,12 +549,7 @@ class _EpisodeCell extends StatelessWidget {
         : watched || marker != null
         ? colors.onSurfaceVariant
         : colors.onSurface;
-    final shape = smoothShape(
-      AppRadius.control,
-      side: selected == true
-          ? BorderSide(color: colors.primary, width: 2)
-          : BorderSide.none,
-    );
+    final shape = smoothShape(AppRadius.control);
     final style = TextStyle(
       fontSize: 15,
       fontWeight: current ? FontWeight.w700 : FontWeight.w500,
@@ -669,7 +660,25 @@ class _EpisodeCell extends StatelessWidget {
           customBorder: shape,
           overlayColor: AppTheme.overlay(foreground),
           onTap: onPressed,
-          child: body,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: selected == true ? 1.0 : 0.0),
+            duration: Motion.of(context, Motion.short),
+            curve: Motion.standard,
+            child: body,
+            builder: (context, opacity, child) => DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: ShapeDecoration(
+                shape: smoothShape(
+                  AppRadius.control,
+                  side: BorderSide(
+                    color: colors.primary.withValues(alpha: opacity),
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: child,
+            ),
+          ),
         ),
       ),
     );

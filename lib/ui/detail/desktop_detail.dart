@@ -1682,14 +1682,13 @@ class _EpisodeLoadingGridState extends State<_EpisodeLoadingGrid>
     super.didChangeDependencies();
     if (Motion.reduced(context)) {
       _pulse?.stop();
-      _pulse?.dispose();
-      _pulse = null;
       return;
     }
-    _pulse ??= AnimationController(
+    final pulse = _pulse ??= AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
-    )..repeat(reverse: true);
+    );
+    if (!pulse.isAnimating) pulse.repeat(reverse: true);
   }
 
   @override
@@ -1730,7 +1729,7 @@ class _EpisodeLoadingGridState extends State<_EpisodeLoadingGrid>
       ),
     );
     final pulse = _pulse;
-    if (pulse == null) return buildGrid(baseAlpha);
+    if (pulse == null || !pulse.isAnimating) return buildGrid(baseAlpha);
     return AnimatedBuilder(
       animation: pulse,
       builder: (context, _) {

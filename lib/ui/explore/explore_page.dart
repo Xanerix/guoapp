@@ -127,7 +127,7 @@ class ExplorePageState extends State<ExplorePage> {
       return;
     }
     unawaited(
-      scroll.animateTo(
+      scroll.position.moveTo(
         0,
         duration: Motion.of(context, Motion.long),
         curve: Motion.enter,
@@ -145,7 +145,7 @@ class ExplorePageState extends State<ExplorePage> {
     final scroll = _activeScroll;
     if (scroll == null || !scroll.hasClients || scroll.offset <= 0) return;
     unawaited(
-      scroll.animateTo(
+      scroll.position.moveTo(
         0,
         duration: Motion.of(context, Motion.long),
         curve: Motion.enter,

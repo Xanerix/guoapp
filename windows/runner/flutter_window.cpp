@@ -32,6 +32,14 @@ constexpr std::chrono::milliseconds kResizeTimeoutHint{95};
 constexpr std::chrono::milliseconds kResizeRaceWindow{2000};
 constexpr int kMaxResizeRecoveryAttempts = 3;
 
+std::optional<bool> SystemAnimationsDisabled() {
+  BOOL enabled = TRUE;
+  if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0)) {
+    return std::nullopt;
+  }
+  return enabled == FALSE;
+}
+
 std::wstring Utf16FromUtf8(const std::string& text) {
   if (text.empty()) return {};
   const int length = MultiByteToWideChar(
@@ -168,6 +176,14 @@ bool FlutterWindow::OnCreate() {
   device_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "getDisableAnimations") {
+          if (const auto disabled = SystemAnimationsDisabled()) {
+            result->Success(flutter::EncodableValue(*disabled));
+          } else {
+            result->Success();
+          }
+          return;
+        }
         if (call.method_name() == "setFullScreen") {
           const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
           const bool* enabled = nullptr;
@@ -856,6 +872,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_SETTINGCHANGE && device_channel_) {
+    if (const auto disabled = SystemAnimationsDisabled()) {
+      device_channel_->InvokeMethod(
+          "disableAnimationsChanged",
+          std::make_unique<flutter::EncodableValue>(*disabled));
+    }
+  }
   if (message == WM_ENTERSIZEMOVE) {
     in_size_move_ = true;
     size_move_sizing_notified_ = false;

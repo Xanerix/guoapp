@@ -150,7 +150,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
     if (category.id == _selected.id && _feed != null && !resetScroll) {
       if (_scroll.hasClients && _scroll.offset > 0) {
         unawaited(
-          _scroll.animateTo(
+          _scroll.position.moveTo(
             0,
             duration: Motion.of(context, Motion.long),
             curve: Motion.enter,

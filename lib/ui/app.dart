@@ -211,7 +211,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         position.minScrollExtent,
         position.maxScrollExtent,
       ),
-      duration: Motion.short,
+      duration: Motion.of(context, Motion.short),
       curve: Motion.standard,
     );
     return KeyEventResult.handled;
@@ -502,7 +502,9 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
           ),
         ),
       ),
-      themeAnimationDuration: paletteChanged ? Duration.zero : Motion.long,
+      themeAnimationDuration: paletteChanged
+          ? Duration.zero
+          : Motion.of(context, Motion.long),
       themeAnimationCurve: Motion.standard,
       home: switch (store) {
         null => _BootScreen(

@@ -74,7 +74,10 @@ Future<void> main() async {
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await restoreWindowOnTop();
     if (Platform.isWindows || Platform.isMacOS) await restoreBossKey();
-    if (Platform.isWindows) await restoreMiniEdgeSnap();
+    if (Platform.isWindows) {
+      await AppDevice.refreshWindowsAnimations();
+      await restoreMiniEdgeSnap();
+    }
   }
   if (!Platform.isAndroid) {
     ensureMediaKitInitialized();
@@ -147,6 +150,7 @@ class _AppBootstrapState extends State<AppBootstrap>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     DiaryService.add('[App] 生命周期：${state.name}');
     if (state == AppLifecycleState.resumed) {
+      if (Platform.isWindows) unawaited(AppDevice.refreshWindowsAnimations());
       if (Platform.isAndroid) {
         unawaited(_refreshDevice());
       }
@@ -209,12 +213,28 @@ class _AppBootstrapState extends State<AppBootstrap>
   }
 
   @override
-  Widget build(BuildContext context) => DuanjuApp(
-    repository: repository,
-    store: store,
-    bootstrapError: error?.toString(),
-    onRetry: _initialize,
-    television: device.television,
-    version: device.version,
-  );
+  Widget build(BuildContext context) {
+    final app = DuanjuApp(
+      repository: repository,
+      store: store,
+      bootstrapError: error?.toString(),
+      onRetry: _initialize,
+      television: device.television,
+      version: device.version,
+    );
+    if (!Platform.isWindows) return app;
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppDevice.windowsDisableAnimations,
+      child: app,
+      builder: (context, disabled, child) {
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+            disableAnimations: media.disableAnimations || disabled,
+          ),
+          child: child!,
+        );
+      },
+    );
+  }
 }

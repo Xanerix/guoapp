@@ -16,6 +16,7 @@ import '../app_scope.dart';
 import '../settings/source_account_view.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/choice_panel.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'cast_page.dart';
@@ -93,6 +94,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   bool _moreOpen = false;
   bool _pointer = false;
   _Popup? _popup;
+  bool _hoverPopup = false;
   double? _seekValue;
   double? _seekTarget;
   Timer? _seekTimer;
@@ -258,14 +260,20 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     _scheduleHide();
   }
 
-  void _open(_Popup popup) {
+  void _open(_Popup popup, {bool hover = false}) {
     if (_moreOpen) return;
     _closeTimer?.cancel();
-    if (_popup != popup) setState(() => _popup = popup);
+    if (_popup != popup) {
+      setState(() {
+        _popup = popup;
+        _hoverPopup = hover;
+      });
+    }
     _show();
   }
 
-  void _closeLater() {
+  void _closeLater(_Popup popup) {
+    if (_popup != popup || (widget.touch && !_hoverPopup)) return;
     _closeTimer?.cancel();
     _closeTimer = Timer(const Duration(milliseconds: 200), _close);
   }
@@ -498,8 +506,6 @@ class PlayerSurfaceState extends State<PlayerSurface> {
       final locked = _session.locked;
       final visible = _controlsVisible;
       final popup = visible ? _popup : null;
-      final alignRight =
-          popup == _Popup.skip || (!widget.touch && popup != _Popup.volume);
       return MouseRegion(
         onHover: (_) => _movePointer(),
         cursor: visible || _pointer
@@ -620,40 +626,12 @@ class PlayerSurfaceState extends State<PlayerSurface> {
                 },
               ),
             ),
-            if (popup != null && widget.touch)
+            if (popup != null && widget.touch && !_hoverPopup)
               GestureDetector(behavior: HitTestBehavior.opaque, onTap: _close),
-            if (popup != null)
-              LayoutBuilder(
-                builder: (context, constraints) => Align(
-                  alignment: Alignment.topLeft,
-                  child: CompositedTransformFollower(
-                    link: _links[popup]!,
-                    showWhenUnlinked: false,
-                    targetAnchor: alignRight
-                        ? Alignment.topRight
-                        : Alignment.topCenter,
-                    followerAnchor: alignRight
-                        ? Alignment.bottomRight
-                        : Alignment.bottomCenter,
-                    offset: const Offset(0, -6),
-                    child: MouseRegion(
-                      onEnter: (_) => _closeTimer?.cancel(),
-                      onExit: (_) => _closeLater(),
-                      child: _PopupEnter(
-                        key: ValueKey(popup),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: (constraints.maxHeight - 74).clamp(
-                              0.0,
-                              double.infinity,
-                            ),
-                          ),
-                          child: _popupBody(context, popup),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+            for (final anchor in _Popup.values)
+              Positioned.fill(
+                key: ValueKey(anchor),
+                child: _popupLayer(context, anchor, popup == anchor),
               ),
             _hint(),
             if (_session.saveWarning case final warning?) _saveWarning(warning),
@@ -1204,39 +1182,40 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   Widget _moreButton(List<(String, VoidCallback?, _Popup?)> actions) {
     Widget button = Builder(
       builder: (context) => _icon(Icons.more_horiz_rounded, tr('更多'), () async {
-        final anchor = context.findRenderObject()! as RenderBox;
-        final overlay =
-            Navigator.of(context).overlay!.context.findRenderObject()!
-                as RenderBox;
-        final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
         _moreOpen = true;
         _close();
-        final action = await showMenu<VoidCallback>(
+        final action = await showAnchoredPanel<VoidCallback>(
           context: context,
-          position: RelativeRect.fromRect(
-            origin & anchor.size,
-            Offset.zero & overlay.size,
-          ),
-          shape: smoothShape(12),
-          color: const Color(0xFF222226),
-          popUpAnimationStyle: AnimationStyle.noAnimation,
-          items: [
-            for (final (label, action, popup) in actions)
-              PopupMenuItem<VoidCallback>(
-                value: action,
-                enabled: action != null,
-                height: 38,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(label, style: const TextStyle(fontSize: 14)),
+          width: 256,
+          theme: playerTheme(context),
+          menu: true,
+          builder: (_) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (label, action, popup) in actions)
+                  PopupMenuItem<VoidCallback>(
+                    value: action,
+                    enabled: action != null,
+                    height: 38,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                        if (popup != null)
+                          const Icon(Icons.chevron_right_rounded, size: 17),
+                      ],
                     ),
-                    if (popup != null)
-                      const Icon(Icons.chevron_right_rounded, size: 17),
-                  ],
-                ),
-              ),
-          ],
+                  ),
+              ],
+            ),
+          ),
         );
         if (!mounted) return;
         _moreOpen = false;
@@ -1258,8 +1237,14 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     return CompositedTransformTarget(
       link: _links[popup]!,
       child: MouseRegion(
-        onEnter: enabled && _session.ready ? (_) => _open(popup) : null,
-        onExit: (_) => _closeLater(),
+        onEnter: enabled && _session.ready
+            ? (event) {
+                if (event.kind == PointerDeviceKind.mouse) {
+                  _open(popup, hover: true);
+                }
+              }
+            : null,
+        onExit: (_) => _closeLater(popup),
         child: child,
       ),
     );
@@ -1326,6 +1311,44 @@ class PlayerSurfaceState extends State<PlayerSurface> {
       child: widget.touch
           ? button
           : _HoverScale(enabled: onPressed != null, child: button),
+    );
+  }
+
+  Widget _popupLayer(BuildContext context, _Popup anchor, bool active) {
+    final right =
+        anchor == _Popup.skip || (!widget.touch && anchor != _Popup.volume);
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: Alignment.topLeft,
+        child: CompositedTransformFollower(
+          link: _links[anchor]!,
+          showWhenUnlinked: false,
+          targetAnchor: right ? Alignment.topRight : Alignment.topCenter,
+          followerAnchor: right
+              ? Alignment.bottomRight
+              : Alignment.bottomCenter,
+          offset: const Offset(0, -6),
+          child: FadePresence(
+            scaleFrom: .92,
+            alignment: Alignment.bottomCenter,
+            child: !active
+                ? null
+                : MouseRegion(
+                    onEnter: (_) => _closeTimer?.cancel(),
+                    onExit: (_) => _closeLater(anchor),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: (constraints.maxHeight - 74).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
+                      ),
+                      child: _popupBody(context, anchor),
+                    ),
+                  ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1844,34 +1867,8 @@ class _HoverScaleState extends State<_HoverScale> {
     onExit: (_) => setState(() => _hovered = false),
     child: AnimatedScale(
       scale: _hovered && widget.enabled ? 1.06 : 1,
-      duration: const Duration(milliseconds: 120),
+      duration: Motion.of(context, const Duration(milliseconds: 120)),
       child: widget.child,
     ),
   );
-}
-
-class _PopupEnter extends StatelessWidget {
-  const _PopupEnter({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = Motion.of(context, Motion.short);
-    if (duration == Duration.zero) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: duration,
-      curve: Motion.enter,
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.scale(
-          scale: .9 + .1 * t,
-          alignment: Alignment.bottomCenter,
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
 }

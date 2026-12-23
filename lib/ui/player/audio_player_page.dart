@@ -16,6 +16,7 @@ import '../downloads/download_actions.dart';
 import '../downloads/download_picker_page.dart';
 import '../shell/app_shell.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/cover_backdrop.dart';
@@ -99,10 +100,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 2),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
   }
 
@@ -534,10 +532,39 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: stage),
-                if (_showPlaylist) ...[
-                  const SizedBox(width: 16),
-                  SizedBox(width: panelWidth, child: _playlistCard()),
-                ],
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: _showPlaylist ? 1 : 0),
+                  duration: Motion.of(context, Motion.medium),
+                  curve: Motion.standard,
+                  builder: (context, factor, _) => ClipRect(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      widthFactor: factor,
+                      child: SizedBox(
+                        width: panelWidth + 16,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 16),
+                            IgnorePointer(
+                              ignoring: !_showPlaylist,
+                              child: ExcludeFocus(
+                                excluding: !_showPlaylist,
+                                child: SizedBox(
+                                  width: panelWidth,
+                                  child: AnimatedOpacity(
+                                    duration: Motion.of(context, Motion.short),
+                                    opacity: _showPlaylist ? 1 : 0,
+                                    child: _playlistCard(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -959,12 +986,18 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
               style: caption,
             ),
             Expanded(
-              child: Text(
-                _status,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: caption,
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.short),
+                switchInCurve: Motion.enter,
+                switchOutCurve: Motion.exit,
+                child: Text(
+                  _status,
+                  key: ValueKey(_status),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: caption,
+                ),
               ),
             ),
             Text(formatClock(duration), style: caption),
