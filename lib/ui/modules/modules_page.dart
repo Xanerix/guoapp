@@ -470,10 +470,71 @@ class _ModulesPageState extends State<ModulesPage>
     ],
   );
 
-  Widget _installedGrid(
-    List<SourceModule> modules,
+  Widget _installedTile(List<SourceModule> modules, int index, Widget child) {
+    if (modules.length < 2 || !_store.profile.admin || _store.locked) {
+      return child;
+    }
+    final module = modules[index];
+    final radius = AppScope.formFactorOf(context) == FormFactor.pad
+        ? AppRadius.card
+        : AppRadius.item;
+    return DragTarget<SourceModule>(
+      key: ValueKey(module.id),
+      onWillAcceptWithDetails: (details) => details.data.id != module.id,
+      onAcceptWithDetails: (details) {
+        final from = modules.indexWhere((item) => item.id == details.data.id);
+        if (from >= 0 && _canInstall) _reorder(modules, from, index);
+      },
+      builder: (context, candidates, _) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: smoothShape(
+            radius,
+            side: candidates.isEmpty
+                ? BorderSide.none
+                : BorderSide(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 2,
+                  ),
+          ),
+        ),
+        child: LongPressDraggable<SourceModule>(
+          data: module,
+          maxSimultaneousDrags: _canInstall && _moving == null ? 1 : 0,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          feedback: Material(
+            elevation: 4,
+            shape: smoothShape(AppRadius.item),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Text(module.name),
+            ),
+          ),
+          onDragStarted: () => _dragScroll = EdgeDraggingAutoScroller(
+            Scrollable.of(context),
+            velocityScalar: 12,
+          ),
+          onDragUpdate: (details) => _dragScroll?.startAutoScrollIfNecessary(
+            Rect.fromCenter(
+              center: details.globalPosition,
+              width: 1,
+              height: 64,
+            ),
+          ),
+          onDragEnd: (_) {
+            _dragScroll?.stopAutoScroll();
+            _dragScroll = null;
+          },
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _moduleGrid(
     List<Widget> header,
-    Widget Function(SourceModule) card,
+    int count,
+    Widget Function(int) tile,
   ) => SingleChildScrollView(
     padding: _listPadding(),
     child: LayoutBuilder(
@@ -483,78 +544,13 @@ class _ModulesPageState extends State<ModulesPage>
           1,
           (constraints.maxWidth + gap) ~/ (340 + gap),
         );
-        final canMove =
-            modules.length > 1 && _store.profile.admin && !_store.locked;
-        Widget tile(int index) {
-          final module = modules[index];
-          final child = card(module);
-          if (!canMove) return child;
-          return DragTarget<SourceModule>(
-            key: ValueKey(module.id),
-            onWillAcceptWithDetails: (details) => details.data.id != module.id,
-            onAcceptWithDetails: (details) {
-              final from = modules.indexWhere(
-                (item) => item.id == details.data.id,
-              );
-              if (from >= 0 && _canInstall) _reorder(modules, from, index);
-            },
-            builder: (context, candidates, _) => DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: ShapeDecoration(
-                shape: smoothShape(
-                  AppRadius.item,
-                  side: candidates.isEmpty
-                      ? BorderSide.none
-                      : BorderSide(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: 2,
-                        ),
-                ),
-              ),
-              child: LongPressDraggable<SourceModule>(
-                data: module,
-                maxSimultaneousDrags: _canInstall && _moving == null ? 1 : 0,
-                dragAnchorStrategy: pointerDragAnchorStrategy,
-                feedback: Material(
-                  elevation: 4,
-                  shape: smoothShape(AppRadius.item),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    child: Text(module.name),
-                  ),
-                ),
-                onDragStarted: () => _dragScroll = EdgeDraggingAutoScroller(
-                  Scrollable.of(context),
-                  velocityScalar: 12,
-                ),
-                onDragUpdate: (details) =>
-                    _dragScroll?.startAutoScrollIfNecessary(
-                      Rect.fromCenter(
-                        center: details.globalPosition,
-                        width: 1,
-                        height: 64,
-                      ),
-                    ),
-                onDragEnd: (_) {
-                  _dragScroll?.stopAutoScroll();
-                  _dragScroll = null;
-                },
-                child: child,
-              ),
-            ),
-          );
-        }
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: gap,
           children: [
             for (final (i, item) in header.indexed)
               StaggerWave(wave: i, child: item),
-            for (var first = 0; first < modules.length; first += columns)
+            for (var first = 0; first < count; first += columns)
               IntrinsicHeight(
                 child: Row(
                   spacing: gap,
@@ -562,7 +558,7 @@ class _ModulesPageState extends State<ModulesPage>
                   children: [
                     for (var offset = 0; offset < columns; offset++)
                       Expanded(
-                        child: first + offset < modules.length
+                        child: first + offset < count
                             ? StaggerWave(
                                 wave:
                                     header.length + (first ~/ columns) + offset,
@@ -612,19 +608,26 @@ class _ModulesPageState extends State<ModulesPage>
     );
     final header = [if (_error case final error?) _Note(error)];
     if (modules != null && modules.isNotEmpty) {
-      final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+      final formFactor = AppScope.formFactorOf(context);
+      final grid =
+          formFactor == FormFactor.window || formFactor == FormFactor.pad;
       final sortable =
           modules.length > 1 &&
           _store.profile.admin &&
           !_store.locked &&
           !AppScope.of(context).television;
-      if (desktop || sortable) {
+      if (grid || sortable) {
         return ListMotion(
           ids: modules.map((module) => module.id),
           builder: (changes) {
             Widget tile(SourceModule module) => changes.item(card(module));
-            return desktop
-                ? _installedGrid(modules, header, tile)
+            return grid
+                ? _moduleGrid(
+                    header,
+                    modules.length,
+                    (index) =>
+                        _installedTile(modules, index, tile(modules[index])),
+                  )
                 : _reorderable(modules, header, tile);
           },
         );
@@ -659,7 +662,7 @@ class _ModulesPageState extends State<ModulesPage>
             missing.containsKey(b.id) ? 0 : 1,
           ),
         );
-    return _list([
+    final header = <Widget>[
       if (warning.isNotEmpty) _Note(warning),
       if (!bundled && entries.isNotEmpty)
         SettingsCard(
@@ -680,16 +683,30 @@ class _ModulesPageState extends State<ModulesPage>
       else if (listed.isEmpty && warning.isEmpty)
         _Note(bundled ? tr('这个安装包没有内置模块。') : tr('仓库里还没有模块。'))
       else if (entries.isEmpty && listed.isNotEmpty)
-        _Note(bundled ? tr('内置模块都已安装。') : tr('仓库里的模块都已安装。'))
-      else
-        for (final entry in entries)
-          _IndexCard(
-            key: ValueKey((entry.id, entry.version)),
-            entry: entry,
-            records: missing[entry.id],
-            onInstall: enabled ? () => _installIndexed(entry) : null,
-          ),
-    ]);
+        _Note(bundled ? tr('内置模块都已安装。') : tr('仓库里的模块都已安装。')),
+    ];
+    if ((_indexError ?? _error) != null ||
+        _modules == null ||
+        entries.isEmpty) {
+      return _list(header);
+    }
+    Widget card(ModuleIndexEntry entry) => _IndexCard(
+      key: ValueKey((entry.id, entry.version)),
+      entry: entry,
+      records: missing[entry.id],
+      onInstall: enabled ? () => _installIndexed(entry) : null,
+    );
+    if (AppScope.formFactorOf(context) == FormFactor.pad) {
+      return ListMotion(
+        ids: entries.map((entry) => (entry.id, entry.version)),
+        builder: (changes) => _moduleGrid(
+          header,
+          entries.length,
+          (index) => changes.item(card(entries[index])),
+        ),
+      );
+    }
+    return _list([...header, ...entries.map(card)]);
   }
 
   Widget _manualTab() {
@@ -1122,8 +1139,10 @@ class _ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final formFactor = AppScope.formFactorOf(context);
+    final desktop = formFactor == FormFactor.window;
     if (desktop && !installed) return _desktopCard(context);
+    final grid = desktop || formFactor == FormFactor.pad;
     final theme = Theme.of(context);
     final television = AppScope.of(context).television;
     final meta = theme.textTheme.bodySmall?.copyWith(
@@ -1176,7 +1195,7 @@ class _ModuleCard extends StatelessWidget {
       child: Column(
         children: [
           header,
-          if (desktop) const Spacer(),
+          if (grid && footer) const Spacer(),
           if (footer) ...[
             Divider(
               height: 1,
@@ -1186,7 +1205,7 @@ class _ModuleCard extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              child: desktop
+              child: grid
                   ? SizedBox(
                       width: double.infinity,
                       child: Wrap(
@@ -1211,10 +1230,10 @@ class _ModuleCard extends StatelessWidget {
         ],
       ),
     );
-    if (desktop) {
+    if (grid) {
       return Material(
         color: theme.colorScheme.surfaceContainer,
-        shape: smoothShape(AppRadius.item),
+        shape: smoothShape(desktop ? AppRadius.item : AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: content,
       );
@@ -1278,7 +1297,14 @@ class _InstalledCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
-    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    final formFactor = AppScope.formFactorOf(context);
+    final desktop = formFactor == FormFactor.window;
+    final uninstallStyle = formFactor == FormFactor.pad
+        ? FilledButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: colors.error,
+          )
+        : null;
     final card = _ModuleCard(
       installed: true,
       name: module.name,
@@ -1364,6 +1390,7 @@ class _InstalledCard extends StatelessWidget {
                 FocusRing(
                   child: IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
+                    style: uninstallStyle,
                     tooltip: tr('卸载'),
                     onPressed: onUninstall,
                     icon: const Icon(Icons.delete_outline_rounded),
@@ -1372,7 +1399,7 @@ class _InstalledCard extends StatelessWidget {
               ] else
                 FocusRing(
                   child: FilledButton.tonalIcon(
-                    style: _cardButton(colors),
+                    style: uninstallStyle ?? _cardButton(colors),
                     onPressed: onUninstall,
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: Text(tr('卸载')),

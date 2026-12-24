@@ -129,7 +129,12 @@ class _SourceAccountButtonState extends State<SourceAccountButton> {
     final loggedIn = _account?.loggedIn ?? false;
     return FocusRing(
       child: FilledButton.tonalIcon(
-        style: widget.style,
+        style: loggedIn && AppScope.formFactorOf(context) == FormFactor.pad
+            ? FilledButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+              )
+            : widget.style,
         onPressed: widget.admin && _account != null && !_busy ? _toggle : null,
         icon: Icon(loggedIn ? Icons.logout_rounded : Icons.login_rounded),
         label: Text(loggedIn ? tr('退出登录') : tr('登录')),

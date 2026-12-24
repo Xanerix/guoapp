@@ -418,9 +418,9 @@ class SettingsGroupHeader extends StatelessWidget {
 
 bool settingsSplit(BuildContext context) =>
     switch (AppScope.formFactorOf(context)) {
-      FormFactor.phone => false,
+      FormFactor.phone || FormFactor.pad => false,
       FormFactor.television => true,
-      FormFactor.pad || FormFactor.window => AppScope.roomyOf(context),
+      FormFactor.window => AppScope.roomyOf(context),
     };
 
 Future<void> saveSetting(

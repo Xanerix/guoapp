@@ -31,8 +31,8 @@ Future<void> openSettings(
   LocalStore store, {
   SettingsGroup initialGroup = SettingsGroup.appearance,
 }) {
-  if (AppScope.formFactorOf(context) == FormFactor.window &&
-      AppScope.roomyOf(context)) {
+  final formFactor = AppScope.formFactorOf(context);
+  if (formFactor == FormFactor.window && AppScope.roomyOf(context)) {
     return showDesktopDialog<void>(
       context,
       builder: (context) => _settingsTheme(
@@ -41,7 +41,10 @@ Future<void> openSettings(
       ),
     );
   }
-  return Navigator.of(context, rootNavigator: true).push<void>(
+  return Navigator.of(
+    context,
+    rootNavigator: formFactor != FormFactor.pad,
+  ).push<void>(
     MaterialPageRoute(
       builder: (context) => _settingsTheme(
         context,
