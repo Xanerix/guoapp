@@ -250,9 +250,21 @@ class _DownloadsPageState extends State<DownloadsPage>
         },
         child: switch (AppScope.formFactorOf(context)) {
           FormFactor.window => _desktop(context, view, scopedBody),
-          FormFactor.phone => _phone(context, view, swiped),
-          FormFactor.pad ||
-          FormFactor.television => _wide(context, view, swiped),
+          FormFactor.phone => _touch(context, view, swiped),
+          FormFactor.pad => LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              return _touch(
+                context,
+                view,
+                swiped,
+                wide:
+                    constraints.maxWidth >=
+                    AppBreakpoints.expanded * math.max(1, scale),
+              );
+            },
+          ),
+          FormFactor.television => _television(context, view, scopedBody),
         },
       );
     },
@@ -476,10 +488,26 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
-  Widget _phone(BuildContext context, _View view, Widget body) {
+  Widget _touch(
+    BuildContext context,
+    _View view,
+    Widget body, {
+    bool wide = false,
+  }) {
     final selection = view.selection;
+    final tabs = PreferredSize(
+      preferredSize: const Size.fromHeight(48),
+      child: _tabBar(4),
+    );
     return Scaffold(
-      appBar: selection == null
+      appBar: wide
+          ? AppBar(
+              leading: _wideLeading(context, view),
+              title: _wideTitle(view),
+              actions: [?_wideActions(view), const SizedBox(width: 8)],
+              bottom: tabs,
+            )
+          : selection == null
           ? AppBar(
               title: Text(tr('下载')),
               actions: [
@@ -512,10 +540,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                 if (_mergeTab) _clearMerges(icon: false),
                 const SizedBox(width: 8),
               ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: _tabBar(4),
-              ),
+              bottom: tabs,
             )
           : AppBar(
               leading: IconButton(
@@ -532,12 +557,12 @@ class _DownloadsPageState extends State<DownloadsPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _chipsSlot(context, _sourceChips(view, inset: 16, scroll: true)),
+            _chipsSlot(context, _sourceChips(view, inset: 16, scroll: !wide)),
             Expanded(child: body),
           ],
         ),
       ),
-      bottomNavigationBar: selection == null
+      bottomNavigationBar: wide || selection == null
           ? null
           : SafeArea(
               child: Padding(
@@ -663,7 +688,72 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
-  Widget _wide(BuildContext context, _View view, Widget body) => Scaffold(
+  Widget _wideLeading(BuildContext context, _View view) => ToggleIconSwitcher(
+    child: view.selection == null
+        ? IconButton(
+            key: const ValueKey('back'),
+            focusNode: _backFocus,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: () => Navigator.maybePop(context),
+            icon: const BackButtonIcon(),
+          )
+        : IconButton(
+            key: const ValueKey('close'),
+            tooltip: tr('退出编辑'),
+            onPressed: () => setState(() => _selection = null),
+            icon: const Icon(Icons.close_rounded),
+          ),
+  );
+
+  Widget _wideTitle(_View view, {bool television = false}) => FadeSwitcher(
+    duration: Motion.short,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(
+      view.selection == null ? tr('下载') : _selectedTitle(view.selection!),
+      key: ValueKey(view.selection == null),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: television
+          ? const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)
+          : null,
+    ),
+  );
+
+  Widget? _wideActions(_View view) {
+    if (view.selection == null && !_editable(view) && !_mergeTab) return null;
+    return FadeSwitcher(
+      duration: Motion.short,
+      alignment: AlignmentDirectional.centerEnd,
+      child: view.selection != null
+          ? Row(
+              key: const ValueKey('editing'),
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                _selectAll(view),
+                ..._selectionActions(view),
+                _textButton(tr('完成'), () => setState(() => _selection = null)),
+              ],
+            )
+          : _pendingTab && view.pending.isNotEmpty
+          ? Row(
+              key: const ValueKey('normal'),
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [_pauseAll(view), _resumeAll(view), _editButton(view)],
+            )
+          : _downloadedTab && view.downloaded.isNotEmpty
+          ? KeyedSubtree(
+              key: const ValueKey('downloaded'),
+              child: _editButton(view),
+            )
+          : _mergeTab
+          ? KeyedSubtree(key: const ValueKey('merges'), child: _clearMerges())
+          : const SizedBox.shrink(key: ValueKey('none')),
+    );
+  }
+
+  Widget _television(BuildContext context, _View view, Widget body) => Scaffold(
     body: SafeArea(
       bottom: false,
       child: Column(
@@ -676,86 +766,14 @@ class _DownloadsPageState extends State<DownloadsPage>
               child: Row(
                 spacing: 8,
                 children: [
-                  ToggleIconSwitcher(
-                    child: view.selection == null
-                        ? IconButton(
-                            key: const ValueKey('back'),
-                            focusNode: _backFocus,
-                            tooltip: MaterialLocalizations.of(
-                              context,
-                            ).backButtonTooltip,
-                            onPressed: () => Navigator.maybePop(context),
-                            icon: const BackButtonIcon(),
-                          )
-                        : IconButton(
-                            key: const ValueKey('close'),
-                            tooltip: tr('退出编辑'),
-                            onPressed: () => setState(() => _selection = null),
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                  ),
+                  _wideLeading(context, view),
                   Expanded(
                     child: Semantics(
                       header: true,
-                      child: FadeSwitcher(
-                        duration: Motion.short,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          view.selection == null
-                              ? tr('下载')
-                              : _selectedTitle(view.selection!),
-                          key: ValueKey(view.selection == null),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
+                      child: _wideTitle(view, television: true),
                     ),
                   ),
-                  if (view.selection != null || _editable(view) || _mergeTab)
-                    FadeSwitcher(
-                      duration: Motion.short,
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: view.selection != null
-                          ? Row(
-                              key: const ValueKey('editing'),
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 8,
-                              children: [
-                                _selectAll(view),
-                                ..._selectionActions(view),
-                                _textButton(
-                                  tr('完成'),
-                                  () => setState(() => _selection = null),
-                                ),
-                              ],
-                            )
-                          : _pendingTab && view.pending.isNotEmpty
-                          ? Row(
-                              key: const ValueKey('normal'),
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 8,
-                              children: [
-                                _pauseAll(view),
-                                _resumeAll(view),
-                                _editButton(view),
-                              ],
-                            )
-                          : _downloadedTab && view.downloaded.isNotEmpty
-                          ? KeyedSubtree(
-                              key: const ValueKey('downloaded'),
-                              child: _editButton(view),
-                            )
-                          : _mergeTab
-                          ? KeyedSubtree(
-                              key: const ValueKey('merges'),
-                              child: _clearMerges(),
-                            )
-                          : const SizedBox.shrink(key: ValueKey('none')),
-                    ),
+                  ?_wideActions(view),
                 ],
               ),
             ),
@@ -811,10 +829,64 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   double _contentInset(BuildContext context) =>
       switch (AppScope.formFactorOf(context)) {
-        FormFactor.phone => 16,
+        FormFactor.phone || FormFactor.pad => 16,
         FormFactor.window => DesktopPageHeader.inset,
-        FormFactor.pad || FormFactor.television => 24,
+        FormFactor.television => 24,
       };
+
+  Widget _taskList(
+    BuildContext context,
+    ListChanges changes, {
+    required int count,
+    required Widget Function(int index) item,
+    Widget? summary,
+  }) {
+    final pad = AppScope.formFactorOf(context) == FormFactor.pad;
+    final inset = _contentInset(context);
+    final headerCount = summary == null ? 0 : 1;
+    final gap = pad ? 12.0 : 8.0;
+    Widget list(int columns) => ListView.separated(
+      findItemIndexCallback: columns == 1
+          ? (key) {
+              final index = changes.indexOf(key);
+              return index == null ? null : index + headerCount;
+            }
+          : null,
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        summary != null || pad ? 8 : 12,
+        inset,
+        32,
+      ),
+      itemCount: headerCount + (count + columns - 1) ~/ columns,
+      separatorBuilder: (_, index) =>
+          SizedBox(height: index < headerCount ? 4 : gap),
+      itemBuilder: (_, index) {
+        if (index < headerCount) return summary!;
+        final first = (index - headerCount) * columns;
+        if (columns == 1) return item(first);
+        return Row(
+          spacing: gap,
+          children: [
+            Expanded(child: item(first)),
+            Expanded(
+              child: first + 1 < count
+                  ? item(first + 1)
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        );
+      },
+    );
+    if (!pad) return list(1);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = (constraints.maxWidth - 2 * inset - gap) / 2;
+        final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+        return list(width >= 400 * math.max(1, scale) ? 2 : 1);
+      },
+    );
+  }
 
   Widget _pendingList(BuildContext context, _View view) => FadeSwitcher(
     scale: true,
@@ -835,7 +907,6 @@ class _DownloadsPageState extends State<DownloadsPage>
         ),
       );
     }
-    final inset = _contentInset(context);
     final counts = <String, int>{};
     for (final job in view.pending) {
       counts[job.state] = (counts[job.state] ?? 0) + 1;
@@ -854,49 +925,41 @@ class _DownloadsPageState extends State<DownloadsPage>
       ids: view.pending.map((job) => job.id),
       focusOwner: AppScope.of(context).television ? this : null,
       filter: view.source,
-      builder: (changes) => ListView.separated(
-        findItemIndexCallback: (key) {
-          final index = changes.indexOf(key);
-          return index == null ? null : index + 1;
-        },
-        padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
-        itemCount: view.pending.length + 1,
-        separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 4 : 8),
-        itemBuilder: (context, index) => index == 0
-            ? StaggerWave(
-                wave: 0,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    summary,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              )
-            : changes.item(
-                StaggerWave(
-                  key: ValueKey(view.pending[index - 1].id),
-                  wave: index,
-                  child: _JobRow(
-                    job: view.pending[index - 1],
-                    conversion: widget.converter.progressOf(
-                      view.pending[index - 1].id,
-                    ),
-                    selected: view.selection?.contains(
-                      view.pending[index - 1].id,
-                    ),
-                    busy: _busy,
-                    onToggle: () => _toggle(view.pending[index - 1].id),
-                    onSelect: () => setState(
-                      () => _selection = {view.pending[index - 1].id},
-                    ),
-                    onControl: () => _control(view.pending[index - 1]),
-                  ),
-                ),
+      builder: (changes) => _taskList(
+        context,
+        changes,
+        count: view.pending.length,
+        summary: StaggerWave(
+          wave: 0,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              summary,
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
+            ),
+          ),
+        ),
+        item: (index) {
+          final job = view.pending[index];
+          return changes.item(
+            StaggerWave(
+              key: ValueKey(job.id),
+              wave: index + 1,
+              child: _JobRow(
+                job: job,
+                conversion: widget.converter.progressOf(job.id),
+                selected: view.selection?.contains(job.id),
+                busy: _busy,
+                onToggle: () => _toggle(job.id),
+                onSelect: () => setState(() => _selection = {job.id}),
+                onControl: () => _control(job),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -918,15 +981,13 @@ class _DownloadsPageState extends State<DownloadsPage>
         ),
       );
     }
-    final inset = _contentInset(context);
     return ListMotion(
       ids: tasks.map((task) => task.id),
-      builder: (changes) => ListView.separated(
-        findItemIndexCallback: changes.indexOf,
-        padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-        itemCount: tasks.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) => changes.item(
+      builder: (changes) => _taskList(
+        context,
+        changes,
+        count: tasks.length,
+        item: (index) => changes.item(
           StaggerWave(
             key: ValueKey(tasks[index].id),
             wave: index,
@@ -1047,6 +1108,9 @@ class _JobRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final radius = AppScope.formFactorOf(context) == FormFactor.pad
+        ? AppRadius.card
+        : 16.0;
     final downloading = job.state == 'downloading';
     final failed = job.state == 'failed';
     final converted = (conversion ?? 0) > 0 ? conversion : null;
@@ -1069,11 +1133,11 @@ class _JobRow extends StatelessWidget {
       label: [title, state, if (detail.isNotEmpty) detail].join(tr('，')),
       checked: selected,
       child: FocusRing(
-        radius: 16,
+        radius: radius,
         child: Material(
           color: colors.surfaceContainer,
           shape: smoothShape(
-            16,
+            radius,
             side: selected == true
                 ? BorderSide(color: colors.primary, width: 2)
                 : BorderSide.none,
@@ -1240,7 +1304,11 @@ class _MergeRow extends StatelessWidget {
       ].join(tr('，')),
       child: Material(
         color: colors.surfaceContainer,
-        shape: smoothShape(16),
+        shape: smoothShape(
+          AppScope.formFactorOf(context) == FormFactor.pad
+              ? AppRadius.card
+              : 16,
+        ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(12),
