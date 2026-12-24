@@ -349,24 +349,45 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(title: Text(tr('设置'))),
       body: ListenableBuilder(
         listenable: Listenable.merge([widget.store, ?scope.webDavSync]),
-        builder: (context, _) => ListView(
-          dragStartBehavior: AppScope.dragStartOf(context),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            GroupCard(
-              children: [
-                for (final group in SettingsGroup.values)
-                  if (group.visibleFor(television: television))
-                    SettingsTile(
-                      icon: group.icon,
-                      title: group.label,
-                      subtitle: _summary(group),
-                      onTap: () => _openGroup(group),
-                    ),
-              ],
-            ),
-          ],
-        ),
+        builder: (context, _) {
+          final tiles = [
+            for (final group in SettingsGroup.values)
+              if (group.visibleFor(television: television))
+                SettingsTile(
+                  icon: group.icon,
+                  title: group.label,
+                  subtitle: _summary(group),
+                  onTap: () => _openGroup(group),
+                ),
+          ];
+          return ListView(
+            dragStartBehavior: AppScope.dragStartOf(context),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              if (AppScope.formFactorOf(context) == FormFactor.pad)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 12.0;
+                    final width = (constraints.maxWidth - gap) / 2;
+                    if (width < 340) return GroupCard(children: tiles);
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final tile in tiles)
+                          SizedBox(
+                            width: width,
+                            child: GroupCard(children: [tile]),
+                          ),
+                      ],
+                    );
+                  },
+                )
+              else
+                GroupCard(children: tiles),
+            ],
+          );
+        },
       ),
     );
   }
