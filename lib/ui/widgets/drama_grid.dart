@@ -73,6 +73,11 @@ SliverGridDelegate dramaGridDelegate(BuildContext context, double width) {
 class GridColumnsRef {
   int value = 1;
   int topRow = 0;
+  double _columnStride = 0;
+  double _rowStride = 0;
+
+  Offset position(int index) =>
+      Offset((index % value) * _columnStride, (index ~/ value) * _rowStride);
 }
 
 class AdaptivePosterGridDelegate extends SliverGridDelegate {
@@ -133,6 +138,8 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
             television: television,
           );
     final mainStride = mainExtent + runSpacing;
+    columnsRef?._columnStride = tileWidth + spacing;
+    columnsRef?._rowStride = mainStride;
     columnsRef?.topRow = mainStride > 0
         ? math.max(0, (constraints.scrollOffset / mainStride).floor())
         : 0;

@@ -10,6 +10,7 @@ import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/motion/poster_flight.dart';
 import '../widgets/translated_text.dart';
@@ -246,30 +247,40 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip>
                     behavior: ScrollConfiguration.of(
                       context,
                     ).copyWith(scrollbars: false),
-                    child: ListView.separated(
-                      controller: _scroll,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: inset),
-                      itemCount: widget.entries.length,
-                      separatorBuilder: (_, _) => SizedBox(width: gap),
-                      itemBuilder: (context, index) {
-                        final entry = widget.entries[index];
-                        return StaggeredItem(
-                          key: ValueKey('resume-${entry.drama.id}'),
-                          progress: _animating ? _reveal : null,
-                          wave: math.max(0, index - _startIndex),
-                          spec: _spec,
-                          child: _ResumeCard(
-                            width: cardWidth,
-                            height: cardHeight,
-                            scale: scale,
-                            entry: entry,
-                            onPlay: () => widget.onPlay(entry.drama),
-                            onDetail: () => widget.onDetail(entry.drama),
-                            onMore: () => widget.onMore(entry.drama),
-                          ),
-                        );
-                      },
+                    child: ListMotion(
+                      ids: widget.entries.map(
+                        (entry) => 'resume-${entry.drama.id}',
+                      ),
+                      filter: (widget.entranceEpoch, columns),
+                      builder: (changes) => ListView.separated(
+                        findItemIndexCallback: changes.indexOf,
+                        controller: _scroll,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: inset),
+                        itemCount: widget.entries.length,
+                        separatorBuilder: (_, _) => SizedBox(width: gap),
+                        itemBuilder: (context, index) {
+                          final entry = widget.entries[index];
+                          return changes.item(
+                            StaggeredItem(
+                              key: ValueKey('resume-${entry.drama.id}'),
+                              progress: _animating ? _reveal : null,
+                              wave: math.max(0, index - _startIndex),
+                              spec: _spec,
+                              child: _ResumeCard(
+                                width: cardWidth,
+                                height: cardHeight,
+                                scale: scale,
+                                entry: entry,
+                                onPlay: () => widget.onPlay(entry.drama),
+                                onDetail: () => widget.onDetail(entry.drama),
+                                onMore: () => widget.onMore(entry.drama),
+                              ),
+                            ),
+                            position: (i) => Offset(i * stride, 0),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),

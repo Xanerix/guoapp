@@ -18,6 +18,7 @@ import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/frosted_header.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/search_field.dart';
@@ -81,17 +82,12 @@ class _HistoryPageState extends State<HistoryPage> {
     super.dispose();
   }
 
-  void _keepFocus(FocusNode target, [FocusNode? fallback]) =>
+  void _keepFocus(FocusNode target) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !AppScope.of(context).television) return;
         final focused = FocusManager.instance.primaryFocus;
         if (focused != null && focused is! FocusScopeNode) return;
-        for (final node in [target, ?fallback]) {
-          if (node.context?.mounted ?? false) {
-            revealFocus(node);
-            return;
-          }
-        }
+        if (target.context?.mounted ?? false) revealFocus(target);
       });
 
   void _startEditing() {
@@ -110,7 +106,11 @@ class _HistoryPageState extends State<HistoryPage> {
     _selection = selection;
   });
 
-  Future<void> _remove(Set<String> ids, {required bool clear}) async {
+  Future<void> _remove(
+    _View view,
+    Set<String> ids, {
+    required bool clear,
+  }) async {
     if (ids.isEmpty) return;
     final title = clear ? tr('清空观看记录？') : tr('删除 {0} 条观看记录？', [ids.length]);
     final message = clear
@@ -127,7 +127,13 @@ class _HistoryPageState extends State<HistoryPage> {
     await saveSetting(context, () => widget.store.removeHistory(ids));
     if (!mounted) return;
     setState(() => _selection = null);
-    _keepFocus(_firstPoster, _searchField);
+    restoreListFocus(
+      context,
+      this,
+      view.shown.map((entry) => entry.drama.id),
+      ids,
+      fallback: [_firstPoster, _searchField],
+    );
   }
 
   @override
@@ -213,7 +219,7 @@ class _HistoryPageState extends State<HistoryPage> {
     ),
     _textButton(
       tr('清空'),
-      view.shown.isEmpty ? null : () => _remove(_ids(view), clear: true),
+      view.shown.isEmpty ? null : () => _remove(view, _ids(view), clear: true),
       icon: icons ? Icons.delete_outline_rounded : null,
     ),
   ];
@@ -243,7 +249,7 @@ class _HistoryPageState extends State<HistoryPage> {
         ),
         onPressed: selection.isEmpty
             ? null
-            : () => _remove(selection, clear: false),
+            : () => _remove(view, selection, clear: false),
         icon: const Icon(Icons.delete_outline_rounded, size: 18),
         label: Text(tr('删除')),
       ),
@@ -488,7 +494,7 @@ class _HistoryPageState extends State<HistoryPage> {
                         child: DesktopToolbarButton(
                           onPressed: view.shown.isEmpty
                               ? null
-                              : () => _remove(_ids(view), clear: true),
+                              : () => _remove(view, _ids(view), clear: true),
                           horizontalPadding: 0,
                           child: const Icon(
                             Icons.delete_outline_rounded,
@@ -507,7 +513,7 @@ class _HistoryPageState extends State<HistoryPage> {
                         color: Theme.of(context).colorScheme.error,
                         onPressed: selection.isEmpty
                             ? null
-                            : () => _remove(selection, clear: false),
+                            : () => _remove(view, selection, clear: false),
                         child: Text(tr('删除')),
                       ),
                       DesktopToolbarButton(
@@ -688,42 +694,52 @@ class _HistoryPageState extends State<HistoryPage> {
       );
       sectionSlivers.add(
         SliverPadding(
+          key: ValueKey(period),
           padding: EdgeInsets.symmetric(horizontal: inset),
-          sliver: SliverGrid.builder(
-            gridDelegate: AdaptivePosterGridDelegate.progress(
-              context,
-              columnsRef: columnsRef,
+          sliver: ListMotion(
+            focusOwner: AppScope.of(context).television ? this : null,
+            filter: (view.source, _query.text, widget.store.profile.id),
+            ids: entries.map((entry) => entry.drama.id),
+            builder: (changes) => SliverGrid.builder(
+              findChildIndexCallback: changes.indexOf,
+              gridDelegate: AdaptivePosterGridDelegate.progress(
+                context,
+                columnsRef: columnsRef,
+              ),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                final currentCols = math.max(1, columnsRef.value);
+                final relRow = math.max(
+                  0,
+                  (index ~/ currentCols) - columnsRef.topRow,
+                );
+                final wave = gridWaveBase + relRow + (index % currentCols);
+                return changes.item(
+                  StaggerWave(
+                    key: ValueKey(entry.drama.id),
+                    wave: wave,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: (_, event) => wrapGridRow(
+                        index,
+                        columnsRef.value,
+                        entries.length,
+                        event,
+                      ),
+                      child: _poster(
+                        context,
+                        entry,
+                        view.selection,
+                        focusNode: entry == first ? _firstPoster : null,
+                      ),
+                    ),
+                  ),
+                  position: columnsRef.position,
+                );
+              },
             ),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              final currentCols = math.max(1, columnsRef.value);
-              final relRow = math.max(
-                0,
-                (index ~/ currentCols) - columnsRef.topRow,
-              );
-              final wave = gridWaveBase + relRow + (index % currentCols);
-              return StaggerWave(
-                key: ValueKey(entry.drama.id),
-                wave: wave,
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (_, event) => wrapGridRow(
-                    index,
-                    columnsRef.value,
-                    entries.length,
-                    event,
-                  ),
-                  child: _poster(
-                    context,
-                    entry,
-                    view.selection,
-                    focusNode: entry == first ? _firstPoster : null,
-                  ),
-                ),
-              );
-            },
           ),
         ),
       );

@@ -17,6 +17,7 @@ import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/group_card.dart';
@@ -158,14 +159,23 @@ class MinePage extends StatelessWidget {
         else
           SizedBox(
             height: ProgressPoster.extentFor(context, width),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: history.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) => StaggerWave(
-                wave: 2 + index,
-                child: _poster(context, history[index], width),
+            child: ListMotion(
+              ids: history.map((entry) => entry.drama.id),
+              filter: store.profile.id,
+              builder: (changes) => ListView.separated(
+                findItemIndexCallback: changes.indexOf,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: history.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) => changes.item(
+                  StaggerWave(
+                    key: ValueKey(history[index].drama.id),
+                    wave: 2 + index,
+                    child: _poster(context, history[index], width),
+                  ),
+                  position: (i) => Offset(i * (width + 10), 0),
+                ),
               ),
             ),
           ),
@@ -256,31 +266,39 @@ class MinePage extends StatelessWidget {
                         child: _EmptyHistory(height: 200),
                       )
                     else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: gap,
-                        children: [
-                          for (final (index, entry) in recent.indexed)
+                      ListMotion(
+                        ids: recent.map((entry) => entry.drama.id),
+                        filter: store.profile.id,
+                        builder: (changes) => Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: gap,
+                          children: [
+                            for (final (index, entry) in recent.indexed)
+                              changes.item(
+                                StaggerWave(
+                                  key: ValueKey(entry.drama.id),
+                                  wave: 1 + index,
+                                  child: _poster(
+                                    context,
+                                    entry,
+                                    tile,
+                                    focusNode: index == 0 ? entryFocus : null,
+                                  ),
+                                ),
+                                position: (i) => Offset(i * (tile + gap), 0),
+                              ),
                             StaggerWave(
-                              wave: 1 + index,
-                              child: _poster(
-                                context,
-                                entry,
-                                tile,
-                                focusNode: index == 0 ? entryFocus : null,
+                              wave: 1 + recent.length,
+                              child: SizedBox(
+                                width: tile,
+                                child: _AllHistoryTile(
+                                  count: history.length,
+                                  onTap: () => _openHistory(context),
+                                ),
                               ),
                             ),
-                          StaggerWave(
-                            wave: 1 + recent.length,
-                            child: SizedBox(
-                              width: tile,
-                              child: _AllHistoryTile(
-                                count: history.length,
-                                onTap: () => _openHistory(context),
-                              ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -362,26 +380,46 @@ class MinePage extends StatelessWidget {
     if (history.isEmpty) {
       return const StaggerWave(wave: 2, child: _EmptyHistory(height: 240));
     }
-    return Column(
-      spacing: rowGap,
-      children: [
-        for (var start = 0; start < history.length; start += columns)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: columnGap,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stride = (constraints.maxWidth + columnGap) / columns;
+        final rowStride =
+            ProgressPoster.extentFor(context, stride - columnGap) + rowGap;
+        Offset position(int i) =>
+            Offset((i % columns) * stride, (i ~/ columns) * rowStride);
+        return ListMotion(
+          ids: history.map((entry) => entry.drama.id),
+          filter: (store.profile.id, columns),
+          builder: (changes) => Column(
+            spacing: rowGap,
             children: [
-              for (var index = start; index < start + columns; index++)
-                Expanded(
-                  child: index < history.length
-                      ? StaggerWave(
-                          wave: 1 + (index ~/ columns) + (index % columns),
-                          child: _poster(context, history[index], null),
-                        )
-                      : const SizedBox.shrink(),
+              for (var start = 0; start < history.length; start += columns)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: columnGap,
+                  children: [
+                    for (var index = start; index < start + columns; index++)
+                      Expanded(
+                        child: index < history.length
+                            ? changes.item(
+                                StaggerWave(
+                                  key: ValueKey(history[index].drama.id),
+                                  wave:
+                                      1 +
+                                      (index ~/ columns) +
+                                      (index % columns),
+                                  child: _poster(context, history[index], null),
+                                ),
+                                position: position,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
                 ),
             ],
           ),
-      ],
+        );
+      },
     );
   }
 }

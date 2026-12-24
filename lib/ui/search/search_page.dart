@@ -21,6 +21,7 @@ import '../widgets/choice_panel.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/search_field.dart';
 import '../widgets/status_view.dart';
@@ -1028,29 +1029,36 @@ class _SearchPageState extends State<SearchPage> {
     void clear() =>
         unawaited(widget.store.clearRecentSearches().catchError((Object _) {}));
     final sizeDuration = Motion.of(context, Motion.medium);
-    final chips = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final query in recent)
-          FocusRing(
-            radius: 8,
-            child: GestureDetector(
-              onLongPress: () => _forget(query),
-              onSecondaryTap: () => _forget(query),
-              child: ActionChip(
-                shape: desktop ? smoothShape(9) : null,
-                side: desktop ? BorderSide.none : null,
-                backgroundColor: desktop
-                    ? theme.colorScheme.surfaceContainer
-                    : null,
-                avatar: const Icon(Icons.history_rounded, size: 16),
-                label: Text(query),
-                onPressed: () => _submit(query),
+    final chips = ListMotion(
+      ids: recent,
+      filter: widget.store.profile.id,
+      builder: (changes) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final query in recent)
+            changes.item(
+              FocusRing(
+                key: ValueKey(query),
+                radius: 8,
+                child: GestureDetector(
+                  onLongPress: () => _forget(query),
+                  onSecondaryTap: () => _forget(query),
+                  child: ActionChip(
+                    shape: desktop ? smoothShape(9) : null,
+                    side: desktop ? BorderSide.none : null,
+                    backgroundColor: desktop
+                        ? theme.colorScheme.surfaceContainer
+                        : null,
+                    avatar: const Icon(Icons.history_rounded, size: 16),
+                    label: Text(query),
+                    onPressed: () => _submit(query),
+                  ),
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
     return ListView(
       dragStartBehavior: AppScope.dragStartOf(context),

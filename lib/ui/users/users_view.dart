@@ -14,6 +14,7 @@ import '../theme/motion.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'password_dialog.dart';
 import 'user_editor.dart';
@@ -158,30 +159,42 @@ class UsersPage extends StatelessWidget {
                       children: [
                         StaggerWave(
                           wave: 0,
-                          child: _DesktopGroupCard(
-                            children: [
-                              for (final profile in profiles)
-                                _DesktopProfileRow(
-                                  key: ValueKey('profile-${profile.id}'),
-                                  profile: profile,
-                                  subtitle: profileSummary(profile),
-                                  current: profile.id == store.profile.id,
-                                  onTap: profile.id == store.profile.id
-                                      ? null
-                                      : () => switchToProfile(
-                                          context,
-                                          store,
-                                          profile,
-                                        ),
-                                  onEdit: admin
-                                      ? () => showUserEditorDialog(
-                                          context,
-                                          store,
-                                          profile: profile,
-                                        )
-                                      : null,
-                                ),
-                            ],
+                          child: AnimatedSize(
+                            duration: Motion.of(context, Motion.medium),
+                            alignment: Alignment.topCenter,
+                            curve: Motion.standard,
+                            child: ListMotion(
+                              ids: profiles.map(
+                                (profile) => 'profile-${profile.id}',
+                              ),
+                              builder: (changes) => _DesktopGroupCard(
+                                children: [
+                                  for (final profile in profiles)
+                                    changes.item(
+                                      _DesktopProfileRow(
+                                        key: ValueKey('profile-${profile.id}'),
+                                        profile: profile,
+                                        subtitle: profileSummary(profile),
+                                        current: profile.id == store.profile.id,
+                                        onTap: profile.id == store.profile.id
+                                            ? null
+                                            : () => switchToProfile(
+                                                context,
+                                                store,
+                                                profile,
+                                              ),
+                                        onEdit: admin
+                                            ? () => showUserEditorDialog(
+                                                context,
+                                                store,
+                                                profile: profile,
+                                              )
+                                            : null,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -483,36 +496,46 @@ class UsersView extends StatelessWidget {
         children: [
           StaggerWave(
             wave: 0,
-            child: SettingsCard(
-              children: [
-                for (final profile in profiles)
-                  ProfileTile(
-                    key: ValueKey('profile-${profile.id}'),
-                    profile: profile,
-                    subtitle: profileSummary(profile),
-                    current: profile.id == store.profile.id,
-                    onTap: profile.id == store.profile.id
-                        ? null
-                        : () => switchToProfile(context, store, profile),
-                    trailing: admin
-                        ? FocusRing(
-                            child: IconButton(
-                              tooltip: tr('编辑 {0}', [profile.name]),
-                              onPressed: () => _edit(context, profile),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                          )
-                        : null,
-                  ),
-                if (admin)
-                  SettingsTile(
-                    title: tr('添加用户'),
-                    subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
-                    icon: Icons.person_add_alt_rounded,
-                    enabled: !full,
-                    onTap: () => _edit(context),
-                  ),
-              ],
+            child: AnimatedSize(
+              duration: Motion.of(context, Motion.medium),
+              alignment: Alignment.topCenter,
+              curve: Motion.standard,
+              child: ListMotion(
+                ids: profiles.map((profile) => 'profile-${profile.id}'),
+                builder: (changes) => SettingsCard(
+                  children: [
+                    for (final profile in profiles)
+                      changes.item(
+                        ProfileTile(
+                          key: ValueKey('profile-${profile.id}'),
+                          profile: profile,
+                          subtitle: profileSummary(profile),
+                          current: profile.id == store.profile.id,
+                          onTap: profile.id == store.profile.id
+                              ? null
+                              : () => switchToProfile(context, store, profile),
+                          trailing: admin
+                              ? FocusRing(
+                                  child: IconButton(
+                                    tooltip: tr('编辑 {0}', [profile.name]),
+                                    onPressed: () => _edit(context, profile),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    if (admin)
+                      SettingsTile(
+                        title: tr('添加用户'),
+                        subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
+                        icon: Icons.person_add_alt_rounded,
+                        enabled: !full,
+                        onTap: () => _edit(context),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           StaggerWave(

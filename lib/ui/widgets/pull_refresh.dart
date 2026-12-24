@@ -10,10 +10,12 @@ class PullRefresh extends StatefulWidget {
     super.key,
     required this.onRefresh,
     this.edgeOffset = 0,
+    this.enabled = true,
     required this.child,
   });
   final RefreshCallback onRefresh;
   final double edgeOffset;
+  final bool enabled;
   final Widget child;
 
   @override
@@ -43,6 +45,15 @@ class PullRefreshState extends State<PullRefresh>
     _behavior = inherited.copyWith(
       physics: _PullPhysics(this, parent: inherited.getScrollPhysics(context)),
     );
+  }
+
+  @override
+  void didUpdateWidget(PullRefresh oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && !_refreshing && _dragged != null) {
+      _dragged = null;
+      _pull.value = 0;
+    }
   }
 
   @override
@@ -77,7 +88,8 @@ class PullRefreshState extends State<PullRefresh>
 
   bool _onScroll(ScrollNotification notification) {
     final metrics = notification.metrics;
-    if (notification.depth != 0 ||
+    if (!widget.enabled ||
+        notification.depth != 0 ||
         metrics.axisDirection != AxisDirection.down ||
         _refreshing) {
       return false;

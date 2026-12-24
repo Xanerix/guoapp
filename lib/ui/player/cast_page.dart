@@ -8,6 +8,8 @@ import '../../core_bridge.dart';
 import '../../media_controls.dart';
 import '../../models.dart';
 import '../../playback_session.dart';
+import '../theme/motion.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'playback_sheets.dart';
 import 'player_surface.dart' show formatClock;
 
@@ -78,6 +80,7 @@ class _CastDevicesState extends State<_CastDevices> {
   }
 
   Widget _message(String text) => Center(
+    key: ValueKey(text),
     child: Padding(
       padding: const EdgeInsets.all(24),
       child: Text(text, textAlign: TextAlign.center),
@@ -93,7 +96,10 @@ class _CastDevicesState extends State<_CastDevices> {
           Expanded(child: Text(tr('选择投屏设备'), style: sheetTitle)),
           IconButton(
             onPressed: _searching ? null : _search,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: SpinningIcon(
+              spinning: _searching,
+              icon: Icons.refresh_rounded,
+            ),
             tooltip: tr('重新搜索'),
           ),
           IconButton(
@@ -104,22 +110,26 @@ class _CastDevicesState extends State<_CastDevices> {
         ],
       ),
       Expanded(
-        child: _searching
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-            ? _message(_error!)
-            : _devices.isEmpty
-            ? _message(tr('没有找到可投屏的设备。\n请确认电视或盒子已开机，并且和本机连着同一个 Wi-Fi，然后重新搜索。'))
-            : ListView(
-                children: [
-                  for (final device in _devices)
-                    ListTile(
-                      leading: const Icon(Icons.tv_rounded),
-                      title: Text(device.name),
-                      onTap: () => widget.onPick(device),
-                    ),
-                ],
-              ),
+        child: FadeSwitcher(
+          child: _searching
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? _message(_error!)
+              : _devices.isEmpty
+              ? _message(
+                  tr('没有找到可投屏的设备。\n请确认电视或盒子已开机，并且和本机连着同一个 Wi-Fi，然后重新搜索。'),
+                )
+              : ListView(
+                  children: [
+                    for (final device in _devices)
+                      ListTile(
+                        leading: const Icon(Icons.tv_rounded),
+                        title: Text(device.name),
+                        onTap: () => widget.onPick(device),
+                      ),
+                  ],
+                ),
+        ),
       ),
     ],
   );
@@ -355,6 +365,17 @@ class _CastPageState extends State<CastPage> {
       builder: (context) {
         final colors = Theme.of(context).colorScheme;
         final active = _started && !_busy && !_leaving;
+        final retry = !_started && !_busy;
+        final playing = _state == 'playing';
+        final label = _label;
+        final castIcon = active
+            ? Icons.cast_connected_rounded
+            : Icons.cast_rounded;
+        final controlIcon = retry
+            ? Icons.refresh_rounded
+            : playing
+            ? Icons.pause_rounded
+            : Icons.play_arrow_rounded;
         final seekable = active && _duration > 0;
         final max = _duration > 0 ? _duration : 1.0;
         final shown = (_drag ?? _position).clamp(0.0, max);
@@ -378,10 +399,13 @@ class _CastPageState extends State<CastPage> {
                     child: Column(
                       spacing: 12,
                       children: [
-                        Icon(
-                          Icons.cast_connected_rounded,
-                          size: 56,
-                          color: colors.primary,
+                        ToggleIconSwitcher(
+                          child: Icon(
+                            castIcon,
+                            key: ValueKey(castIcon),
+                            size: 56,
+                            color: colors.primary,
+                          ),
                         ),
                         Text(
                           widget.device.name,
@@ -395,13 +419,24 @@ class _CastPageState extends State<CastPage> {
                           '${_session.detail.drama.title} · ${_episodes[_index].title}',
                           textAlign: TextAlign.center,
                         ),
-                        Text(_label, style: muted),
-                        if (_error case final error?)
-                          Text(
-                            error,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: colors.error),
+                        FadeSwitcher(
+                          duration: Motion.short,
+                          alignment: Alignment.topCenter,
+                          child: Column(
+                            key: ValueKey((label, _error)),
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 12,
+                            children: [
+                              Text(label, style: muted),
+                              if (_error case final error?)
+                                Text(
+                                  error,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: colors.error),
+                                ),
+                            ],
                           ),
+                        ),
                         Slider(
                           value: shown,
                           max: max,
@@ -434,30 +469,25 @@ class _CastPageState extends State<CastPage> {
                               iconSize: 32,
                               tooltip: tr('上一集'),
                             ),
-                            if (_started || _busy)
-                              IconButton.filled(
-                                onPressed: active
-                                    ? () => _setPlaying(_state != 'playing')
-                                    : null,
-                                icon: Icon(
-                                  _state == 'playing'
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
+                            IconButton.filled(
+                              onPressed: active
+                                  ? () => _setPlaying(!playing)
+                                  : retry && !_leaving
+                                  ? () => _play(_index, position: _position)
+                                  : null,
+                              icon: ToggleIconSwitcher(
+                                child: Icon(
+                                  controlIcon,
+                                  key: ValueKey(controlIcon),
                                 ),
-                                iconSize: 40,
-                                tooltip: _state == 'playing'
-                                    ? tr('暂停')
-                                    : tr('播放'),
-                              )
-                            else
-                              IconButton.filled(
-                                onPressed: _leaving
-                                    ? null
-                                    : () => _play(_index, position: _position),
-                                icon: const Icon(Icons.refresh_rounded),
-                                iconSize: 40,
-                                tooltip: tr('重试'),
                               ),
+                              iconSize: 40,
+                              tooltip: retry
+                                  ? tr('重试')
+                                  : playing
+                                  ? tr('暂停')
+                                  : tr('播放'),
+                            ),
                             IconButton(
                               onPressed:
                                   !_busy &&

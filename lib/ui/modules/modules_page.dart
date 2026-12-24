@@ -21,12 +21,14 @@ import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
 import '../settings/source_account_view.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/destructive_confirmation.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/notice_bar.dart';
 
@@ -406,11 +408,24 @@ class _ModulesPageState extends State<ModulesPage>
     );
   }
 
-  Widget _list(List<Widget> children) => ListView.separated(
-    padding: _listPadding(),
-    itemCount: children.length,
-    itemBuilder: (_, index) => StaggerWave(wave: index, child: children[index]),
-    separatorBuilder: (_, _) => const SizedBox(height: 12),
+  Widget _list(List<Widget> children) => ListMotion(
+    ids: children.indexed.map(
+      (pair) => switch (pair.$2.key) {
+        ValueKey<Object>(:final value) => value,
+        _ => pair.$1,
+      },
+    ),
+    builder: (changes) => ListView.separated(
+      padding: _listPadding(),
+      itemCount: children.length,
+      findItemIndexCallback: changes.indexOf,
+      itemBuilder: (_, index) {
+        final child = children[index];
+        final wave = StaggerWave(key: child.key, wave: index, child: child);
+        return child.key == null ? wave : changes.item(wave);
+      },
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+    ),
   );
 
   Future<void> _reorder(List<SourceModule> modules, int from, int to) async {
@@ -596,17 +611,24 @@ class _ModulesPageState extends State<ModulesPage>
       onUninstall: enabled ? () => _uninstall(module) : null,
     );
     final header = [if (_error case final error?) _Note(error)];
-    if (modules != null &&
-        modules.isNotEmpty &&
-        AppScope.formFactorOf(context) == FormFactor.window) {
-      return _installedGrid(modules, header, card);
-    }
-    if (modules != null &&
-        modules.length > 1 &&
-        _store.profile.admin &&
-        !_store.locked &&
-        !AppScope.of(context).television) {
-      return _reorderable(modules, header, card);
+    if (modules != null && modules.isNotEmpty) {
+      final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+      final sortable =
+          modules.length > 1 &&
+          _store.profile.admin &&
+          !_store.locked &&
+          !AppScope.of(context).television;
+      if (desktop || sortable) {
+        return ListMotion(
+          ids: modules.map((module) => module.id),
+          builder: (changes) {
+            Widget tile(SourceModule module) => changes.item(card(module));
+            return desktop
+                ? _installedGrid(modules, header, tile)
+                : _reorderable(modules, header, tile);
+          },
+        );
+      }
     }
     return _list([
       ...header,
@@ -662,6 +684,7 @@ class _ModulesPageState extends State<ModulesPage>
       else
         for (final entry in entries)
           _IndexCard(
+            key: ValueKey((entry.id, entry.version)),
             entry: entry,
             records: missing[entry.id],
             onInstall: enabled ? () => _installIndexed(entry) : null,
@@ -713,7 +736,7 @@ class _ModulesPageState extends State<ModulesPage>
           onPressed: refresh,
           horizontalPadding: 0,
           child: SpinningIcon(
-            spinning: _index == null && _indexError == null,
+            spinning: refresh == null,
             icon: Icons.refresh_rounded,
             size: 20,
           ),
@@ -722,6 +745,7 @@ class _ModulesPageState extends State<ModulesPage>
     }
     return BarButton(
       icon: Icons.refresh_rounded,
+      spinning: refresh == null,
       tooltip: tr('刷新'),
       onPressed: refresh,
     );
@@ -742,9 +766,15 @@ class _ModulesPageState extends State<ModulesPage>
     ),
   );
 
+  Widget _progress() => CollapsibleBar(
+    visible: _busy,
+    duration: Motion.short,
+    child: const LinearProgressIndicator(),
+  );
+
   Widget _body() => Column(
     children: [
-      if (_busy) const LinearProgressIndicator(),
+      _progress(),
       Expanded(
         child: StaggerScope(
           trigger: (_modules != null, _index != null),
@@ -880,7 +910,7 @@ class _ModulesPageState extends State<ModulesPage>
           ),
         ),
       ),
-      if (_busy) const LinearProgressIndicator(),
+      _progress(),
       Expanded(
         child: StaggerScope(
           trigger: (
@@ -952,7 +982,7 @@ class _ModulesPageState extends State<ModulesPage>
               },
               onSelected: (id) => _select(int.parse(id)),
             ),
-            if (_busy) const LinearProgressIndicator(),
+            _progress(),
             Expanded(
               child: StaggerScope(
                 trigger: (
@@ -1356,6 +1386,7 @@ class _InstalledCard extends StatelessWidget {
 
 class _IndexCard extends StatelessWidget {
   const _IndexCard({
+    super.key,
     required this.entry,
     required this.records,
     required this.onInstall,

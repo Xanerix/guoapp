@@ -11,6 +11,7 @@ import '../../desktop_player_bindings.dart';
 import '../../playback_session.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
@@ -240,6 +241,7 @@ class _MiniWindowViewState extends State<MiniWindowView> {
                 session.ready ? session.togglePlayback : null,
                 size: 48,
                 iconSize: 32,
+                animated: true,
               ),
               _icon(
                 Icons.skip_next_rounded,
@@ -308,9 +310,12 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     VoidCallback? onPressed, {
     double size = 36,
     double iconSize = 22,
+    bool animated = false,
   }) => IconButton(
     onPressed: onPressed,
-    icon: Icon(icon),
+    icon: animated
+        ? ToggleIconSwitcher(child: Icon(icon, key: ValueKey(icon)))
+        : Icon(icon),
     iconSize: iconSize,
     tooltip: label,
     color: Colors.white,

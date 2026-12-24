@@ -8,11 +8,13 @@ import '../../models.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/destructive_confirmation.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/motion/motion_widgets.dart';
 
 Future<void> showUserEditorDialog(
   BuildContext context,
@@ -42,6 +44,7 @@ class _UserEditorState extends State<UserEditor> {
   late final _name = TextEditingController(text: widget.profile?.name ?? '');
   final _pin = TextEditingController();
   final _confirm = TextEditingController();
+  final _saveFocus = FocusNode();
   late final _sources = {
     ...?widget.profile?.sources,
     if (widget.profile == null)
@@ -61,10 +64,12 @@ class _UserEditorState extends State<UserEditor> {
     _name.dispose();
     _pin.dispose();
     _confirm.dispose();
+    _saveFocus.dispose();
     super.dispose();
   }
 
   Future<void> _run(Future<void> Function() task) async {
+    final restoreSaveFocus = _saveFocus.hasPrimaryFocus;
     setState(() {
       _busy = true;
       _error = null;
@@ -77,6 +82,14 @@ class _UserEditorState extends State<UserEditor> {
         setState(
           () => _error = failure is StateError ? failure.message : '$failure',
         );
+        if (restoreSaveFocus) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _busy || _saveFocus.context == null) return;
+            if (_saveFocus.enclosingScope?.hasPrimaryFocus == true) {
+              _saveFocus.requestFocus();
+            }
+          });
+        }
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -127,6 +140,94 @@ class _UserEditorState extends State<UserEditor> {
     return (tr('设置密码（可选）'), tr('不设密码时切换到该用户无需验证'));
   }
 
+  Widget _pinGroup(BuildContext context, Widget fields, String hint) {
+    final theme = Theme.of(context);
+    return AnimatedOpacity(
+      duration: Motion.of(context, Motion.short),
+      curve: Motion.standard,
+      opacity: _clearPin ? .55 : 1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: widget.dialog ? 6 : 8,
+        children: [
+          fields,
+          Text(
+            hint,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: widget.dialog ? 12.5 : 13,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceCount(BuildContext context) {
+    final theme = Theme.of(context);
+    final count = SourceSite.values
+        .where((s) => _sources.contains(s.id))
+        .length;
+    return SlotText(
+      template: tr('已选 {0} 个'),
+      value: '$count',
+      order: count,
+      duration: Motion.short,
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: widget.dialog ? 12.5 : 13,
+        color: theme.colorScheme.onSurfaceVariant,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+
+  Widget _errorMessage(BuildContext context) {
+    final theme = Theme.of(context);
+    final error = _error;
+    return CollapsibleBar(
+      visible: error != null,
+      child: Padding(
+        padding: widget.dialog
+            ? const EdgeInsets.only(top: 14)
+            : const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FadeSwitcher(
+            alignment: AlignmentDirectional.centerStart,
+            child: error == null
+                ? const SizedBox.shrink()
+                : Semantics(
+                    key: ValueKey(error),
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: widget.dialog
+                          ? theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 13,
+                              color: theme.colorScheme.error,
+                            )
+                          : theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _saveLabel() => Stack(
+    alignment: Alignment.center,
+    children: [
+      Opacity(opacity: 0, child: Text(tr('正在保存…'))),
+      FadeSwitcher(
+        duration: Motion.short,
+        child: Text(_busy ? tr('正在保存…') : tr('保存'), key: ValueKey(_busy)),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     if (widget.dialog) return _buildDialog(context);
@@ -166,31 +267,22 @@ class _UserEditorState extends State<UserEditor> {
                     hint: tr('1 至 40 个字符'),
                     maxLength: 40,
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, constraints) =>
-                            constraints.maxWidth >= 456
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 16,
-                                children: [
-                                  for (final field in pinFields)
-                                    Expanded(child: field),
-                                ],
-                              )
-                            : Column(spacing: 20, children: pinFields),
-                      ),
-                      Text(
-                        pinHint,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 13,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  _pinGroup(
+                    context,
+                    LayoutBuilder(
+                      builder: (context, constraints) =>
+                          constraints.maxWidth >= 456
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 16,
+                              children: [
+                                for (final field in pinFields)
+                                  Expanded(child: field),
+                              ],
+                            )
+                          : Column(spacing: 20, children: pinFields),
+                    ),
+                    pinHint,
                   ),
                 ],
               ),
@@ -227,17 +319,7 @@ class _UserEditorState extends State<UserEditor> {
                         ),
                       ),
                     ),
-                    Text(
-                      tr('已选 {0} 个', [
-                        SourceSite.values
-                            .where((site) => _sources.contains(site.id))
-                            .length,
-                      ]),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
+                    _sourceCount(context),
                   ],
                 ),
               ),
@@ -309,16 +391,7 @@ class _UserEditorState extends State<UserEditor> {
             ),
           ),
         ],
-        if (_error case final error?) ...[
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              error,
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.error),
-            ),
-          ),
-        ],
+        _errorMessage(context),
         const SizedBox(height: 24),
         Row(
           spacing: 12,
@@ -334,11 +407,13 @@ class _UserEditorState extends State<UserEditor> {
             const Spacer(),
             FocusRing(
               child: FilledButton(
+                focusNode: _saveFocus,
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
+                  animationDuration: Motion.of(context, Motion.short),
                 ),
                 onPressed: _busy ? null : _save,
-                child: Text(_busy ? tr('正在保存…') : tr('保存')),
+                child: _saveLabel(),
               ),
             ),
           ],
@@ -353,13 +428,13 @@ class _UserEditorState extends State<UserEditor> {
     final (pinLabel, pinHint) = _pinText;
     final canClear = _profile?.protected == true;
     final sites = SourceSite.values;
-    final selectedCount = sites.where((s) => _sources.contains(s.id)).length;
 
     Widget actionButton(
-      String label, {
+      Widget label, {
       required VoidCallback? onPressed,
       required bool primary,
     }) => FilledButton(
+      focusNode: primary ? _saveFocus : null,
       onPressed: onPressed,
       style: FilledButton.styleFrom(
         minimumSize: const Size(84, 34),
@@ -373,8 +448,9 @@ class _UserEditorState extends State<UserEditor> {
         foregroundColor: primary ? colors.onPrimary : colors.onSurface,
         overlayColor: primary ? colors.onPrimary : colors.onSurface,
         splashFactory: NoSplash.splashFactory,
+        animationDuration: Motion.of(context, Motion.short),
       ),
-      child: Text(label),
+      child: label,
     );
 
     return Dialog(
@@ -419,7 +495,6 @@ class _UserEditorState extends State<UserEditor> {
                 padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 14,
                   children: [
                     _DesktopField(
                       label: tr('用户名'),
@@ -428,43 +503,36 @@ class _UserEditorState extends State<UserEditor> {
                       maxLength: 40,
                       autofocus: _profile == null,
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 6,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 12,
-                          children: [
-                            Expanded(
-                              child: _DesktopField(
-                                label: pinLabel,
-                                controller: _pin,
-                                hint: tr('至少 6 位'),
-                                obscure: true,
-                                enabled: !_clearPin,
-                              ),
+                    const SizedBox(height: 14),
+                    _pinGroup(
+                      context,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          Expanded(
+                            child: _DesktopField(
+                              label: pinLabel,
+                              controller: _pin,
+                              hint: tr('至少 6 位'),
+                              obscure: true,
+                              enabled: !_clearPin,
                             ),
-                            Expanded(
-                              child: _DesktopField(
-                                label: tr('再次输入密码'),
-                                controller: _confirm,
-                                obscure: true,
-                                enabled: !_clearPin,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          pinHint,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            color: colors.onSurfaceVariant,
                           ),
-                        ),
-                      ],
+                          Expanded(
+                            child: _DesktopField(
+                              label: tr('再次输入密码'),
+                              controller: _confirm,
+                              obscure: true,
+                              enabled: !_clearPin,
+                            ),
+                          ),
+                        ],
+                      ),
+                      pinHint,
                     ),
-                    if (canClear)
+                    if (canClear) ...[
+                      const SizedBox(height: 14),
                       _DesktopSwitchCard(
                         children: [
                           _DesktopSwitchRow(
@@ -476,6 +544,8 @@ class _UserEditorState extends State<UserEditor> {
                           ),
                         ],
                       ),
+                    ],
+                    const SizedBox(height: 14),
                     if (!_admin) ...[
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -492,13 +562,7 @@ class _UserEditorState extends State<UserEditor> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                tr('已选 {0} 个', [selectedCount]),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 12.5,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
+                              _sourceCount(context),
                             ],
                           ),
                           Wrap(
@@ -519,6 +583,7 @@ class _UserEditorState extends State<UserEditor> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 14),
                       _DesktopSwitchCard(
                         children: [
                           _DesktopSwitchRow(
@@ -547,14 +612,7 @@ class _UserEditorState extends State<UserEditor> {
                           height: 1.55,
                         ),
                       ),
-                    if (_error case final error?)
-                      Text(
-                        error,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 13,
-                          color: colors.error,
-                        ),
-                      ),
+                    _errorMessage(context),
                   ],
                 ),
               ),
@@ -576,12 +634,12 @@ class _UserEditorState extends State<UserEditor> {
                     ),
                   const Spacer(),
                   actionButton(
-                    tr('取消'),
+                    Text(tr('取消')),
                     onPressed: _busy ? null : () => Navigator.maybePop(context),
                     primary: false,
                   ),
                   actionButton(
-                    _busy ? tr('正在保存…') : tr('保存'),
+                    _saveLabel(),
                     onPressed: _busy ? null : _save,
                     primary: true,
                   ),
@@ -774,31 +832,59 @@ class _DesktopSourceChip extends StatelessWidget {
       checked: selected,
       button: true,
       label: name,
-      child: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          shape: smoothShape(9),
-          visualDensity: VisualDensity.standard,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          backgroundColor: selected
-              ? colors.accentOn(colors.surface)
-              : colors.onSurface.withValues(alpha: dark ? .08 : .06),
-          foregroundColor: selected ? colors.primary : colors.onSurfaceVariant,
-          overlayColor: colors.onSurface,
-          splashFactory: NoSplash.splashFactory,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: selected ? 1 : 0),
+        duration: Motion.of(context, Motion.short),
+        curve: Motion.standard,
+        builder: (context, t, child) => TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            shape: smoothShape(9),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: Color.lerp(
+              colors.onSurface.withValues(alpha: dark ? .08 : .06),
+              colors.accentOn(colors.surface),
+              t,
+            ),
+            foregroundColor: Color.lerp(
+              colors.onSurfaceVariant,
+              colors.primary,
+              t,
+            ),
+            overlayColor: colors.onSurface,
+            splashFactory: NoSplash.splashFactory,
+            animationDuration: Duration.zero,
+          ),
+          child: child!,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
-            if (selected) const Icon(Icons.check_rounded, size: 15),
-            Text(
-              name,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            SizedBox.square(
+              dimension: 15,
+              child: ToggleIconSwitcher(
+                child: selected
+                    ? const Icon(
+                        Icons.check_rounded,
+                        key: ValueKey(true),
+                        size: 15,
+                      )
+                    : const SizedBox.shrink(key: ValueKey(false)),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],
@@ -888,18 +974,26 @@ class _SourceCheck extends StatelessWidget {
               children: [
                 ExcludeFocus(
                   child: Checkbox(
+                    key: Motion.reduced(context) ? ValueKey(value) : null,
                     value: value,
                     onChanged: (value) => onChanged(value!),
                   ),
                 ),
                 Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyLarge?.copyWith(fontSize: 15),
+                  child: AnimatedDefaultTextStyle(
+                    duration: Motion.of(context, Motion.short),
+                    curve: Motion.standard,
+                    style: Theme.of(context).textTheme.bodyLarge!.copyWith(
+                      fontSize: 15,
+                      color: value
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ],

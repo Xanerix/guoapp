@@ -26,6 +26,7 @@ import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/motion/playback_route.dart';
 import '../widgets/status_view.dart';
@@ -1023,29 +1024,41 @@ class _EpisodeListState extends State<_EpisodeList> {
               widget.inset,
               32,
             ),
-            sliver: SliverGrid.builder(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: _columns,
-                crossAxisSpacing: _cardGap,
-                mainAxisSpacing: _cardGap,
-                mainAxisExtent: _cardHeight,
+            sliver: ListMotion(
+              ids: _episodes.map((job) => job.id),
+              filter: _columns,
+              builder: (changes) => SliverGrid.builder(
+                findChildIndexCallback: changes.indexOf,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: _columns,
+                  crossAxisSpacing: _cardGap,
+                  mainAxisSpacing: _cardGap,
+                  mainAxisExtent: _cardHeight,
+                ),
+                itemCount: _episodes.length,
+                itemBuilder: (context, index) {
+                  final job = _episodes[index];
+                  return changes.item(
+                    _EpisodeCard(
+                      key: ValueKey(job.id),
+                      job: job,
+                      watching:
+                          !selecting && job.episode.number == widget.watched,
+                      selected: selection?.contains(job.id),
+                      onTap: selecting
+                          ? () => _toggle(index)
+                          : () => widget.onPlay(index),
+                      onLongPress: widget.touch || selecting
+                          ? null
+                          : () => widget.onSelect({job.id}),
+                    ),
+                    position: (i) => Offset(
+                      (i % _columns) * (_cardWidth + _cardGap),
+                      (i ~/ _columns) * _rowExtent,
+                    ),
+                  );
+                },
               ),
-              itemCount: _episodes.length,
-              itemBuilder: (context, index) {
-                final job = _episodes[index];
-                return _EpisodeCard(
-                  key: ValueKey(job.id),
-                  job: job,
-                  watching: !selecting && job.episode.number == widget.watched,
-                  selected: selection?.contains(job.id),
-                  onTap: selecting
-                      ? () => _toggle(index)
-                      : () => widget.onPlay(index),
-                  onLongPress: widget.touch || selecting
-                      ? null
-                      : () => widget.onSelect({job.id}),
-                );
-              },
             ),
           ),
         ],

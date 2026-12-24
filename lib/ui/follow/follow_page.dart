@@ -19,6 +19,7 @@ import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/frosted_header.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pull_refresh.dart';
@@ -187,7 +188,7 @@ class _FollowPageState extends State<FollowPage> {
     openDramaDetail(context, widget.store, entry.displayDrama);
   }
 
-  Future<void> _unfollow(List<FollowEntry> selected) async {
+  Future<void> _unfollow(_View view, List<FollowEntry> selected) async {
     final ids = {for (final entry in selected) ...entry.followedIds};
     if (ids.isEmpty) return;
     final hasSeries = ids.length > selected.length;
@@ -207,7 +208,18 @@ class _FollowPageState extends State<FollowPage> {
     await saveSetting(context, () => widget.store.removeFavorites(ids));
     if (!mounted) return;
     setState(() => _selection = null);
-    _keepFocus(widget.entryFocus);
+    restoreListFocus(
+      context,
+      this,
+      [
+        for (final updated in [true, false])
+          for (final entry in view.shown)
+            if (entry.hasUpdates == updated) entry.key,
+      ],
+      view.selection!,
+      fallback: [widget.entryFocus],
+      onEmpty: widget.onExitUp,
+    );
   }
 
   @override
@@ -358,7 +370,7 @@ class _FollowPageState extends State<FollowPage> {
       for (final entry in view.shown)
         if (selection.contains(entry.key)) entry,
     ];
-    final onPressed = selected.isEmpty ? null : () => _unfollow(selected);
+    final onPressed = selected.isEmpty ? null : () => _unfollow(view, selected);
     if (desktop) {
       return DesktopToolbarButton(
         color: colors.error,
@@ -797,6 +809,7 @@ class _FollowPageState extends State<FollowPage> {
       }
       sectionSlivers.add(
         SliverPadding(
+          key: ValueKey(dramas.first.hasUpdates),
           padding: EdgeInsets.fromLTRB(
             inset,
             label != null
@@ -807,41 +820,50 @@ class _FollowPageState extends State<FollowPage> {
             inset,
             0,
           ),
-          sliver: SliverGrid.builder(
-            gridDelegate: AdaptivePosterGridDelegate.progress(
-              context,
-              columnsRef: columnsRef,
+          sliver: ListMotion(
+            focusOwner: AppScope.of(context).television ? this : null,
+            filter: (view.source, _query.text, widget.store.profile.id),
+            ids: dramas.map((entry) => entry.key),
+            builder: (changes) => SliverGrid.builder(
+              findChildIndexCallback: changes.indexOf,
+              gridDelegate: AdaptivePosterGridDelegate.progress(
+                context,
+                columnsRef: columnsRef,
+              ),
+              itemCount: dramas.length,
+              itemBuilder: (context, index) {
+                final entry = dramas[index];
+                final currentCols = math.max(1, columnsRef.value);
+                final relRow = math.max(
+                  0,
+                  (index ~/ currentCols) - columnsRef.topRow,
+                );
+                final wave = gridWaveBase + relRow + (index % currentCols);
+                return changes.item(
+                  StaggerWave(
+                    key: ValueKey(entry.key),
+                    wave: wave,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: (_, event) => wrapGridRow(
+                        index,
+                        columnsRef.value,
+                        dramas.length,
+                        event,
+                      ),
+                      child: _poster(
+                        context,
+                        entry,
+                        view.selection,
+                        focusNode: entry == first ? widget.entryFocus : null,
+                      ),
+                    ),
+                  ),
+                  position: columnsRef.position,
+                );
+              },
             ),
-            itemCount: dramas.length,
-            itemBuilder: (context, index) {
-              final entry = dramas[index];
-              final currentCols = math.max(1, columnsRef.value);
-              final relRow = math.max(
-                0,
-                (index ~/ currentCols) - columnsRef.topRow,
-              );
-              final wave = gridWaveBase + relRow + (index % currentCols);
-              return StaggerWave(
-                key: ValueKey(entry.key),
-                wave: wave,
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (_, event) => wrapGridRow(
-                    index,
-                    columnsRef.value,
-                    dramas.length,
-                    event,
-                  ),
-                  child: _poster(
-                    context,
-                    entry,
-                    view.selection,
-                    focusNode: entry == first ? widget.entryFocus : null,
-                  ),
-                ),
-              );
-            },
           ),
         ),
       );
@@ -898,13 +920,12 @@ class _FollowPageState extends State<FollowPage> {
         ],
       ),
     );
-    return pullable
-        ? PullRefresh(
-            edgeOffset: pullEdgeOffset,
-            onRefresh: () => _refresh(view.source),
-            child: scroll,
-          )
-        : scroll;
+    return PullRefresh(
+      enabled: pullable,
+      edgeOffset: pullEdgeOffset,
+      onRefresh: () => _refresh(view.source),
+      child: scroll,
+    );
   }
 
   Widget _poster(

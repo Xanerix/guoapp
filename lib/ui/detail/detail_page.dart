@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
-import '../../catalog_sort.dart';
 import '../../drama_details.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
@@ -179,7 +178,7 @@ class _DetailPageState extends State<DetailPage> {
   bool _watching = false;
   bool _expanded = false;
   PageController? _groupPager;
-  String? _groupPagerDrama;
+  (String, bool)? _groupPagerIdentity;
   bool _groupDragging = false;
   final _televisionDetail = GlobalKey<TelevisionDetailState>();
   bool _entered = false;
@@ -563,11 +562,32 @@ class _DetailPageState extends State<DetailPage> {
     final left = padding.left;
     final right = padding.right;
     final drama = details.drama;
+    final episodes = details.episodes.isEmpty
+        ? null
+        : Padding(
+            padding: EdgeInsets.fromLTRB(left, 8, right, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                StaggerWave(
+                  wave: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _episodeHeader(details, m),
+                  ),
+                ),
+                StaggerWave(
+                  wave: 5,
+                  child: _swipeGroups(details, m, gutter: 20),
+                ),
+              ],
+            ),
+          );
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: _appBar(details, kToolbarHeight),
       body: StaggerScope(
-        trigger: details.drama.id,
         maxWave: 6,
         offsetY: 14,
         followEntrance: false,
@@ -605,83 +625,48 @@ class _DetailPageState extends State<DetailPage> {
                             ),
                           ],
                         ),
-                        if (_stats(drama, m) case final stats?)
-                          StaggerWave(
-                            wave: 1,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 14),
-                              child: stats,
-                            ),
-                          ),
-                        if (_tags(drama, m) case final tags?)
-                          StaggerWave(
-                            wave: 2,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: tags,
-                            ),
-                          ),
-                        if (drama.description.isNotEmpty)
-                          StaggerWave(
-                            wave: 3,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: _description(drama, m),
-                            ),
-                          ),
-                        if (details.warning.isNotEmpty)
-                          StaggerWave(
-                            wave: 3,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: _warning(details.warning, m),
-                            ),
-                          ),
+                        DetailField(
+                          wave: 1,
+                          top: 14,
+                          value: (drama.onlineDate, drama.views),
+                          child: _stats(drama, m),
+                        ),
+                        ..._supplementalFields(details, m),
                       ],
                     ),
                   ),
                 ),
               ),
-              if (details.seasons.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: StaggerWave(
-                    wave: 4,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16 + left,
-                        14,
-                        16 + right,
-                        4,
-                      ),
-                      child: _seasonRow(details, m),
+              SliverToBoxAdapter(
+                child: DetailField(
+                  wave: 4,
+                  value: details.seasons.isNotEmpty,
+                  child: details.seasons.isEmpty
+                      ? null
+                      : Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            16 + left,
+                            14,
+                            16 + right,
+                            4,
+                          ),
+                          child: _seasonRow(details, m),
+                        ),
+                ),
+              ),
+              SliverLayoutBuilder(
+                builder: (context, constraints) => SliverToBoxAdapter(
+                  child: _episodeStage(
+                    details,
+                    episodes,
+                    statusHeight: math.max(
+                      0.0,
+                      constraints.viewportMainAxisExtent -
+                          constraints.precedingScrollExtent,
                     ),
                   ),
                 ),
-              if (details.episodes.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: StaggerWave(wave: 4, child: _episodeStatus(details)),
-                )
-              else ...[
-                SliverToBoxAdapter(
-                  child: StaggerWave(
-                    wave: 4,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20 + left, 8, 20 + right, 0),
-                      child: _episodeHeader(details, m),
-                    ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(left, 12, right, 24),
-                  sliver: SliverToBoxAdapter(
-                    child: StaggerWave(
-                      wave: 5,
-                      child: _swipeGroups(details, m, gutter: 20),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ],
           ),
         ),
@@ -745,14 +730,12 @@ class _DetailPageState extends State<DetailPage> {
   Widget _padPage(DramaDetails details) {
     final landscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final episodes = _padEpisodes(details);
     return Scaffold(
       appBar: _appBar(details, 64),
       body: SafeArea(
         top: false,
         bottom: false,
         child: StaggerScope(
-          trigger: details.drama.id,
           maxWave: 6,
           offsetY: 14,
           followEntrance: false,
@@ -763,49 +746,60 @@ class _DetailPageState extends State<DetailPage> {
               final bottom = MediaQuery.paddingOf(context).bottom + 32;
               const gap = 32.0;
               final side = (width * .42).clamp(344.0, 420.0);
-              if (!landscape || width - side - gap < 400) {
-                return PullRefresh(
-                  onRefresh: _refresh,
-                  child: SingleChildScrollView(
-                    key: const PageStorageKey('pad-detail'),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(inset, 8, inset, bottom),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _padInfo(details, width),
-                        const SizedBox(height: 20),
-                        episodes,
-                      ],
-                    ),
-                  ),
-                );
-              }
-              return Padding(
-                padding: EdgeInsets.symmetric(horizontal: inset),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: gap,
-                  children: [
-                    SizedBox(
-                      width: side,
-                      child: SingleChildScrollView(
-                        key: const PageStorageKey('pad-detail-info'),
-                        primary: false,
-                        padding: EdgeInsets.only(top: 8, bottom: bottom),
-                        child: _padInfo(details, side),
+              final split = landscape && width - side - gap >= 400;
+              final episodes = _padEpisodes(details, split: split);
+              return StaggeredEntrance(
+                animateInitial: false,
+                trigger: split ? 1 : 0,
+                offsetY: 0,
+                child: !split
+                    ? PullRefresh(
+                        onRefresh: _refresh,
+                        child: SingleChildScrollView(
+                          key: const PageStorageKey('pad-detail'),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(inset, 8, inset, bottom),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _padInfo(details, width),
+                              const SizedBox(height: 20),
+                              episodes,
+                            ],
+                          ),
+                        ),
+                      )
+                    : Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: gap,
+                          children: [
+                            SizedBox(
+                              width: side,
+                              child: SingleChildScrollView(
+                                key: const PageStorageKey('pad-detail-info'),
+                                primary: false,
+                                padding: EdgeInsets.only(
+                                  top: 8,
+                                  bottom: bottom,
+                                ),
+                                child: _padInfo(details, side),
+                              ),
+                            ),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                key: const PageStorageKey(
+                                  'pad-detail-episodes',
+                                ),
+                                primary: false,
+                                padding: EdgeInsets.only(bottom: bottom),
+                                child: episodes,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        key: const PageStorageKey('pad-detail-episodes'),
-                        primary: false,
-                        padding: EdgeInsets.only(bottom: bottom),
-                        child: episodes,
-                      ),
-                    ),
-                  ],
-                ),
               );
             },
           ),
@@ -836,7 +830,6 @@ class _DetailPageState extends State<DetailPage> {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 14,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -857,43 +850,71 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ],
         ),
-        if (!inline) actions,
-        if (_tags(drama, m) case final tags?) StaggerWave(wave: 2, child: tags),
-        if (drama.description.isNotEmpty)
-          StaggerWave(wave: 3, child: _description(drama, m)),
-        if (details.warning.isNotEmpty)
-          StaggerWave(wave: 3, child: _warning(details.warning, m)),
+        if (!inline) ...[const SizedBox(height: 14), actions],
+        ..._supplementalFields(details, m),
       ],
     );
   }
 
-  Widget _padEpisodes(DramaDetails details) {
-    const m = _pad;
-    return StaggerWave(
-      wave: 4,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (details.seasons.isNotEmpty)
-            Padding(
-              key: const PageStorageKey('pad-seasons'),
-              padding: const EdgeInsets.only(top: 8, bottom: 8),
-              child: _seasonRow(details, m),
-            ),
-          if (details.episodes.isEmpty)
-            SizedBox(height: 320, child: _episodeStatus(details))
-          else ...[
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: _episodeHeader(details, m),
-            ),
-            const SizedBox(height: 12),
-            _swipeGroups(details, m),
-          ],
-        ],
+  Widget _padEpisodes(DramaDetails details, {required bool split}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      DetailField(
+        wave: 4,
+        value: details.seasons.isNotEmpty,
+        child: details.seasons.isEmpty
+            ? null
+            : Padding(
+                key: const PageStorageKey('pad-seasons'),
+                padding: const EdgeInsets.only(top: 8, bottom: 8),
+                child: _seasonRow(details, _pad),
+              ),
       ),
-    );
-  }
+      _episodeStage(
+        details,
+        details.episodes.isEmpty
+            ? null
+            : StaggerWave(
+                wave: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: _episodeHeader(details, _pad),
+                    ),
+                    _swipeGroups(details, _pad, split: split),
+                  ],
+                ),
+              ),
+      ),
+    ],
+  );
+
+  Widget _episodeStage(
+    DramaDetails details,
+    Widget? episodes, {
+    double statusHeight = 320,
+  }) => AnimatedSize(
+    duration: Motion.of(context, Motion.medium),
+    curve: Motion.standard,
+    alignment: Alignment.topCenter,
+    child: StaggeredEntrance(
+      animateInitial: false,
+      trigger: episodes == null ? 0 : 1,
+      offsetY: 0,
+      child:
+          episodes ??
+          StaggerWave(
+            wave: 4,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: statusHeight),
+              child: _episodeStatus(details),
+            ),
+          ),
+    ),
+  );
 
   Widget _televisionPage(DramaDetails details) {
     if (_ready && !_entered) {
@@ -1000,13 +1021,8 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
-  Widget _headline(
-    DramaDetails details,
-    _Metrics m, {
-    double spacing = 8,
-    List<Widget> trailing = const [],
-  }) {
-    final drama = details.drama;
+  Widget _headline(Drama drama, _Metrics m) {
+    final spacing = m == _pad ? 10.0 : 6.0;
     TextStyle sub(double size) => TextStyle(
       fontSize: size,
       height: 1.5,
@@ -1014,83 +1030,107 @@ class _DetailPageState extends State<DetailPage> {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: spacing,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              drama.title,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: m.title,
-                fontWeight: FontWeight.w800,
-                height: 1.3,
-              ),
-            ),
-            TranslatedText(
-              drama.title,
-              builder: (translation) => Padding(
-                padding: EdgeInsets.only(top: spacing),
-                child: Text(
-                  translation,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: sub(m.meta),
+        DetailField(
+          value: drama.title,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                drama.title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: m.title,
+                  fontWeight: FontWeight.w800,
+                  height: 1.3,
                 ),
               ),
-            ),
-          ],
+              TranslatedText(
+                drama.title,
+                builder: (translation) => Padding(
+                  padding: EdgeInsets.only(top: spacing),
+                  child: Text(
+                    translation,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: sub(m.meta),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         if (m == _pad) ...[
-          DetailMetadata.summary(context, drama),
-          ?DetailMetadata.stats(context, drama),
-        ] else ...[
-          Text(
-            [
-              SourceSite.byId(drama.source).name,
-              if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
-            ].join(' · '),
-            style: sub(m.meta),
+          DetailField(
+            top: spacing,
+            value: DetailMetadata.summaryKey(drama),
+            child: DetailMetadata.summary(context, drama),
           ),
-          if (drama.score.isNotEmpty || drama.category.isNotEmpty)
-            Wrap(
-              spacing: 10,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (drama.score.isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
+          DetailField(
+            top: spacing,
+            value: (drama.onlineDate, drama.views),
+            child: DetailMetadata.stats(context, drama),
+          ),
+        ] else ...[
+          DetailField(
+            top: spacing,
+            value: (drama.source, drama.episodes),
+            child: Text(
+              [
+                SourceSite.byId(drama.source).name,
+                if (drama.episodes > 0) tr('共 {0} 集', [drama.episodes]),
+              ].join(' · '),
+              style: sub(m.meta),
+            ),
+          ),
+          DetailField(
+            top: spacing,
+            value: (drama.score, drama.category),
+            child: drama.score.isEmpty && drama.category.isEmpty
+                ? null
+                : Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Icon(
-                        Icons.star_rounded,
-                        size: 20,
-                        color: Color(0xFFF5AF2B),
-                      ),
-                      Text(
-                        drama.score,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                      if (drama.score.isNotEmpty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 20,
+                              color: Color(0xFFF5AF2B),
+                            ),
+                            Text(
+                              drama.score,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (drama.category.isNotEmpty)
+                        Text(drama.category, style: sub(m.meta)),
                     ],
                   ),
-                if (drama.category.isNotEmpty)
-                  Text(drama.category, style: sub(m.meta)),
-              ],
-            ),
+          ),
           if (drama.source == 'huangdou')
-            Text(
-              drama.vipStatus == null
-                  ? tr('VIP 状态待补齐')
-                  : drama.vip
-                  ? tr('VIP 内容')
-                  : tr('免费内容'),
-              style: sub(m.tag),
+            DetailField(
+              top: spacing,
+              value: (drama.source, drama.vipStatus),
+              child: Text(
+                drama.vipStatus == null
+                    ? tr('VIP 状态待补齐')
+                    : drama.vip
+                    ? tr('VIP 内容')
+                    : tr('免费内容'),
+                style: sub(m.tag),
+              ),
             ),
         ],
-        ...trailing,
       ],
     );
   }
@@ -1108,7 +1148,7 @@ class _DetailPageState extends State<DetailPage> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       spacing: m == _phone ? 8 : 12,
       children: [
-        _headline(details, m, spacing: m == _pad ? 10 : 6),
+        _headline(details.drama, m),
         if (showFollow)
           Wrap(
             spacing: 8,
@@ -1137,19 +1177,39 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget? _tags(Drama drama, _Metrics m) {
-    final tags = {
-      for (final value in drama.tags)
-        if (normalizedSearchText(value).isNotEmpty) value.trim(),
-    };
-    if (tags.isEmpty) return null;
+  List<Widget> _supplementalFields(DramaDetails details, _Metrics m) {
+    final drama = details.drama;
+    final tags = DetailMetadata.tags(drama);
+    return [
+      DetailField(
+        wave: 2,
+        top: m == _pad ? 14 : 10,
+        value: tags.join('\u0000'),
+        child: tags.isEmpty ? null : _tags(drama, m, tags),
+      ),
+      DetailField(
+        wave: 3,
+        top: m == _pad ? 14 : 12,
+        value: drama.description,
+        child: drama.description.isEmpty ? null : _description(drama, m),
+      ),
+      DetailField(
+        wave: 3,
+        top: m == _pad ? 14 : 4,
+        value: details.warning,
+        child: details.warning.isEmpty ? null : _warning(details.warning, m),
+      ),
+    ];
+  }
+
+  Widget _tags(Drama drama, _Metrics m, List<String> tags) {
     final canSearch = _details!.allowed && widget.store.canBrowse;
     final colors = Theme.of(context).colorScheme;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final tag in tags.take(12))
+        for (final tag in tags)
           Tooltip(
             message: canSearch ? tr('搜索标签「{0}」', [tag]) : '',
             child: Material(
@@ -1432,22 +1492,29 @@ class _DetailPageState extends State<DetailPage> {
     await details.selectSeason(season);
   }
 
-  PageController _groupPagerFor(DramaDetails details) {
-    final drama = details.drama.id;
+  PageController _groupPagerFor(DramaDetails details, bool split) {
+    final identity = (details.drama.id, split);
     final pager = _groupPager;
-    if (pager != null && drama == _groupPagerDrama) return pager;
+    if (pager != null && identity == _groupPagerIdentity) return pager;
     if (pager != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => pager.dispose());
     }
-    _groupPagerDrama = drama;
+    _groupPagerIdentity = identity;
     _groupDragging = false;
     return _groupPager = PageController(initialPage: details.group);
   }
 
-  Widget _swipeGroups(DramaDetails details, _Metrics m, {double gutter = 0}) {
-    final pager = _groupPagerFor(details);
+  Widget _swipeGroups(
+    DramaDetails details,
+    _Metrics m, {
+    double gutter = 0,
+    bool split = false,
+  }) {
+    final pager = _groupPagerFor(details, split);
     final group = details.group;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _followGroup(group));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (pager == _groupPager) _followGroup(group);
+    });
     final extent = _cellExtent(details, m);
     final body = Builder(
       builder: (context) {

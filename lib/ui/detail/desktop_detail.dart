@@ -347,7 +347,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   int _syncedCount = 0;
   int? _syncedCurrent;
   int _windowStart = 0;
-  int _episodeRevealEpoch = 0;
+  bool _firstEpisodeReveal = true;
   bool _episodesLoadedAsync = false;
   int? _flashIndex;
   int _flashNonce = 0;
@@ -385,6 +385,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     final current = details.currentIndex;
 
     if (details.drama.id != _syncedDrama) {
+      _firstEpisodeReveal = _syncedDrama.isEmpty;
       _syncedDrama = details.drama.id;
       _currentCellKey = GlobalKey();
       _syncedCount = total;
@@ -404,9 +405,10 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       _syncedCount = total;
       _syncedCurrent = current;
       if (total == 0) {
+        _firstEpisodeReveal = false;
+        _currentCellKey = GlobalKey();
         _windowStart = 0;
       } else if (wasEmpty) {
-        _episodeRevealEpoch++;
         _windowStart = _snapWindowStart(details.resumeIndex, total, windowSize);
       } else {
         _windowStart = _snapWindowStart(_windowStart, total, windowSize);
@@ -505,7 +507,6 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
       body: SafeArea(
         bottom: false,
         child: StaggerScope(
-          trigger: details.drama.id,
           maxWave: 6,
           offsetY: 14,
           followEntrance: false,
@@ -541,13 +542,14 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                 ),
                 const SizedBox(height: 16),
                 _buildHero(context),
-                if (details.warning.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  StaggerWave(
-                    wave: 4,
-                    child: _buildWarning(context, details.warning),
-                  ),
-                ],
+                DetailField(
+                  wave: 4,
+                  top: 16,
+                  value: details.warning,
+                  child: details.warning.isEmpty
+                      ? null
+                      : _buildWarning(context, details.warning),
+                ),
                 StaggerWave(
                   wave: 4,
                   child: Padding(
@@ -559,7 +561,12 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                     ),
                   ),
                 ),
-                _buildEpisodeSection(context),
+                AnimatedSize(
+                  duration: Motion.of(context, Motion.medium),
+                  curve: Motion.standard,
+                  alignment: Alignment.topCenter,
+                  child: _buildEpisodeSection(context),
+                ),
               ],
             ),
           ),
@@ -619,8 +626,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             poster = StaggerWave(wave: 0, child: poster);
           }
 
-          final stats = DetailMetadata.stats(context, drama);
-          final tags = _buildTags(context, drama);
+          final tags = DetailMetadata.tags(drama);
           final bodyWidth = math.min(
             820.0,
             math.max(0.0, constraints.maxWidth - posterWidth - gap),
@@ -630,27 +636,45 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
             constraints: const BoxConstraints(maxWidth: 820),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 10,
               children: [
-                StaggerWave(wave: 0, child: _buildTitleBlock(context, drama)),
-                StaggerWave(
+                DetailField(
+                  wave: 0,
+                  value: (drama.title, details.seasons.isNotEmpty),
+                  child: _buildTitleBlock(context, drama),
+                ),
+                DetailField(
                   wave: 1,
+                  top: 10,
+                  value: DetailMetadata.summaryKey(drama),
                   child: DetailMetadata.summary(context, drama),
                 ),
-                if (stats != null) StaggerWave(wave: 1, child: stats),
+                DetailField(
+                  wave: 1,
+                  top: 10,
+                  value: (drama.onlineDate, drama.views),
+                  child: DetailMetadata.stats(context, drama),
+                ),
                 StaggerWave(
                   wave: 2,
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    padding: const EdgeInsets.only(top: 12, bottom: 2),
                     child: _buildActionsRow(context, availableWidth: bodyWidth),
                   ),
                 ),
-                if (tags != null) StaggerWave(wave: 3, child: tags),
-                if (drama.description.isNotEmpty)
-                  StaggerWave(
-                    wave: 4,
-                    child: _buildDescription(context, drama),
-                  ),
+                DetailField(
+                  wave: 3,
+                  top: 10,
+                  value: tags.join('\u0000'),
+                  child: tags.isEmpty ? null : _buildTags(tags),
+                ),
+                DetailField(
+                  wave: 4,
+                  top: 10,
+                  value: drama.description,
+                  child: drama.description.isEmpty
+                      ? null
+                      : _buildDescription(context, drama),
+                ),
               ],
             ),
           );
@@ -915,18 +939,13 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
     );
   }
 
-  Widget? _buildTags(BuildContext context, Drama drama) {
-    final tags = {
-      for (final value in drama.tags)
-        if (normalizedSearchText(value).isNotEmpty) value.trim(),
-    };
-    if (tags.isEmpty) return null;
+  Widget _buildTags(List<String> tags) {
     final canSearch = widget.details.allowed && widget.store.canBrowse;
     return Wrap(
       spacing: 5,
       runSpacing: 5,
       children: [
-        for (final tag in tags.take(12))
+        for (final tag in tags)
           _DesktopTagChip(
             tag: tag,
             onTap: canSearch ? () => widget.onSearchTag(tag) : null,
@@ -1110,11 +1129,11 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
                 const SizedBox(height: 14),
               FadeSwitcher(
                 alignment: Alignment.topCenter,
-                fadeEnter: episodes.isEmpty,
+                fadeEnter: episodes.isEmpty || !_firstEpisodeReveal,
                 child: episodes.isNotEmpty
                     ? StaggerScope(
                         key: ValueKey('episodes-${details.drama.id}'),
-                        trigger: (details.drama.id, _episodeRevealEpoch),
+                        animateInitial: _firstEpisodeReveal,
                         maxWave: 5,
                         offsetY: 10,
                         followEntrance: false,
@@ -1295,7 +1314,51 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   }
 }
 
+class DetailField extends StatelessWidget {
+  const DetailField({
+    super.key,
+    required this.value,
+    required this.child,
+    this.top = 0,
+    this.wave,
+  });
+
+  final Object value;
+  final Widget? child;
+  final double top;
+  final int? wave;
+
+  @override
+  Widget build(BuildContext context) {
+    final field = AnimatedSize(
+      duration: Motion.of(context, Motion.medium),
+      curve: Motion.standard,
+      alignment: AlignmentDirectional.topStart,
+      child: FadeSwitcher(
+        duration: Motion.short,
+        alignment: AlignmentDirectional.topStart,
+        child: child == null
+            ? const SizedBox.shrink()
+            : Padding(
+                key: ValueKey(value),
+                padding: EdgeInsets.only(top: top),
+                child: child,
+              ),
+      ),
+    );
+    return wave == null ? field : StaggerWave(wave: wave!, child: field);
+  }
+}
+
 abstract final class DetailMetadata {
+  static List<String> tags(Drama drama) => {
+    for (final value in drama.tags)
+      if (normalizedSearchText(value).isNotEmpty) value.trim(),
+  }.take(12).toList();
+
+  static Object summaryKey(Drama drama) =>
+      (drama.source, drama.category, drama.score, drama.vipStatus);
+
   static Widget summary(BuildContext context, Drama drama) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;

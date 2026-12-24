@@ -22,6 +22,7 @@ import '../widgets/contained_slider.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/follow_button.dart';
+import '../widgets/motion/motion_widgets.dart';
 import 'cast_page.dart';
 import 'episode_grid.dart';
 import 'mini_player.dart';
@@ -638,19 +639,30 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: EpisodeGrid(
-                    episodes: episodes,
-                    current: session.index,
-                    selecting: false,
-                    selected: const {},
-                    touch: _touch,
-                    inset: 12,
-                    onSelectionChanged: () {},
-                    onPick: (index) {
-                      if (index != session.index) {
-                        unawaited(session.play(index));
-                      }
-                    },
+                  child: StaggerScope(
+                    trigger: session.detail.drama.id,
+                    animateInitial: false,
+                    followEntrance: false,
+                    maxWave: 0,
+                    offsetY: 8,
+                    child: StaggerWave(
+                      wave: 0,
+                      child: EpisodeGrid(
+                        key: ValueKey(session.detail.drama.id),
+                        episodes: episodes,
+                        current: session.index,
+                        selecting: false,
+                        selected: const {},
+                        touch: _touch,
+                        inset: 12,
+                        onSelectionChanged: () {},
+                        onPick: (index) {
+                          if (index != session.index) {
+                            unawaited(session.play(index));
+                          }
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -685,14 +697,19 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
                   spacing: 8,
                   children: [
                     Flexible(
-                      child: Text(
-                        drama.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                      child: FadeSwitcher(
+                        alignment: Alignment.centerLeft,
+                        duration: Motion.short,
+                        child: Text(
+                          drama.title,
+                          key: ValueKey(drama.id),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -792,6 +809,12 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       return PlaybackFailure(session: _session, error: error);
     }
     final drama = _session.detail.drama;
+    final image = FadeSwitcher(
+      child: SizedBox.expand(
+        key: ValueKey(drama.id),
+        child: DramaCover(drama: drama, radius: fade ? 0 : 18, details: false),
+      ),
+    );
     if (fade) {
       return ShaderMask(
         blendMode: BlendMode.dstIn,
@@ -806,7 +829,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
           ],
           stops: [0, .22, .72, 1],
         ).createShader(bounds),
-        child: DramaCover(drama: drama, radius: 0, details: false),
+        child: image,
       );
     }
     final cover = AspectRatio(
@@ -822,7 +845,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
             ),
           ],
         ),
-        child: DramaCover(drama: drama, radius: 18, details: false),
+        child: image,
       ),
     );
     return Center(
@@ -865,31 +888,36 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     return Row(
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
-              Text(
-                _session.episode.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  height: 1.3,
+          child: FadeSwitcher(
+            alignment: Alignment.centerLeft,
+            duration: Motion.short,
+            child: Column(
+              key: ValueKey(drama.id),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  _session.episode.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
                 ),
-              ),
-              Text(
-                drama.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: .7),
-                  fontSize: 15,
+                Text(
+                  drama.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .7),
+                    fontSize: 15,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         FollowIcon(

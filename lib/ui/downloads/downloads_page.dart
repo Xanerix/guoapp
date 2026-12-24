@@ -19,6 +19,7 @@ import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
 import 'download_actions.dart';
@@ -61,6 +62,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Set<String>? _selection;
   bool _busy = false;
   final _gridColumns = GridColumnsRef();
+  final _backFocus = FocusNode();
 
   bool get _pendingTab => _tabs.index == 0;
   bool get _downloadedTab => _tabs.index == 1;
@@ -84,6 +86,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   @override
   void dispose() {
     widget.downloads.unwatch();
+    _backFocus.dispose();
     _tabs.dispose();
     super.dispose();
   }
@@ -134,7 +137,8 @@ class _DownloadsPageState extends State<DownloadsPage>
     }
   });
 
-  Future<void> _cancel(Set<String> ids) async {
+  Future<void> _cancel(_View view) async {
+    final ids = view.selection!;
     if (ids.isEmpty ||
         !await confirmRemoval(
           context,
@@ -146,7 +150,15 @@ class _DownloadsPageState extends State<DownloadsPage>
       return;
     }
     await _run(() => removeDownloads(context, ids.toList(), done: tr('已取消下载')));
-    if (mounted) setState(() => _selection = null);
+    if (!mounted) return;
+    setState(() => _selection = null);
+    restoreListFocus(
+      context,
+      this,
+      view.pending.map((job) => job.id),
+      view.selection!,
+      fallback: [_backFocus],
+    );
   }
 
   _View _viewFor(int index) {
@@ -351,7 +363,15 @@ class _DownloadsPageState extends State<DownloadsPage>
       return;
     }
     await _run(() => removeDownloads(context, ids, done: tr('已删除')));
-    if (mounted) setState(() => _selection = null);
+    if (!mounted) return;
+    setState(() => _selection = null);
+    restoreListFocus(
+      context,
+      this,
+      view.downloaded.map((item) => item.drama.id),
+      view.selection!,
+      fallback: [_backFocus],
+    );
   }
 
   List<Widget> _selectionActions(_View view) => _downloadedTab
@@ -424,7 +444,7 @@ class _DownloadsPageState extends State<DownloadsPage>
       label: tr('取消下载'),
       icon: Icons.close_rounded,
       destructive: true,
-      onPressed: selection.isEmpty || _busy ? null : () => _cancel(selection),
+      onPressed: selection.isEmpty || _busy ? null : () => _cancel(view),
     );
   }
 
@@ -658,7 +678,15 @@ class _DownloadsPageState extends State<DownloadsPage>
                 children: [
                   ToggleIconSwitcher(
                     child: view.selection == null
-                        ? const BackButton(key: ValueKey('back'))
+                        ? IconButton(
+                            key: const ValueKey('back'),
+                            focusNode: _backFocus,
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).backButtonTooltip,
+                            onPressed: () => Navigator.maybePop(context),
+                            icon: const BackButtonIcon(),
+                          )
                         : IconButton(
                             key: const ValueKey('close'),
                             tooltip: tr('退出编辑'),
@@ -822,40 +850,54 @@ class _DownloadsPageState extends State<DownloadsPage>
       ])
         if (counts[state] case final count?) '$label $count',
     ].join(' · ');
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
-      itemCount: view.pending.length + 1,
-      separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 4 : 8),
-      itemBuilder: (context, index) => index == 0
-          ? StaggerWave(
-              wave: 0,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  summary,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return ListMotion(
+      ids: view.pending.map((job) => job.id),
+      focusOwner: AppScope.of(context).television ? this : null,
+      filter: view.source,
+      builder: (changes) => ListView.separated(
+        findItemIndexCallback: (key) {
+          final index = changes.indexOf(key);
+          return index == null ? null : index + 1;
+        },
+        padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
+        itemCount: view.pending.length + 1,
+        separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 4 : 8),
+        itemBuilder: (context, index) => index == 0
+            ? StaggerWave(
+                wave: 0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    summary,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            : changes.item(
+                StaggerWave(
+                  key: ValueKey(view.pending[index - 1].id),
+                  wave: index,
+                  child: _JobRow(
+                    job: view.pending[index - 1],
+                    conversion: widget.converter.progressOf(
+                      view.pending[index - 1].id,
+                    ),
+                    selected: view.selection?.contains(
+                      view.pending[index - 1].id,
+                    ),
+                    busy: _busy,
+                    onToggle: () => _toggle(view.pending[index - 1].id),
+                    onSelect: () => setState(
+                      () => _selection = {view.pending[index - 1].id},
+                    ),
+                    onControl: () => _control(view.pending[index - 1]),
                   ),
                 ),
               ),
-            )
-          : StaggerWave(
-              key: ValueKey(view.pending[index - 1].id),
-              wave: index,
-              child: _JobRow(
-                job: view.pending[index - 1],
-                conversion: widget.converter.progressOf(
-                  view.pending[index - 1].id,
-                ),
-                selected: view.selection?.contains(view.pending[index - 1].id),
-                busy: _busy,
-                onToggle: () => _toggle(view.pending[index - 1].id),
-                onSelect: () =>
-                    setState(() => _selection = {view.pending[index - 1].id}),
-                onControl: () => _control(view.pending[index - 1]),
-              ),
-            ),
+      ),
     );
   }
 
@@ -877,16 +919,22 @@ class _DownloadsPageState extends State<DownloadsPage>
       );
     }
     final inset = _contentInset(context);
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-      itemCount: tasks.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) => StaggerWave(
-        key: ValueKey(tasks[index].id),
-        wave: index,
-        child: _MergeRow(
-          task: tasks[index],
-          onCancel: () => widget.merges.cancel(tasks[index]),
+    return ListMotion(
+      ids: tasks.map((task) => task.id),
+      builder: (changes) => ListView.separated(
+        findItemIndexCallback: changes.indexOf,
+        padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
+        itemCount: tasks.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) => changes.item(
+          StaggerWave(
+            key: ValueKey(tasks[index].id),
+            wave: index,
+            child: _MergeRow(
+              task: tasks[index],
+              onCancel: () => widget.merges.cancel(tasks[index]),
+            ),
+          ),
         ),
       ),
     );
@@ -912,57 +960,68 @@ class _DownloadsPageState extends State<DownloadsPage>
       );
     }
     final inset = _contentInset(context);
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-      gridDelegate: AdaptivePosterGridDelegate.progress(
-        context,
-        columnsRef: _gridColumns,
+    return ListMotion(
+      ids: view.downloaded.map((item) => item.drama.id),
+      focusOwner: AppScope.of(context).television ? this : null,
+      filter: view.source,
+      builder: (changes) => GridView.builder(
+        findChildIndexCallback: changes.indexOf,
+        padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
+        gridDelegate: AdaptivePosterGridDelegate.progress(
+          context,
+          columnsRef: _gridColumns,
+        ),
+        itemCount: view.downloaded.length,
+        itemBuilder: (context, index) {
+          final item = view.downloaded[index];
+          final cols = math.max(1, _gridColumns.value);
+          final relRow = math.max(0, (index ~/ cols) - _gridColumns.topRow);
+          return changes.item(
+            StaggerWave(
+              key: ValueKey(item.drama.id),
+              wave: relRow + (index % cols),
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onKeyEvent: (_, event) => wrapGridRow(
+                  index,
+                  _gridColumns.value,
+                  view.downloaded.length,
+                  event,
+                ),
+                child: ProgressPoster(
+                  drama: item.drama,
+                  progress: null,
+                  caption: tr('{0} 集 · {1}', [
+                    item.episodes.length,
+                    formatBytes(item.bytes),
+                  ]),
+                  tag: SourceSite.byId(item.drama.source).name,
+                  badge: item.pending > 0
+                      ? tr('{0} 集下载中', [item.pending])
+                      : null,
+                  selected: view.selection?.contains(item.drama.id),
+                  onTap: view.selection != null
+                      ? () => _toggle(item.drama.id)
+                      : () => openPage<void>(
+                          context,
+                          (_) => DownloadedDramaPage(
+                            store: widget.store,
+                            downloads: widget.downloads,
+                            merges: widget.merges,
+                            drama: item.drama,
+                          ),
+                        ),
+                  onMore: view.selection == null
+                      ? () => setState(() => _selection = {item.drama.id})
+                      : null,
+                ),
+              ),
+            ),
+            position: _gridColumns.position,
+          );
+        },
       ),
-      itemCount: view.downloaded.length,
-      itemBuilder: (context, index) {
-        final item = view.downloaded[index];
-        final cols = math.max(1, _gridColumns.value);
-        final relRow = math.max(0, (index ~/ cols) - _gridColumns.topRow);
-        return StaggerWave(
-          key: ValueKey(item.drama.id),
-          wave: relRow + (index % cols),
-          child: Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: (_, event) => wrapGridRow(
-              index,
-              _gridColumns.value,
-              view.downloaded.length,
-              event,
-            ),
-            child: ProgressPoster(
-              drama: item.drama,
-              progress: null,
-              caption: tr('{0} 集 · {1}', [
-                item.episodes.length,
-                formatBytes(item.bytes),
-              ]),
-              tag: SourceSite.byId(item.drama.source).name,
-              badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
-              selected: view.selection?.contains(item.drama.id),
-              onTap: view.selection != null
-                  ? () => _toggle(item.drama.id)
-                  : () => openPage<void>(
-                      context,
-                      (_) => DownloadedDramaPage(
-                        store: widget.store,
-                        downloads: widget.downloads,
-                        merges: widget.merges,
-                        drama: item.drama,
-                      ),
-                    ),
-              onMore: view.selection == null
-                  ? () => setState(() => _selection = {item.drama.id})
-                  : null,
-            ),
-          ),
-        );
-      },
     );
   }
 }

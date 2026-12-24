@@ -138,18 +138,10 @@ class AppearanceSettings extends StatelessWidget {
                             color: Color(color.seed),
                             border: Border.all(color: colors.outlineVariant),
                           ),
-                          child: !following && store.themeColor == color
-                              ? Icon(
-                                  Icons.check_rounded,
-                                  color:
-                                      ThemeData.estimateBrightnessForColor(
-                                            Color(color.seed),
-                                          ) ==
-                                          Brightness.dark
-                                      ? Colors.white
-                                      : Colors.black,
-                                )
-                              : null,
+                          child: _swatchCheck(
+                            Color(color.seed),
+                            !following && store.themeColor == color,
+                          ),
                         ),
                       ),
                     ),
@@ -414,6 +406,23 @@ class AppearanceSettings extends StatelessWidget {
   }
 }
 
+Widget _swatchCheck(
+  Color swatch,
+  bool selected, {
+  double? size,
+}) => ToggleIconSwitcher(
+  child: selected
+      ? Icon(
+          Icons.check_rounded,
+          key: const ValueKey(true),
+          size: size,
+          color: ThemeData.estimateBrightnessForColor(swatch) == Brightness.dark
+              ? Colors.white
+              : Colors.black,
+        )
+      : const SizedBox.shrink(key: ValueKey(false)),
+);
+
 class _DesktopColorSwatch extends StatelessWidget {
   const _DesktopColorSwatch({
     required this.color,
@@ -429,10 +438,7 @@ class _DesktopColorSwatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final swatch = Color(color.seed);
-    final checkColor =
-        ThemeData.estimateBrightnessForColor(swatch) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
+    final duration = Motion.of(context, Motion.short);
     final shape = smoothShape(AppRadius.item);
     return Semantics(
       selected: selected,
@@ -440,54 +446,68 @@ class _DesktopColorSwatch extends StatelessWidget {
       label: color.label,
       child: FocusRing(
         radius: AppRadius.item,
-        child: Material(
-          color: selected
-              ? colors.onSurface.withValues(
-                  alpha: colors.brightness == Brightness.dark ? .08 : .06,
-                )
-              : Colors.transparent,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            customBorder: shape,
-            splashFactory: NoSplash.splashFactory,
-            overlayColor: AppTheme.overlay(colors.onSurface),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-              child: Column(
-                spacing: 6,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: swatch,
-                      border: Border.all(
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Motion.standard,
+          decoration: ShapeDecoration(
+            color: selected
+                ? colors.onSurface.withValues(
+                    alpha: colors.brightness == Brightness.dark ? .08 : .06,
+                  )
+                : Colors.transparent,
+            shape: shape,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              splashFactory: NoSplash.splashFactory,
+              overlayColor: AppTheme.overlay(colors.onSurface),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                child: Column(
+                  spacing: 6,
+                  children: [
+                    AnimatedContainer(
+                      duration: duration,
+                      curve: Motion.standard,
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: swatch,
+                        border: Border.all(
+                          color: selected
+                              ? colors.onSurface.withValues(alpha: .65)
+                              : desktopSettingsBorderColor(colors),
+                          width: selected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: _swatchCheck(swatch, selected, size: 15),
+                    ),
+                    AnimatedDefaultTextStyle(
+                      duration: duration,
+                      curve: Motion.standard,
+                      style: Theme.of(context).textTheme.labelSmall!.copyWith(
+                        fontSize: 11.5,
                         color: selected
-                            ? colors.onSurface.withValues(alpha: .65)
-                            : desktopSettingsBorderColor(colors),
-                        width: selected ? 1.5 : 1,
+                            ? colors.onSurface
+                            : colors.onSurfaceVariant,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                      child: Text(
+                        color.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    child: selected
-                        ? Icon(Icons.check_rounded, size: 15, color: checkColor)
-                        : null,
-                  ),
-                  Text(
-                    color.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 11.5,
-                      color: selected
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -533,51 +553,12 @@ class _Choice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: FocusRing(
-        radius: AppRadius.item,
-        child: Material(
-          color: selected
-              ? colors.accentOn(colors.surfaceContainer)
-              : Colors.transparent,
-          animationDuration: Duration.zero,
-          shape: smoothShape(
-            AppRadius.item,
-            side: BorderSide(
-              color: selected ? colors.primary : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 10),
-              child: Column(
-                spacing: 8,
-                children: [
-                  preview,
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: selected
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _MaterialButton(
+    label: label,
+    selected: selected,
+    onTap: onTap,
+    preview: preview,
+  );
 }
 
 class _ModePreview extends StatelessWidget {
@@ -932,46 +913,79 @@ class _MaterialButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.preview,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Widget? preview;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final duration = Motion.of(context, Motion.short);
+    final compact = preview == null;
+    final text = AnimatedDefaultTextStyle(
+      duration: duration,
+      curve: Motion.standard,
+      style: theme.textTheme.labelMedium!.copyWith(
+        color: selected ? colors.primary : colors.onSurfaceVariant,
+        fontWeight: compact
+            ? (selected ? FontWeight.w600 : FontWeight.w500)
+            : null,
+      ),
+      child: Text(
+        label,
+        maxLines: compact ? 1 : null,
+        overflow: compact ? TextOverflow.ellipsis : null,
+        textAlign: TextAlign.center,
+      ),
+    );
     return Semantics(
       selected: selected,
       button: true,
       child: FocusRing(
         radius: AppRadius.item,
-        child: Material(
-          color: selected
-              ? colors.accentOn(colors.surfaceContainer)
-              : colors.surfaceContainerLow,
-          animationDuration: Duration.zero,
-          shape: smoothShape(
-            AppRadius.item,
-            side: BorderSide(
-              color: selected ? colors.primary : colors.outlineVariant,
-              width: selected ? 1.5 : 1,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Motion.standard,
+          decoration: ShapeDecoration(
+            color: selected
+                ? colors.accentOn(colors.surfaceContainer)
+                : compact
+                ? colors.surfaceContainerLow
+                : Colors.transparent,
+            shape: smoothShape(AppRadius.item),
+          ),
+          foregroundDecoration: ShapeDecoration(
+            shape: smoothShape(
+              AppRadius.item,
+              side: BorderSide(
+                color: selected
+                    ? colors.primary
+                    : compact
+                    ? colors.outlineVariant
+                    : Colors.transparent,
+                width: selected || !compact ? 1.5 : 1,
+              ),
             ),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: selected ? colors.primary : colors.onSurfaceVariant,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          child: Material(
+            type: MaterialType.transparency,
+            shape: smoothShape(AppRadius.item),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 6 : 5,
+                  vertical: 10,
                 ),
+                child: compact
+                    ? text
+                    : Column(spacing: 8, children: [preview!, text]),
               ),
             ),
           ),
@@ -1033,8 +1047,9 @@ class _HeaderSectionState extends State<_HeaderSection> {
             ],
           ),
         ),
-        if (prefs.style == HeaderStyle.frostedGradient)
-          SliderTile(
+        CollapsibleBar(
+          visible: prefs.style == HeaderStyle.frostedGradient,
+          child: SliderTile(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
             title: tr('不透明度'),
             value: prefs.opacity,
@@ -1045,6 +1060,7 @@ class _HeaderSectionState extends State<_HeaderSection> {
             onPreview: (value) => setState(() => _draftOpacity = value),
             onChanged: (value) => _save(prefs.copyWith(opacity: value)),
           ),
+        ),
       ],
     );
   }
