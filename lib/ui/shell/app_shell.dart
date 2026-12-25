@@ -62,7 +62,7 @@ Future<T?> openPage<T>(BuildContext context, WidgetBuilder builder) =>
         FormFactor.phone || FormFactor.television => true,
         FormFactor.pad || FormFactor.window => false,
       },
-    ).push(MaterialPageRoute<T>(builder: builder));
+    ).push(SecondaryPageRoute<T>(builder: builder));
 
 class ShellForeground extends InheritedWidget {
   const ShellForeground({

@@ -25,14 +25,40 @@ abstract final class Motion {
   }
 }
 
+bool _usesMobileTransitions(BuildContext context) =>
+    switch (AppScope.formFactorOf(context)) {
+      FormFactor.phone || FormFactor.pad => true,
+      FormFactor.window || FormFactor.television => false,
+    };
+
+class SecondaryPageRoute<T> extends MaterialPageRoute<T> {
+  SecondaryPageRoute({required super.builder});
+
+  bool skipExit = false;
+
+  Duration _duration(Duration duration) {
+    final context = navigator!.context;
+    return _usesMobileTransitions(context)
+        ? Motion.of(context, duration)
+        : Duration.zero;
+  }
+
+  @override
+  Duration get transitionDuration => _duration(Motion.long);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      skipExit ? Duration.zero : _duration(Motion.medium);
+}
+
 const pageTransitions = PageTransitionsTheme(
   builders: {
     TargetPlatform.android: _InstantAndroidTransitions(),
     TargetPlatform.iOS: _InstantCupertinoTransitions(),
     TargetPlatform.macOS: _InstantCupertinoTransitions(),
-    TargetPlatform.windows: _InstantTransitions(),
-    TargetPlatform.linux: _InstantTransitions(),
-    TargetPlatform.fuchsia: _InstantTransitions(),
+    TargetPlatform.windows: _AdaptiveTransitions(),
+    TargetPlatform.linux: _AdaptiveTransitions(),
+    TargetPlatform.fuchsia: _AdaptiveTransitions(),
   },
 );
 
@@ -50,8 +76,8 @@ class _InstantCupertinoTransitions extends CupertinoPageTransitionsBuilder {
   Duration get transitionDuration => Duration.zero;
 }
 
-class _InstantTransitions extends PageTransitionsBuilder {
-  const _InstantTransitions();
+class _AdaptiveTransitions extends PageTransitionsBuilder {
+  const _AdaptiveTransitions();
 
   @override
   Duration get transitionDuration => Duration.zero;
@@ -63,5 +89,14 @@ class _InstantTransitions extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => child;
+  ) {
+    if (!_usesMobileTransitions(context)) return child;
+    return const FadeForwardsPageTransitionsBuilder().buildTransitions<T>(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
 }

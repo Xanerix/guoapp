@@ -327,9 +327,12 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     final previous = _profileEpoch;
     _profileEpoch = epoch;
     if (previous == null) return;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _navigator.currentState?.popUntil((route) => route.isFirst),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _navigator.currentState?.popUntil((route) {
+        if (route is SecondaryPageRoute) route.skipExit = true;
+        return route.isFirst;
+      });
+    });
   }
 
   Widget _application(LocalStore? store) {

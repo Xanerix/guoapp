@@ -45,7 +45,7 @@ Future<void> openSettings(
     context,
     rootNavigator: formFactor != FormFactor.pad,
   ).push<void>(
-    MaterialPageRoute(
+    SecondaryPageRoute<void>(
       builder: (context) => _settingsTheme(
         context,
         SettingsPage(store: store, initialGroup: initialGroup),
