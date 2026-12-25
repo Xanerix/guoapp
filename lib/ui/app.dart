@@ -75,9 +75,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     FocusManager.instance
-      ..addEarlyKeyEventHandler(_blockKeyboardFocus)
+      ..addEarlyKeyEventHandler(_handleKeyboard)
       ..addEarlyKeyEventHandler(_leaveTextField)
-      ..addEarlyKeyEventHandler(_scrollPage)
       ..addLateKeyEventHandler(_escape);
     if (widget.store case final store?) {
       _webDavSync = WebDavSyncController(store);
@@ -101,9 +100,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     _backgroundPlayback.dispose();
     _webDavSync?.dispose();
     FocusManager.instance
-      ..removeEarlyKeyEventHandler(_blockKeyboardFocus)
+      ..removeEarlyKeyEventHandler(_handleKeyboard)
       ..removeEarlyKeyEventHandler(_leaveTextField)
-      ..removeEarlyKeyEventHandler(_scrollPage)
       ..removeLateKeyEventHandler(_escape);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -152,14 +150,18 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     LogicalKeyboardKey.gameButtonA,
   };
 
-  KeyEventResult _blockKeyboardFocus(KeyEvent event) {
+  KeyEventResult _handleKeyboard(KeyEvent event) {
     if (PlayerKeyClaim.isClaimed(event)) return KeyEventResult.handled;
     if (_television) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    return key == LogicalKeyboardKey.tab ||
-            focusedTextField() == null &&
-                !keyboardControlsFocused(event) &&
-                _focusKeys.contains(key)
+    if (key == LogicalKeyboardKey.tab) return KeyEventResult.handled;
+    if (focusedTextField() != null || keyboardControlsFocused(event)) {
+      return KeyEventResult.ignored;
+    }
+    if (event is! KeyUpEvent && _scrollPage(key)) {
+      return KeyEventResult.handled;
+    }
+    return _focusKeys.contains(key)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
@@ -184,37 +186,46 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         : KeyEventResult.ignored;
   }
 
-  KeyEventResult _scrollPage(KeyEvent event) {
-    final key = event.logicalKey;
+  bool _scrollPage(LogicalKeyboardKey key) {
+    final down = switch (key) {
+      LogicalKeyboardKey.pageUp => false,
+      LogicalKeyboardKey.pageDown => true,
+      LogicalKeyboardKey.arrowUp ||
+      LogicalKeyboardKey.home when desktopPlatform => false,
+      LogicalKeyboardKey.arrowDown ||
+      LogicalKeyboardKey.end when desktopPlatform => true,
+      _ => null,
+    };
     final keyboard = HardwareKeyboard.instance;
-    if (_television ||
-        PlayerKeyClaim.isClaimed(event) ||
-        event is KeyUpEvent ||
-        (key != LogicalKeyboardKey.pageUp &&
-            key != LogicalKeyboardKey.pageDown) ||
+    if (down == null ||
         keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
         keyboard.isAltPressed ||
-        keyboard.isMetaPressed ||
-        keyboardControlsFocused(event) ||
-        (focusedTextField()?.widget.maxLines ?? 1) != 1) {
-      return KeyEventResult.ignored;
+        keyboard.isMetaPressed) {
+      return false;
     }
     final position = _centerScrollPosition();
-    if (position == null) return KeyEventResult.ignored;
-    final forward =
-        (key == LogicalKeyboardKey.pageDown) !=
-        (position.axisDirection == AxisDirection.up);
-    final step = 0.8 * position.viewportDimension * (forward ? 1 : -1);
+    if (position == null) return false;
+    final forward = down != (position.axisDirection == AxisDirection.up);
+    final min = position.minScrollExtent;
+    final max = position.maxScrollExtent;
+    final double target;
+    if (key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.end) {
+      target = forward ? max : min;
+      if (!target.isFinite) return false;
+    } else {
+      final step =
+          key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.pageDown
+          ? 0.8 * position.viewportDimension
+          : 120.0;
+      target = (position.pixels + (forward ? step : -step)).clamp(min, max);
+    }
     position.moveTo(
-      (position.pixels + step).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      ),
+      target,
       duration: Motion.of(context, Motion.short),
-      curve: Motion.standard,
+      curve: Curves.easeOut,
     );
-    return KeyEventResult.handled;
+    return true;
   }
 
   static ScrollPosition? _centerScrollPosition() {
@@ -227,11 +238,16 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       view.viewId,
     );
     for (final entry in result.path) {
-      if (entry.target
-          case RenderViewportBase(offset: final ScrollPosition position)
-          when position.axis == Axis.vertical &&
-              position.hasContentDimensions &&
-              position.maxScrollExtent > position.minScrollExtent) {
+      final position = switch (entry.target) {
+        RenderViewportBase(offset: final ScrollPosition offset) => offset,
+        RenderMetaData(metaData: final ScrollController controller) =>
+          controller.positions.singleOrNull,
+        _ => null,
+      };
+      if (position != null &&
+          position.axis == Axis.vertical &&
+          position.hasContentDimensions &&
+          position.maxScrollExtent > position.minScrollExtent) {
         return position;
       }
     }

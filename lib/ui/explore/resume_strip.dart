@@ -21,14 +21,12 @@ class DesktopResumeStrip extends StatefulWidget {
     required this.entries,
     required this.onPlay,
     required this.onDetail,
-    required this.onMore,
     this.entranceEpoch = 0,
   });
 
   final List<WatchEntry> entries;
   final ValueChanged<Drama> onPlay;
   final ValueChanged<Drama> onDetail;
-  final ValueChanged<Drama> onMore;
   final int entranceEpoch;
 
   @override
@@ -274,7 +272,6 @@ class _DesktopResumeStripState extends State<DesktopResumeStrip>
                                 entry: entry,
                                 onPlay: () => widget.onPlay(entry.drama),
                                 onDetail: () => widget.onDetail(entry.drama),
-                                onMore: () => widget.onMore(entry.drama),
                               ),
                             ),
                             position: (i) => Offset(i * stride, 0),
@@ -301,7 +298,6 @@ class _ResumeCard extends StatefulWidget {
     required this.entry,
     required this.onPlay,
     required this.onDetail,
-    required this.onMore,
   });
 
   final double width;
@@ -310,7 +306,6 @@ class _ResumeCard extends StatefulWidget {
   final WatchEntry entry;
   final VoidCallback onPlay;
   final VoidCallback onDetail;
-  final VoidCallback onMore;
 
   @override
   State<_ResumeCard> createState() => _ResumeCardState();
@@ -361,177 +356,167 @@ class _ResumeCardState extends State<_ResumeCard> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onSecondaryTap: widget.onMore,
-          child: Material(
-            color: colors.surfaceContainer,
-            shape: smoothShape(AppRadius.item),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                _prime(coverRadius);
-                widget.onPlay();
-              },
-              splashFactory: NoSplash.splashFactory,
-              overlayColor: AppTheme.overlay(colors.onSurface),
-              child: Padding(
-                padding: EdgeInsets.all(pad),
-                child: Row(
-                  spacing: (14 * s).roundToDouble(),
-                  children: [
-                    SizedBox(
-                      width: coverWidth,
-                      height: coverHeight,
-                      child: PosterFlightSlot(
-                        anchor: _flight,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            DramaCover(
-                              drama: drama,
-                              radius: coverRadius,
-                              details: false,
-                              exploreBlur: true,
-                            ),
-                            IgnorePointer(
-                              child: AnimatedOpacity(
-                                opacity: _hovered ? 1 : 0,
-                                duration: Motion.of(context, Motion.short),
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    color: Colors.black.withValues(alpha: 0.34),
-                                    shape: smoothShape(coverRadius),
-                                  ),
-                                  child: Center(
-                                    child: AnimatedScale(
-                                      scale: _hovered ? 1 : 0.88,
-                                      duration: Motion.of(
-                                        context,
-                                        Motion.short,
-                                      ),
-                                      curve: Curves.easeOutCubic,
-                                      child: Icon(
-                                        Icons.play_arrow_rounded,
-                                        color: Colors.white,
-                                        size: 32 * s,
-                                      ),
+        child: Material(
+          color: colors.surfaceContainer,
+          shape: smoothShape(AppRadius.item),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              _prime(coverRadius);
+              widget.onPlay();
+            },
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: AppTheme.overlay(colors.onSurface),
+            child: Padding(
+              padding: EdgeInsets.all(pad),
+              child: Row(
+                spacing: (14 * s).roundToDouble(),
+                children: [
+                  SizedBox(
+                    width: coverWidth,
+                    height: coverHeight,
+                    child: PosterFlightSlot(
+                      anchor: _flight,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          DramaCover(
+                            drama: drama,
+                            radius: coverRadius,
+                            details: false,
+                            exploreBlur: true,
+                          ),
+                          IgnorePointer(
+                            child: AnimatedOpacity(
+                              opacity: _hovered ? 1 : 0,
+                              duration: Motion.of(context, Motion.short),
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: Colors.black.withValues(alpha: 0.34),
+                                  shape: smoothShape(coverRadius),
+                                ),
+                                child: Center(
+                                  child: AnimatedScale(
+                                    scale: _hovered ? 1 : 0.88,
+                                    duration: Motion.of(context, Motion.short),
+                                    curve: Curves.easeOutCubic,
+                                    child: Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.white,
+                                      size: 32 * s,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TranslatedText(
-                            drama.title,
-                            builder: (translation) => Text(
-                              '${drama.title} · $translation',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontSize: titleSize,
-                                fontWeight: FontWeight.w600,
-                                height: 1.3,
-                              ),
-                            ),
-                            placeholder: Text(
-                              drama.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontSize: titleSize,
-                                fontWeight: FontWeight.w600,
-                                height: 1.3,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: 5 * s),
-                          Text(
-                            meta,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: metaSize,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          if (total > 0)
-                            Padding(
-                              padding: EdgeInsets.only(top: 8 * s),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: LinearProgressIndicator(
-                                  value: (entry.episode / total).clamp(
-                                    0.0,
-                                    1.0,
-                                  ),
-                                  minHeight: 4,
-                                  color: colors.primary,
-                                  backgroundColor: colors.onSurface.withValues(
-                                    alpha: .10,
-                                  ),
-                                  stopIndicatorColor: Colors.transparent,
-                                ),
-                              ),
-                            ),
-                          const Spacer(),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.play_arrow_rounded,
-                                size: 17 * s,
-                                color: colors.primary,
-                              ),
-                              const SizedBox(width: 2),
-                              Expanded(
-                                child: Text(
-                                  tr('继续第 {0} 集', [next]),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: metaSize,
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.primary,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () {
-                                  _prime(coverRadius);
-                                  widget.onDetail();
-                                },
-                                style: TextButton.styleFrom(
-                                  minimumSize: Size(0, 28 * s),
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 9 * s,
-                                  ),
-                                  shape: smoothShape(8),
-                                  visualDensity: VisualDensity.standard,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  foregroundColor: colors.onSurfaceVariant,
-                                  overlayColor: colors.onSurface,
-                                  splashFactory: NoSplash.splashFactory,
-                                  textStyle: TextStyle(
-                                    fontSize: metaSize,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                child: Text(tr('详情')),
-                              ),
-                            ],
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TranslatedText(
+                          drama.title,
+                          builder: (translation) => Text(
+                            '${drama.title} · $translation',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontSize: titleSize,
+                              fontWeight: FontWeight.w600,
+                              height: 1.3,
+                            ),
+                          ),
+                          placeholder: Text(
+                            drama.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontSize: titleSize,
+                              fontWeight: FontWeight.w600,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 5 * s),
+                        Text(
+                          meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: metaSize,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        if (total > 0)
+                          Padding(
+                            padding: EdgeInsets.only(top: 8 * s),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: (entry.episode / total).clamp(0.0, 1.0),
+                                minHeight: 4,
+                                color: colors.primary,
+                                backgroundColor: colors.onSurface.withValues(
+                                  alpha: .10,
+                                ),
+                                stopIndicatorColor: Colors.transparent,
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.play_arrow_rounded,
+                              size: 17 * s,
+                              color: colors.primary,
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              child: Text(
+                                tr('继续第 {0} 集', [next]),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: metaSize,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                _prime(coverRadius);
+                                widget.onDetail();
+                              },
+                              style: TextButton.styleFrom(
+                                minimumSize: Size(0, 28 * s),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 9 * s,
+                                ),
+                                shape: smoothShape(8),
+                                visualDensity: VisualDensity.standard,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                foregroundColor: colors.onSurfaceVariant,
+                                overlayColor: colors.onSurface,
+                                splashFactory: NoSplash.splashFactory,
+                                textStyle: TextStyle(
+                                  fontSize: metaSize,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              child: Text(tr('详情')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

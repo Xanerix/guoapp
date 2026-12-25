@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +26,7 @@ class _PosterButton extends StatefulWidget {
     this.exploreBlur = false,
     this.flightOverlay,
     this.onMore,
+    this.allowMouseMore = true,
     this.focusNode,
     this.autofocus = false,
     this.checked,
@@ -37,6 +39,7 @@ class _PosterButton extends StatefulWidget {
   final bool exploreBlur;
   final WidgetBuilder? flightOverlay;
   final VoidCallback? onMore;
+  final bool allowMouseMore;
   final FocusNode? focusNode;
   final bool autofocus;
   final bool? checked;
@@ -50,6 +53,7 @@ class _PosterButtonState extends State<_PosterButton> {
   bool _focused = false;
   bool _hovered = false;
   bool _pressed = false;
+  bool _mouseDown = false;
 
   @override
   void dispose() {
@@ -111,8 +115,14 @@ class _PosterButtonState extends State<_PosterButton> {
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       onTap: _handleTap,
-      onLongPress: widget.onMore,
-      onSecondaryTap: widget.onMore,
+      onTapDown: (details) =>
+          _mouseDown = details.kind == PointerDeviceKind.mouse,
+      onLongPress: widget.onMore == null
+          ? null
+          : () {
+              if (!_mouseDown || widget.allowMouseMore) widget.onMore?.call();
+            },
+      onSecondaryTap: widget.allowMouseMore ? widget.onMore : null,
       onFocusChange: (focused) {
         if (_focused != focused) setState(() => _focused = focused);
       },
@@ -266,6 +276,7 @@ class DramaTile extends StatelessWidget {
     ].join(tr('，')),
     onTap: onTap,
     onMore: onMore,
+    allowMouseMore: !desktopPlatform,
     focusNode: focusNode,
     autofocus: autofocus,
     caption: [

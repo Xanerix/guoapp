@@ -103,10 +103,9 @@ class FocusOutlineScrollBehavior extends MaterialScrollBehavior {
     }
     final television =
         context.getInheritedWidgetOfExactType<AppScope>()?.television ?? false;
-    if (!television) {
-      return indicator;
-    }
-    return FocusOutlineLayer(child: indicator);
+    if (television) return FocusOutlineLayer(child: indicator);
+    if (!desktopPlatform) return indicator;
+    return MetaData(metaData: details.controller, child: indicator);
   }
 }
 

@@ -492,11 +492,6 @@ class ExplorePageState extends State<ExplorePage> {
                                           onPlay: (drama) =>
                                               _open(drama, autoplay: true),
                                           onDetail: _open,
-                                          onMore: (drama) => quickFollow(
-                                            context,
-                                            widget.store,
-                                            drama,
-                                          ),
                                         ),
                                         StaggeredEntrance(
                                           trigger: _entranceEpoch,

@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
+import 'package:duanju_app/ui/app.dart';
 import 'package:duanju_app/ui/app_scope.dart';
 import 'package:duanju_app/ui/explore/explore_hero.dart';
 import 'package:duanju_app/ui/explore/explore_page.dart';
+import 'package:duanju_app/ui/terms_page.dart';
 import 'package:duanju_app/ui/widgets/drama_grid.dart';
 import 'package:duanju_app/ui/widgets/drama_tile.dart';
 import 'package:flutter/material.dart';
@@ -18,6 +20,10 @@ class _ExploreTestRepository extends FakeRepository {
   final pendingRecommendations = <Completer<CatalogPage>>[];
   final pendingCatalogs = <String, Completer<CatalogPage>>{};
   final pendingCovers = <String, Completer<CoverAsset>>{};
+
+  @override
+  Future<bool> sourceDevices(String source, {bool register = false}) async =>
+      true;
 
   @override
   Future<CatalogPage> recommendations(
@@ -171,7 +177,8 @@ void main() {
   );
 
   testWidgets(
-    'desktop mode switches tabs and back without key or controller conflicts',
+    'desktop sidebar preserves recommendations and the pending category on return',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -181,45 +188,44 @@ void main() {
       final store = await openStore();
       await store.setExploreBanner(false);
 
-      await tester.pumpWidget(
-        _buildExploreApp(
-          repository: repository,
-          store: store,
-          formFactor: FormFactor.window,
-        ),
-      );
+      await store.setAcceptedTerms(termsVersion);
+      await tester.pumpWidget(DuanjuApp(repository: repository, store: store));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Future<void> selectTab(String name) async {
+        await tester.tap(find.byKey(ValueKey('nav-$name')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+      }
 
       repository.pendingRecommendations.single.complete(
         CatalogPage([drama('e1', title: '推荐剧一')]),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump();
       expect(find.text('推荐剧一'), findsOneWidget);
 
-      await tester.tap(find.text('真人剧'));
+      await selectTab('categories');
+      await tester.tap(find.byKey(const ValueKey('category-short_play')));
       await tester.pump();
       expect(find.byType(DramaGridSkeleton), findsOneWidget);
+      final pending = repository.pendingCatalogs['hongguo|short_play|1']!;
 
-      await tester.tap(find.text('推荐'));
-      await tester.pump();
+      await selectTab('explore');
       expect(find.text('推荐剧一'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump();
       expect(find.byType(DramaGridSkeleton), findsNothing);
+      expect(repository.pendingRecommendations, hasLength(1));
 
-      await tester.tap(find.text('真人剧'));
-      await tester.pump();
-      repository.pendingCatalogs['hongguo|short_play|1']!.complete(
-        CatalogPage([drama('s1', title: '真人剧一')]),
-      );
+      await selectTab('categories');
+      expect(repository.pendingCatalogs['hongguo|short_play|1'], same(pending));
+      pending.complete(CatalogPage([drama('s1', title: '真人剧一')]));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
       expect(find.text('真人剧一'), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(DramaGridSkeleton), findsNothing);
     },
   );
 
