@@ -6,6 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fakes.dart';
 import 'support/source_fixture.dart';
 
+class _TrackingRepository extends FakeRepository {
+  int recommendationCancels = 0;
+
+  @override
+  Future<void> cancelRecommendations() async {
+    recommendationCancels++;
+  }
+}
+
 Future<ExploreFeed> _open(
   FakeRepository repository, [
   Future<void> Function(LocalStore store)? prepare,
@@ -53,13 +62,10 @@ void main() {
   });
 
   test('disabling explore banner hides resume and featured cards', () async {
-    final explore = await _open(
-      FakeRepository(),
-      (store) async {
-        await store.setExploreBanner(false);
-        await store.saveWatch(watching(drama('w'), episode: 4));
-      },
-    );
+    final explore = await _open(FakeRepository(), (store) async {
+      await store.setExploreBanner(false);
+      await store.saveWatch(watching(drama('w'), episode: 4));
+    });
     expect(explore.resume, isNull);
     expect(explore.featured, isNull);
     expect(_titles(explore), ['推荐剧一', '推荐剧二', '推荐剧三']);
@@ -96,6 +102,21 @@ void main() {
     },
   );
 
+  test(
+    'only changing source cancels retained recommendations during navigation',
+    () async {
+      final repository = _TrackingRepository();
+      final explore = await _open(repository);
+      final before = repository.recommendationCancels;
+      explore.select('');
+      await pumpEventQueue();
+      expect(repository.recommendationCancels, before);
+      await explore.store.setSourceEnabled('hongguo', false);
+      await pumpEventQueue();
+      expect(repository.recommendationCancels, greaterThan(before));
+    },
+  );
+
   test('refresh forces the current tab only', () async {
     final repository = FakeRepository();
     final explore = await _open(repository);
@@ -126,7 +147,9 @@ void main() {
         'hongguo|||1',
         'hongguo|short_play||1',
       ]);
-      expect(repository.catalogLanes, ['ahead', 'ahead']);
+      expect(repository.catalogLanes.toSet(), hasLength(2));
+      await explore.refresh();
+      expect(repository.catalogLanes.last, repository.catalogLanes.first);
     },
   );
 
@@ -195,20 +218,25 @@ void main() {
     expect(_titles(explore), ['新名', '推荐剧三']);
   });
 
-  test('switching sources does not reuse cached resume from another source', () async {
-    if (!allSourcesEnabled) return;
-    late LocalStore store;
-    final explore = await _open(FakeRepository(), (value) async {
-      store = value;
-      await store.setSource('hanxiaoquan');
-      await store.saveWatch(watching(drama('h1', source: 'hanxiaoquan'), episode: 3));
-    });
-    expect(explore.source?.id, 'hanxiaoquan');
-    expect(explore.resume?.drama.source, 'hanxiaoquan');
+  test(
+    'switching sources does not reuse cached resume from another source',
+    () async {
+      if (!allSourcesEnabled) return;
+      late LocalStore store;
+      final explore = await _open(FakeRepository(), (value) async {
+        store = value;
+        await store.setSource('hanxiaoquan');
+        await store.saveWatch(
+          watching(drama('h1', source: 'hanxiaoquan'), episode: 3),
+        );
+      });
+      expect(explore.source?.id, 'hanxiaoquan');
+      expect(explore.resume?.drama.source, 'hanxiaoquan');
 
-    await store.setSource('guipian');
-    await pumpEventQueue();
-    expect(explore.source?.id, 'guipian');
-    expect(explore.resume, isNull);
-  });
+      await store.setSource('guipian');
+      await pumpEventQueue();
+      expect(explore.source?.id, 'guipian');
+      expect(explore.resume, isNull);
+    },
+  );
 }

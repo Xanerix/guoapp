@@ -176,7 +176,6 @@ class ExploreFeed extends ChangeNotifier {
   }
 
   void _select(CatalogCategory tab) {
-    if (recommending) unawaited(repository.cancelRecommendations());
     _tab = tab;
     final kept = _feeds[tab.id];
     final feed = _feed = kept ?? _create(tab);
@@ -191,6 +190,7 @@ class ExploreFeed extends ChangeNotifier {
         .where((board) => rankingTab(board).id == tab.id)
         .firstOrNull;
     final ranks = _rankings[tab.id] = <String, int>{};
+    final lane = 'explore-${_feeds.length}';
     final feed = _feeds[tab.id] = tab.id == recommendTab.id
         ? DramaFeed(
             cumulative: true,
@@ -205,20 +205,12 @@ class ExploreFeed extends ChangeNotifier {
         : DramaFeed(
             cached: () => catalog.cached(tab),
             load: (page, force) => _saved(
-              catalog.fetch(tab, page: page, lane: _lane(tab), force: force),
+              catalog.fetch(tab, page: page, lane: lane, force: force),
             ),
           );
     unawaited(feed.reload());
     feed.addListener(() => _feedChanged(feed));
     return feed;
-  }
-
-  String _lane(CatalogCategory tab) {
-    if (tab.id == _tab.id) return '';
-    final tabs = this.tabs;
-    final index = tabs.indexWhere((item) => item.id == tab.id);
-    final current = tabs.indexWhere((item) => item.id == _tab.id);
-    return index < current ? 'behind' : 'ahead';
   }
 
   void _feedChanged(DramaFeed changed) {
