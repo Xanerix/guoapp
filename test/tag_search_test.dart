@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/drama_feed.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/source_catalog.dart';
@@ -131,6 +133,31 @@ void main() {
     },
   );
 
+  test('only tag fallback requests all cached categories', () async {
+    final reads = <Map<String, dynamic>>[];
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final request = jsonDecode(body) as Map<String, dynamic>;
+        if (request['action'] == 'cached') reads.add(request);
+        return {
+          'ok': true,
+          'data': {
+            'items': [
+              if (request['allCategories'] == true)
+                _show('comic', tags: ['逆袭']).toJson(),
+            ],
+          },
+        };
+      },
+    );
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    await catalog.cached(CatalogCategory.all);
+    final result = await catalog.searchTag('逆袭');
+    expect(result.items.single.id, 'hongguo:comic');
+    expect(reads.map((r) => r['allCategories']), [null, true]);
+    expect(reads.last['source'], 'hongguo');
+  });
+
   test('failed category lookup still finds exact local tags', () async {
     final repository = _TagRepository()..categoryFailure = true;
     repository.cachedPages['hongguo|'] = CatalogPage([
@@ -147,11 +174,11 @@ void main() {
     'search failure retains matching seed and supplies a retry warning',
     () async {
       final repository = _TagRepository()..failure = 'offline';
-      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'))
-        ..remember([
-          _show('seed', tags: ['玄幻']),
-        ]);
-      final result = await catalog.searchTag('玄幻');
+      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+      final result = await catalog.searchTag(
+        '玄幻',
+        seed: _show('seed', tags: ['玄幻']),
+      );
       expect(result.items.single.id, 'hongguo:seed');
       expect(result.warning, isNotEmpty);
     },
@@ -171,6 +198,34 @@ void main() {
   test('empty tag values allow category matching', () {
     final drama = _show('a', tags: ['', '  ', '---'], category: '玄幻');
     expect(matchesDramaTag(drama, '玄幻'), isTrue);
+  });
+
+  test('tag keys keep punctuation when matching records and topics', () async {
+    expect(matchesDramaTag(_show('a', tags: ['12']), '1-2'), isFalse);
+    expect(matchesDramaTag(_show('b', category: '１ －２'), '1-2'), isTrue);
+    expect(matchesDramaTag(_show('c', tags: ['Ａ／Ｂ']), 'a/b'), isTrue);
+    expect(matchesDramaTag(_show('d', tags: ['a/b']), 'ab'), isFalse);
+    final repository = _TagRepository()
+      ..categoryList = const [
+        CatalogCategory('tag:plain', '12'),
+        CatalogCategory('tag:hyphen', '１－２'),
+      ];
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    await catalog.searchTag('1-2');
+    expect(repository.catalogRequests.single, 'hongguo|tag:hyphen||1');
+  });
+
+  test('detail tags survive abbreviated cache and search records', () async {
+    final seed = _show('one', tags: ['玄幻', '逆袭']);
+    final abbreviated = _show('one', tags: ['玄幻']);
+    final repository = _TagRepository()
+      ..cachedPages['hongguo|'] = CatalogPage([abbreviated])
+      ..result = CatalogPage([abbreviated], hasMore: true);
+    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+    for (final page in [1, 2]) {
+      final result = await catalog.searchTag('逆袭', page: page, seed: seed);
+      expect(result.items.single.tags, seed.tags);
+    }
   });
 
   test('a channel with the same name is not a tag', () async {

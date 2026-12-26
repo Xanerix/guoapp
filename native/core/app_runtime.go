@@ -90,6 +90,7 @@ type nativeInput struct {
 	Page            int                     `json:"page"`
 	Query           string                  `json:"query"`
 	Category        string                  `json:"category"`
+	AllCategories   bool                    `json:"allCategories"`
 	Drama           LibraryDrama            `json:"drama"`
 	Chapter         Chapter                 `json:"chapter"`
 	Index           int                     `json:"index"`
@@ -535,7 +536,7 @@ func nativeDispatch(input nativeInput) (any, error) {
 		if !ValidNativeCategory(canonicalProviderSource(input.Source), input.Category) {
 			return nil, errors.New("内容分类无效")
 		}
-		return engine.nativeCached(nativeCatalogKey(input.Source, input.Category)), nil
+		return engine.nativeCached(nativeCatalogKey(input.Source, input.Category), input.AllCategories && input.Category == ""), nil
 	case "categories":
 		items, err := engine.nativeCategories(ctx, input.Source, input.Force)
 		return map[string]any{"items": items}, err
@@ -607,14 +608,14 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 	page := max(1, input.Page)
 	if query == "" && !engine.downloader.isIncognito(source) {
 		if retried, err := engine.retryCatalogSave(); retried {
-			cached := engine.nativeCached(cacheKey)
+			cached := engine.nativeCached(cacheKey, false)
 			if err != nil || len(cached.Items) > 0 {
 				return cached, nil
 			}
 		}
 	}
 	if query == "" && page == 1 && !input.Force {
-		if cached := engine.nativeCached(cacheKey); cached.Fresh {
+		if cached := engine.nativeCached(cacheKey, false); cached.Fresh {
 			return cached, nil
 		}
 	}

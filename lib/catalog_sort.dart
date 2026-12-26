@@ -1,12 +1,23 @@
 import 'package:lpinyin/lpinyin.dart';
 
-String normalizedSearchText(String text) {
-  final value = String.fromCharCodes(
-    text.runes.map(
-      (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
-    ),
-  );
-  return value.toLowerCase().replaceAll(
+String _foldSearchText(String text) => String.fromCharCodes(
+  text.runes.map(
+    (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
+  ),
+).toLowerCase();
+
+final _tagSpaces = RegExp(r'\s+');
+
+String normalizedTagText(String text) {
+  final value = _foldSearchText(text).replaceAll(_tagSpaces, '');
+  return _stripSeparators(value).isEmpty ? '' : value;
+}
+
+String normalizedSearchText(String text) =>
+    _stripSeparators(_foldSearchText(text));
+
+String _stripSeparators(String value) {
+  return value.replaceAll(
     RegExp(r'[\s\u3000，。！？、：；·「」『』（）【】《》“”‘’.,!?:;\-_/()\[\]{}]+'),
     '',
   );

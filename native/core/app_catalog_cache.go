@@ -236,10 +236,31 @@ func migrateNativeDrama(drama LibraryDrama) LibraryDrama {
 	return drama
 }
 
-func (engine *nativeEngine) nativeCached(source string) nativeCatalogResult {
+func (engine *nativeEngine) nativeCached(source string, allCategories bool) nativeCatalogResult {
 	source = canonicalProviderSource(source)
 	engine.mu.Lock()
 	items := append([]LibraryDrama{}, engine.catalogs[source]...)
+	if allCategories {
+		var keys []string
+		for key := range engine.catalogs {
+			if strings.HasPrefix(key, source+"|") {
+				keys = append(keys, key)
+			}
+		}
+		slices.Sort(keys)
+		seen := make(map[string]bool, len(items))
+		for _, item := range items {
+			seen[item.ID] = true
+		}
+		for _, key := range keys {
+			for _, item := range engine.catalogs[key] {
+				if !seen[item.ID] {
+					items = append(items, item)
+					seen[item.ID] = true
+				}
+			}
+		}
+	}
 	state, found := engine.catalogStates[source]
 	saveErr := engine.catalogSaveError
 	engine.mu.Unlock()

@@ -376,6 +376,7 @@ abstract class AppRepository {
     bool force = false,
   });
   Future<CatalogPage> cached(String source, {String category = ''});
+  Future<CatalogPage> cachedForTagSearch(String source) => cached(source);
   Future<CoverAsset> cover(Drama drama, {bool force = false});
   bool coverCached(Drama drama) => false;
   String? knownCover(Drama drama) => null;
@@ -1359,11 +1360,23 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<CatalogPage> cached(String source, {String category = ''}) async {
+  Future<CatalogPage> cachedForTagSearch(String source) =>
+      _cached(source, allCategories: true);
+
+  @override
+  Future<CatalogPage> cached(String source, {String category = ''}) =>
+      _cached(source, category: category);
+
+  Future<CatalogPage> _cached(
+    String source, {
+    String category = '',
+    bool allCategories = false,
+  }) async {
     final result = await _call({
       'action': 'cached',
       'source': source,
       'category': category,
+      if (allCategories) 'allCategories': true,
     });
     _ingestCoverPaths(result['coverPaths']);
     return CatalogPage.fromJson(result);
