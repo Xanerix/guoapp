@@ -13,6 +13,7 @@ import '../../core_bridge.dart';
 import '../../lan_module_server.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../module_updates.dart';
 import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
@@ -87,6 +88,9 @@ class _ModulesPageState extends State<ModulesPage>
   ModuleStore? _index;
   String? _indexError;
   bool _busy = false;
+  bool _checking = false;
+  int _refreshTicket = 0;
+  BundledUpdateScheduler? _updates;
   var _revision = 0;
   final _groupsScope = FocusScopeNode(
     debugLabel: 'modules-groups',
@@ -103,19 +107,35 @@ class _ModulesPageState extends State<ModulesPage>
 
   AppRepository get _repository => AppScope.of(context).repository;
 
-  bool get _canInstall => _store.profile.admin && !_store.locked && !_busy;
+  bool get _canInstall =>
+      _store.profile.admin && !_store.locked && !_busy && !_checking;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _refresh();
       _loadIndex();
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final updates = _repository.bundledUpdates;
+    if (identical(updates, _updates)) return;
+    _updates?.removeListener(_cloudUpdated);
+    _updates = updates..addListener(_cloudUpdated);
+  }
+
+  void _cloudUpdated() {
+    if (_canInstall) _refresh();
+  }
+
+  @override
   void dispose() {
+    _updates?.removeListener(_cloudUpdated);
     _dragScroll?.stopAutoScroll();
     _tabs.dispose();
     _groupsScope.dispose();
@@ -131,9 +151,11 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<void> _refresh() async {
+    if (!mounted) return;
+    final ticket = ++_refreshTicket;
     try {
       final modules = await _repository.modules();
-      if (mounted) {
+      if (mounted && ticket == _refreshTicket) {
         setState(() {
           _modules = modules;
           _error = null;
@@ -141,11 +163,17 @@ class _ModulesPageState extends State<ModulesPage>
         });
       }
     } catch (failure) {
-      if (mounted) setState(() => _error = '$failure');
+      if (mounted && ticket == _refreshTicket) {
+        setState(() => _error = '$failure');
+      }
     }
   }
 
-  Future<void> _loadIndex() async {
+  Future<void>? _indexLoad;
+  Future<void> _loadIndex() =>
+      _indexLoad ??= _readIndex().whenComplete(() => _indexLoad = null);
+
+  Future<void> _readIndex() async {
     setState(() {
       _index = null;
       _indexError = null;
@@ -167,7 +195,7 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<void> _run(Future<void> Function() work) async {
-    if (_busy) return;
+    if (!_canInstall) return;
     setState(() => _busy = true);
     try {
       await work();
@@ -179,31 +207,65 @@ class _ModulesPageState extends State<ModulesPage>
     }
   }
 
+  Future<void> _checkUpdates() async {
+    if (!_canInstall) return;
+    final epoch = _store.profileEpoch;
+    bool current() =>
+        mounted &&
+        _store.profileEpoch == epoch &&
+        _store.profile.admin &&
+        !_store.locked;
+    setState(() => _checking = true);
+    try {
+      final cloud = _repository.bundledUpdates.check();
+      await _loadIndex();
+      final results = await cloud;
+      if (!current()) return;
+      await _refresh();
+      if (!current()) return;
+      final installed = _modules ?? const <SourceModule>[];
+      final report = moduleUpdateReport(
+        cloud: results,
+        installed: _error == null ? installed : null,
+        index: _index,
+      );
+      _show(
+        report.message,
+        kind: report.failed ? NoticeKind.error : NoticeKind.info,
+      );
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
   Future<void> _installIndexed(ModuleIndexEntry entry) => _run(
     () async => _install(
       await _repository.prepareModule(
         indexed: entry.id,
         bundled: entry.bundled,
       ),
+      bundled: entry.bundled,
     ),
   );
 
-  Future<void> _install(SourceModule module) async {
+  Future<void> _install(SourceModule module, {bool bundled = false}) async {
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (_) => _ModuleDialog(module: module, install: true),
     );
     if (accepted != true) return;
-    final warning = await _applyInstall(module);
+    final warning = await applyModuleInstall(
+      _repository,
+      _store,
+      module,
+      bundled: bundled,
+    );
     _show(
       warning ?? tr('{0} 已安装', [module.name]),
       kind: warning == null ? NoticeKind.success : NoticeKind.info,
     );
   }
-
-  Future<String?> _applyInstall(SourceModule module) =>
-      applyModuleInstall(_repository, _store, module);
 
   Future<void> _installAll(List<ModuleIndexEntry> entries) async {
     final accepted = await showDialog<bool>(
@@ -744,16 +806,26 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Widget? _refreshButton() {
-    if (_tabs.index != 1) return null;
-    final refresh = _index == null && _indexError == null ? null : _loadIndex;
+    final installed = _tabs.index == 0;
+    if (!installed && _tabs.index != 1) return null;
+    if (installed && (!_store.profile.admin || _store.locked)) return null;
+    final label = installed ? tr('检查站源更新') : tr('刷新');
+    final spinning = installed
+        ? _checking
+        : _index == null && _indexError == null;
+    final refresh = spinning || _busy || _checking
+        ? null
+        : installed
+        ? _checkUpdates
+        : _loadIndex;
     if (AppScope.formFactorOf(context) == FormFactor.window) {
       return Tooltip(
-        message: tr('刷新'),
+        message: label,
         child: DesktopToolbarButton(
           onPressed: refresh,
           horizontalPadding: 0,
           child: SpinningIcon(
-            spinning: refresh == null,
+            spinning: spinning,
             icon: Icons.refresh_rounded,
             size: 20,
           ),
@@ -762,8 +834,8 @@ class _ModulesPageState extends State<ModulesPage>
     }
     return BarButton(
       icon: Icons.refresh_rounded,
-      spinning: refresh == null,
-      tooltip: tr('刷新'),
+      spinning: spinning,
+      tooltip: label,
       onPressed: refresh,
     );
   }

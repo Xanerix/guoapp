@@ -21,10 +21,10 @@ AppUpdate? _lastManualUpdate;
 enum _UpdateChoice { mute, skip, dismiss, download, mirrorDownload }
 
 void startBackgroundStartupTasks(BuildContext context, LocalStore store) {
+  final repository = AppScope.of(context).repository;
+  repository.bundledUpdates.start();
   if (_backgroundStarted) return;
   _backgroundStarted = true;
-  final repository = AppScope.of(context).repository;
-  unawaited(repository.updateBundledModules().catchError((_) => false));
   if (store.shareUsage) {
     unawaited(
       currentAppVersion()

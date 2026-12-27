@@ -13,8 +13,10 @@ Future<String?> applyModuleInstall(
   LocalStore store,
   SourceModule module, {
   bool enable = true,
+  bool bundled = false,
 }) async {
   final id = await repository.installModule(module.token);
+  if (bundled) repository.bundledUpdates.afterInstall();
   if (enable && !module.installed) {
     await store.setSourceEnabled(id, true);
   }
@@ -66,6 +68,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
           bundled: entry.bundled,
         ),
         enable: enable,
+        bundled: entry.bundled,
       );
       succeeded++;
       if (warning != null) notices.add(warning);

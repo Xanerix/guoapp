@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app_language.dart';
 import 'models.dart';
+import 'module_updates.dart';
 import 'danmaku_models.dart';
 import 'background_downloads.dart';
 import 'local_store.dart';
@@ -289,7 +290,8 @@ abstract class AppRepository {
       throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
       throw AppFailure(tr('当前环境不支持卸载模块'));
-  Future<bool> updateBundledModules() async => false;
+  late final bundledUpdates = BundledUpdateScheduler(updateBundledModules);
+  Future<List<BundledUpdate>> updateBundledModules() async => const [];
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
       const [];
@@ -1235,13 +1237,26 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<bool> updateBundledModules() async {
+  Future<List<BundledUpdate>> updateBundledModules() async {
     final result = await _call({'action': 'updateBundledModules'});
-    if (result['updated'] == true) {
-      _installSources(result['sources']);
-      return true;
+    if (result['updated'] == true) _installSources(result['sources']);
+    if (result['items'] case final List items) {
+      return [
+        for (final row in items)
+          BundledUpdate(
+            row['id'] as String,
+            row['status'] as String,
+            row['version'] as String? ?? '',
+          ),
+      ];
     }
-    return false;
+    return [
+      BundledUpdate(
+        result['id'] as String? ?? '',
+        result['updated'] == true ? 'updated' : 'unknown',
+        result['version'] as String? ?? '',
+      ),
+    ];
   }
 
   @override

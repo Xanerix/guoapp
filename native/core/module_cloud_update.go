@@ -42,11 +42,18 @@ type managedModuleRelease struct {
 	Path    string `json:"path"`
 }
 
+type managedModuleStatus struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Version string `json:"version,omitempty"`
+}
+
 type managedModuleUpdateResult struct {
-	Updated bool               `json:"updated"`
-	ID      string             `json:"id,omitempty"`
-	Version string             `json:"version,omitempty"`
-	Sources []nativeSourceInfo `json:"sources,omitempty"`
+	Items   []managedModuleStatus `json:"items"`
+	Updated bool                  `json:"updated"`
+	ID      string                `json:"id,omitempty"`
+	Version string                `json:"version,omitempty"`
+	Sources []nativeSourceInfo    `json:"sources,omitempty"`
 }
 
 func nativeModuleUpdateServers() []string {
@@ -147,41 +154,47 @@ func (engine *nativeEngine) fetchManagedModuleResource(ctx context.Context, addr
 }
 
 func (engine *nativeEngine) updateBundledModules(ctx context.Context) (managedModuleUpdateResult, error) {
-	servers := nativeModuleUpdateServers()
-	if len(servers) == 0 {
-		return managedModuleUpdateResult{}, nil
+	bundled, failures := readBundledModules()
+	result := managedModuleUpdateResult{Items: make([]managedModuleStatus, 0, len(bundled))}
+	for _, err := range failures {
+		engine.recordManagedModuleUpdate("error", "", err.Error())
+		result.Items = append(result.Items, managedModuleStatus{Status: "invalid"})
 	}
-	publicKey, err := managedModulePublicKey()
-	if err != nil {
-		engine.recordManagedModuleUpdate("warn", "", err.Error())
-		return managedModuleUpdateResult{}, nil
-	}
-	bundled, _ := readBundledModules()
 	if len(bundled) == 0 {
-		return managedModuleUpdateResult{}, nil
+		return result, nil
 	}
+	servers := nativeModuleUpdateServers()
+	publicKey, keyErr := managedModulePublicKey()
 	d := engine.downloader
 	removed := d.removedBundledModules()
-	var updated managedModuleUpdateResult
 	for id := range bundled {
-		if removed[id] {
-			continue
-		}
-		installed, err := readModuleManifest(filepath.Join(d.moduleRoot(), id))
-		if err != nil {
-			continue
-		}
-		version, changed := engine.updateManagedModule(ctx, servers, publicKey, id, installed.manifest.Version)
-		if changed {
-			updated = managedModuleUpdateResult{
-				Updated: true,
-				ID:      id,
-				Version: version,
-				Sources: engine.sourceList(),
+		item := managedModuleStatus{ID: id}
+		switch {
+		case removed[id]:
+			item.Status = "removed"
+		case len(servers) == 0 || keyErr != nil:
+			item.Status = "unconfigured"
+			if keyErr != nil {
+				engine.recordManagedModuleUpdate("warn", id, keyErr.Error())
+			}
+		default:
+			installed, err := readModuleManifest(filepath.Join(d.moduleRoot(), id))
+			if err != nil {
+				engine.recordManagedModuleUpdate("warn", id, err.Error())
+				item.Status = "invalid"
+			} else {
+				item.Version, item.Status = engine.updateManagedModule(ctx, servers, publicKey, id, installed.manifest.Version)
 			}
 		}
+		result.Items = append(result.Items, item)
+		if item.Status == "updated" {
+			result.Updated, result.ID, result.Version = true, id, item.Version
+		}
 	}
-	return updated, nil
+	if result.Updated {
+		result.Sources = engine.sourceList()
+	}
+	return result, nil
 }
 
 func (engine *nativeEngine) updateManagedModule(
@@ -189,63 +202,69 @@ func (engine *nativeEngine) updateManagedModule(
 	servers []string,
 	publicKey ed25519.PublicKey,
 	id, installedVersion string,
-) (string, bool) {
+) (string, string) {
 	release, selectedAPI, found, mirror, err := engine.fetchManagedModuleRelease(ctx, servers, id)
 	if err != nil {
 		engine.recordManagedModuleUpdate("warn", id, err.Error())
-		return "", false
+		return "", "check_failed"
 	}
-	if !found || !newerModuleVersion(release.Version, installedVersion) {
-		return "", false
+	if !found {
+		return installedVersion, "incompatible"
 	}
-	raw, err := engine.fetchManagedModulePackage(ctx, servers, mirror, id, release, publicKey)
+	if !newerModuleVersion(release.Version, installedVersion) {
+		return installedVersion, "current"
+	}
+	raw, status, err := engine.fetchManagedModulePackage(ctx, servers, mirror, id, release, publicKey)
 	if err != nil {
 		engine.recordManagedModuleUpdate("error", id, err.Error())
-		return "", false
+		return "", status
 	}
 	manifest, code, err := modulePackageFiles(raw)
 	if err != nil {
 		engine.recordManagedModuleUpdate("error", id, err.Error())
-		return "", false
+		return "", "invalid"
 	}
 	module, err := parseModule(manifest, code)
 	if err != nil {
 		engine.recordManagedModuleUpdate("error", id, err.Error())
-		return "", false
+		return "", "invalid"
 	}
 	if module.manifest.ID != id {
 		engine.recordManagedModuleUpdate("error", id, fmt.Sprintf("云更新包标识不符：%s", module.manifest.ID))
-		return "", false
+		return "", "invalid"
 	}
 	if module.manifest.API != selectedAPI {
 		engine.recordManagedModuleUpdate("error", id, fmt.Sprintf("云更新包接口版本与槽位不一致：%d != %d", module.manifest.API, selectedAPI))
-		return "", false
+		return "", "invalid"
 	}
 	if module.manifest.Version != release.Version {
 		engine.recordManagedModuleUpdate("error", id, fmt.Sprintf("云更新包版本与清单不一致：%s != %s", module.manifest.Version, release.Version))
-		return "", false
+		return "", "invalid"
 	}
 	d := engine.downloader
 	loadedModules.Lock()
 	defer loadedModules.Unlock()
 	if d.removedBundledModules()[id] {
-		return "", false
+		return "", "removed"
 	}
 	current, err := readModuleManifest(filepath.Join(d.moduleRoot(), id))
-	if err != nil || !newerModuleVersion(module.manifest.Version, current.manifest.Version) {
-		return "", false
+	if err != nil {
+		return "", "invalid"
+	}
+	if !newerModuleVersion(module.manifest.Version, current.manifest.Version) {
+		return current.manifest.Version, "current"
 	}
 	if err := moduleConflict(module.manifest); err != nil {
 		engine.recordManagedModuleUpdate("error", id, err.Error())
-		return "", false
+		return "", "invalid"
 	}
 	if err := d.writeModuleLocked(id, manifest, code); err != nil {
 		engine.recordManagedModuleUpdate("error", id, err.Error())
-		return "", false
+		return "", "install_failed"
 	}
 	d.replaceModuleLocked(module)
 	engine.recordManagedModuleUpdate("info", id, fmt.Sprintf("云更新成功：%s -> %s", current.manifest.Version, module.manifest.Version))
-	return module.manifest.Version, true
+	return module.manifest.Version, "updated"
 }
 
 func (engine *nativeEngine) fetchManagedModuleRelease(
@@ -346,7 +365,8 @@ func (engine *nativeEngine) fetchManagedModulePackage(
 	id string,
 	release managedModuleRelease,
 	publicKey ed25519.PublicKey,
-) ([]byte, error) {
+) ([]byte, string, error) {
+	status := "download_failed"
 	var failures []string
 	for offset := range servers {
 		server := servers[(mirror+offset)%len(servers)]
@@ -354,15 +374,16 @@ func (engine *nativeEngine) fetchManagedModulePackage(
 		raw, err := engine.fetchManagedModuleResource(ctx, address, modulePackageBytes)
 		if err == nil {
 			if err = verifyManagedModulePackage(raw, release, publicKey); err == nil {
-				return raw, nil
+				return raw, "", nil
 			}
+			status = "verification_failed"
 		}
 		failures = append(failures, err.Error())
 		if ctx.Err() != nil {
 			break
 		}
 	}
-	return nil, fmt.Errorf("下载 %s 云更新失败：%s", id, strings.Join(failures, "；"))
+	return nil, status, fmt.Errorf("下载 %s 云更新失败：%s", id, strings.Join(failures, "；"))
 }
 
 func (engine *nativeEngine) recordManagedModuleUpdate(level, id, message string) {

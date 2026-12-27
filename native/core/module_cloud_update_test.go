@@ -134,8 +134,29 @@ module.exports = { catalogState, restoreCatalogState, categories, catalogPage, d
 	}
 	stateful.RestoreCatalogState(json.RawMessage(`{"deviceId":"998877"}`))
 
+	checkStatus := func(want string) {
+		t.Helper()
+		result, err := engine.updateBundledModules(context.Background())
+		if err != nil || len(result.Items) != 1 || result.Items[0].ID != "jsexample" || result.Items[0].Status != want || result.Updated {
+			t.Fatalf("expected %s, got %+v, %v", want, result, err)
+		}
+	}
+	nativeModuleUpdateServer = primary.URL
+	checkStatus("check_failed")
+	missingPackage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/latest.json") {
+			_, _ = w.Write(latestBody)
+			return
+		}
+		http.Error(w, "unavailable", http.StatusBadGateway)
+	}))
+	t.Cleanup(missingPackage.Close)
+	nativeModuleUpdateServer = missingPackage.URL
+	checkStatus("download_failed")
+	nativeModuleUpdateServer = primary.URL + "," + fallback.URL
+	primaryHits.Store(0)
 	result, err := engine.updateBundledModules(context.Background())
-	if err != nil || !result.Updated || result.ID != "jsexample" || result.Version != "1.2.0" {
+	if err != nil || !result.Updated || result.ID != "jsexample" || result.Version != "1.2.0" || len(result.Items) != 1 || result.Items[0].Status != "updated" {
 		t.Fatalf("update = %+v, %v", result, err)
 	}
 	if primaryHits.Load() == 0 || fallbackHits.Load() < 2 {
@@ -154,10 +175,7 @@ module.exports = { catalogState, restoreCatalogState, categories, catalogPage, d
 		t.Fatalf("preserved state = %s", nextStateful.CatalogState())
 	}
 
-	repeat, err := engine.updateBundledModules(context.Background())
-	if err != nil || repeat.Updated {
-		t.Fatalf("same version triggered update: %+v, %v", repeat, err)
-	}
+	checkStatus("current")
 
 	_, otherPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -191,10 +209,7 @@ module.exports = { catalogState, restoreCatalogState, categories, catalogPage, d
 	t.Cleanup(tamperedServer.Close)
 	nativeModuleUpdateServer = tamperedServer.URL
 
-	rejected, err := engine.updateBundledModules(context.Background())
-	if err != nil || rejected.Updated {
-		t.Fatalf("tampered signature was accepted: %+v, %v", rejected, err)
-	}
+	checkStatus("verification_failed")
 	installed, err = readModule(filepath.Join(d.moduleRoot(), "jsexample"))
 	if err != nil || installed.manifest.Version != "1.2.0" {
 		t.Fatalf("installed version changed after bad signature: %v", installed)
@@ -205,7 +220,7 @@ module.exports = { catalogState, restoreCatalogState, categories, catalogPage, d
 	}
 	nativeModuleUpdateServer = fallback.URL
 	skipped, err := engine.updateBundledModules(context.Background())
-	if err != nil || skipped.Updated || nativeSourceAvailable("jsexample") {
+	if err != nil || skipped.Updated || nativeSourceAvailable("jsexample") || len(skipped.Items) != 1 || skipped.Items[0].Status != "removed" {
 		t.Fatalf("uninstalled module was reinstalled by cloud update: %+v, %v", skipped, err)
 	}
 }

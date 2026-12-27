@@ -87,6 +87,9 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(DuanjuApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      oldWidget.repository.bundledUpdates.dispose();
+    }
     if (oldWidget.store != widget.store) {
       _webDavSync?.dispose();
       _webDavSync = widget.store == null
@@ -97,6 +100,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.repository.bundledUpdates.dispose();
     _backgroundPlayback.dispose();
     _webDavSync?.dispose();
     FocusManager.instance
@@ -112,6 +116,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     _backgroundPlayback.syncAppLifecycle(state);
     if (state == AppLifecycleState.resumed) {
       _loadSystemColor();
+      widget.repository.bundledUpdates.onResumed();
       _webDavSync?.onResumed();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {

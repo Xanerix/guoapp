@@ -34,6 +34,35 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'cloud update results retain per-module status and legacy uncertainty',
+    () async {
+      final results = [
+        {
+          'updated': false,
+          'items': [
+            {'id': 'hongguo', 'status': 'current', 'version': '1.0.13'},
+            {'id': 'other', 'status': 'download_failed'},
+          ],
+        },
+        {'updated': false},
+      ];
+      final repository = NativeRepository(
+        nativeRequest: (body) async {
+          expect(jsonDecode(body)['action'], 'updateBundledModules');
+          return {'ok': true, 'data': results.removeAt(0)};
+        },
+      );
+      final current = await repository.updateBundledModules();
+      expect(current.first.version, '1.0.13');
+      expect(current.first.failed, isFalse);
+      expect(current.last.retryable, isTrue);
+      final legacy = await repository.updateBundledModules();
+      expect(legacy.single.failed, isTrue);
+      expect(legacy.single.retryable, isFalse);
+    },
+  );
+
+  test(
     'preload transfers ownership only when the player will buffer',
     () async {
       final calls = <Map<String, dynamic>>[];
