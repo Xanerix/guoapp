@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 
@@ -16,6 +18,7 @@ import '../widgets/frosted_header.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/slider_tile.dart';
+import 'interface_scale_tile.dart';
 import 'settings_rows.dart';
 import 'translation_tile.dart';
 
@@ -173,6 +176,7 @@ class AppearanceSettings extends StatelessWidget {
           onChanged: (value) =>
               saveSetting(context, () => store.setDisplayMode(value)),
         ),
+        if (Platform.isAndroid) const InterfaceScaleTile(),
       ],
     );
     final content = _Section(

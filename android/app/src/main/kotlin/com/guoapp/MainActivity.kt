@@ -60,6 +60,12 @@ private const val PICTURE_IN_PICTURE_ACTION = "com.guoapp.PICTURE_IN_PICTURE_ACT
 
 private const val LARGE_CANVAS_DP = 1000f
 private const val TARGET_CANVAS_DP = 720f
+private const val SCALE_AUTO = 0
+private const val SCALE_SYSTEM = -1
+private const val SCALE_KEY = "interfaceScale"
+
+private fun validScale(value: Int) =
+    value == SCALE_AUTO || value == SCALE_SYSTEM || (value in 50..150 && value % 5 == 0)
 
 private data class PlayerPictureInPicture(
     val width: Int,
@@ -128,17 +134,25 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(scaleLargeCanvas(newBase))
+        super.attachBaseContext(scaleInterface(newBase))
     }
 
-    private fun scaleLargeCanvas(base: Context): Context {
+    private fun interfaceScale(context: Context): Int =
+        renderingPreferences(context).getInt(SCALE_KEY, SCALE_AUTO).takeIf(::validScale) ?: SCALE_AUTO
+
+    private fun scaleInterface(base: Context): Context {
+        val scale = interfaceScale(base)
+        if (scale == SCALE_SYSTEM) return base
         val metrics = base.resources.displayMetrics
         if (metrics.density <= 0f) return base
         val shortestDp = minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density
-        if (shortestDp <= LARGE_CANVAS_DP) return base
-        val densityOnly = Configuration().apply {
-            densityDpi = (base.resources.configuration.densityDpi * shortestDp / TARGET_CANVAS_DP).roundToInt()
-        }
+        val systemDpi = base.resources.configuration.densityDpi
+        val autoDpi = if (shortestDp > LARGE_CANVAS_DP) {
+            systemDpi * shortestDp / TARGET_CANVAS_DP
+        } else systemDpi.toFloat()
+        val targetDpi = (if (scale == SCALE_AUTO) autoDpi else autoDpi * scale / 100f).roundToInt()
+        if (targetDpi <= 0 || targetDpi == systemDpi) return base
+        val densityOnly = Configuration().apply { densityDpi = targetDpi }
         return runCatching { base.createConfigurationContext(densityOnly) }.getOrDefault(base)
     }
 
@@ -178,8 +192,8 @@ class MainActivity : FlutterActivity() {
         return remoteNavigation || packageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_TV)
     }
 
-    private fun renderingPreferences() =
-        getSharedPreferences("duanju_rendering", Context.MODE_PRIVATE)
+    private fun renderingPreferences(context: Context = this) =
+        context.getSharedPreferences("duanju_rendering", Context.MODE_PRIVATE)
 
     private fun compatibleRendering(): Boolean =
         renderingPreferences().getBoolean("compatibleRendering", false)
@@ -487,6 +501,19 @@ class MainActivity : FlutterActivity() {
                         }
                         "battery" -> result.success(runCatching { battery() }.getOrNull())
                         "playbackPower" -> result.success(runCatching { playbackPower() }.getOrNull())
+                        "interfaceScale" -> result.success(interfaceScale(this))
+                        "setInterfaceScale" -> {
+                            val value = call.argument<Int>("value")
+                            if (value == null || !validScale(value)) {
+                                result.success(false)
+                            } else if (value == interfaceScale(this)) {
+                                result.success(true)
+                            } else {
+                                val saved = renderingPreferences().edit().putInt(SCALE_KEY, value).commit()
+                                result.success(saved)
+                                if (saved) restartApplication()
+                            }
+                        }
                         "compatibleRendering" -> result.success(compatibleRendering())
                         "setCompatibleRendering" -> {
                             val enabled = call.argument<Boolean>("enabled")

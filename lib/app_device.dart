@@ -94,6 +94,34 @@ class AppDevice {
     }
   }
 
+  static const scaleAuto = 0;
+  static const scaleSystem = -1;
+
+  static Future<int?> interfaceScale() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await channel.invokeMethod<int>('interfaceScale');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<bool> setInterfaceScale(int value) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await channel.invokeMethod<bool>('setInterfaceScale', {
+            'value': value,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<bool> compatibleRendering() async {
     if (defaultTargetPlatform != TargetPlatform.android) return false;
     try {

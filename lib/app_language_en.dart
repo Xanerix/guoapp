@@ -857,6 +857,13 @@ const englishTexts = <String, String>{
   '搜索字母键盘': 'Letter keyboard search',
   '按拼音首字母搜，关闭时用系统输入法': 'Search by pinyin initials; uses system input when off',
   '界面模式': 'Interface mode',
+  '界面缩放': 'Interface scale',
+  '按设备调整（默认）': 'Adjust for this device (default)',
+  '使用系统显示大小': 'Use the system display size',
+  '自定义': 'Custom',
+  '以自动大小为 100%': '100% matches Auto',
+  '应用并重启': 'Apply and restart',
+  '界面缩放未能保存，请重试': 'Couldn\'t save the interface scale. Please try again',
   '靛蓝': 'Indigo',
   '当前设备没有系统文件管理器，无法选择或保存文件':
       'This device has no system file manager, so files can\'t be chosen or saved',
