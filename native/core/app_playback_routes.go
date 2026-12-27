@@ -35,6 +35,9 @@ func nativePlaybackChoices(media ProviderMedia, quality int) nativePlaybackChoic
 			continue
 		}
 		identity := option.URL + "\x00" + option.Referer + "\x00" + hex.EncodeToString(option.CENCKey) + "\x00" + hex.EncodeToString(option.HLSKey)
+		if option.MediaTransform != (MediaTransform{}) {
+			identity += "\x00" + option.MediaTransform.Playlist + "\x00" + option.MediaTransform.Segment
+		}
 		if seen[identity] {
 			continue
 		}

@@ -106,11 +106,11 @@ func (d *Downloader) prepareWebProviderMedia(ctx context.Context, media Provider
 	if err != nil || !IsProviderHTTPMediaURL(media.URL) || address.User != nil {
 		return ProviderMedia{}, fmt.Errorf("%s未返回有效播放地址，请刷新详情后重试", sourceName)
 	}
-	if strings.HasSuffix(strings.ToLower(address.Path), ".m3u8") {
+	if media.MediaTransform != (MediaTransform{}) || strings.HasSuffix(strings.ToLower(address.Path), ".m3u8") {
 		if media.Credentials != nil {
 			ctx = providerMediaContext(ctx, media.Credentials)
 		}
-		media.Playlist, media.URL, err = d.fetchMediaPlaylist(ctx, media.URL, media.Referer)
+		media.Playlist, media.URL, err = d.fetchMediaPlaylist(ctx, media.URL, media.Referer, media.MediaTransform.Playlist)
 		if err != nil {
 			return ProviderMedia{}, fmt.Errorf("获取%s播放列表失败：%w", sourceName, err)
 		}

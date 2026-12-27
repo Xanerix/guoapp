@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -40,6 +41,7 @@ func putStreamCopyBuffer(buf *[streamCopyBufferSize]byte) {
 }
 
 type nativeStreamAsset struct {
+	transform     string
 	kind          string
 	address       string
 	localFile     string
@@ -54,6 +56,8 @@ type nativeStreamAsset struct {
 }
 
 type nativeStreamSession struct {
+	segmentSamples  atomic.Uint32
+	transform       MediaTransform
 	origin          string
 	credentials     *MediaCredentials
 	source          string
@@ -227,7 +231,12 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 	stream.listenerMu.Lock()
 	origin := stream.address
 	stream.listenerMu.Unlock()
-	session := &nativeStreamSession{origin: origin, assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...), ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials, source: source, diagnosticID: nativeStreamID(token)}
+	session := &nativeStreamSession{
+		transform: media.MediaTransform, origin: origin, assets: map[string]nativeStreamAsset{},
+		referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...),
+		ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials,
+		source: source, diagnosticID: nativeStreamID(token),
+	}
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -249,7 +258,7 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 	stream.mu.Unlock()
 	entry := nativeStreamAsset{kind: "media", address: media.URL, contentType: "video/mp4"}
 	parsedURL, parseErr := url.Parse(media.URL)
-	isHLS := media.Playlist != "" || (parseErr == nil && strings.HasSuffix(strings.ToLower(parsedURL.Path), ".m3u8"))
+	isHLS := media.MediaTransform != (MediaTransform{}) || media.Playlist != "" || (parseErr == nil && strings.HasSuffix(strings.ToLower(parsedURL.Path), ".m3u8"))
 	if isHLS {
 		entry.contentType = "application/vnd.apple.mpegurl"
 	}
@@ -259,6 +268,7 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 	}
 	if isHLS || strings.Contains(entry.contentType, "mpegurl") {
 		entry.kind = "entry_playlist"
+		entry.transform = session.transform.Playlist
 	}
 	return stream.nativeAsset(token, session, entry), token
 }
@@ -326,8 +336,12 @@ func (stream *nativeStreamServer) nativeRewrite(token string, session *nativeStr
 	staged := make([]stagedAsset, 0, len(lines)/2)
 	prefix := session.origin + "/" + token + "/"
 	nextPlaylist := false
+	var transform hlsTransformState
 	for _, line := range lines {
 		text := strings.TrimSpace(line)
+		if session.transform.Segment != "" {
+			transform.observe(text)
+		}
 		rewrite := func(reference string, key bool, contentType string) string {
 			if strings.HasPrefix(reference, "data:") {
 				return reference
@@ -358,7 +372,16 @@ func (stream *nativeStreamServer) nativeRewrite(token string, session *nativeStr
 				asset.data = append([]byte{}, session.key...)
 				asset.contentType = "application/octet-stream"
 			}
-			id := nativeAssetID(asset.address, resolved.Path, asset.contentType)
+			if kind == "child_playlist" {
+				asset.transform = session.transform.Playlist
+			} else if kind == "segment" && !strings.HasPrefix(text, "#") {
+				asset.transform = transform.segmentRule(session.transform.Segment, reference)
+			}
+			identity := asset.contentType
+			if asset.transform != "" && kind == "segment" {
+				identity = asset.transform
+			}
+			id := nativeAssetID(asset.address, resolved.Path, identity)
 			staged = append(staged, stagedAsset{id: id, asset: asset})
 			return prefix + id
 		}
@@ -492,6 +515,10 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			}
 			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
 		}
+		return
+	}
+	if asset.transform != "" {
+		stream.serveTransformedHLS(ctx, writer, request, parts[0], session, asset, info)
 		return
 	}
 	upstream, err := http.NewRequestWithContext(ctx, request.Method, asset.address, nil)

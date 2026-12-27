@@ -10,6 +10,8 @@ const _catalogWarnings = {
 };
 
 const _nativeEnglish = <String, String>{
+  '不支持的 HLS 媒体处理规则': 'Unsupported HLS media transform',
+  'HLS 包装数据无效或超过大小限制': 'Invalid or oversized wrapped HLS data',
   '本地核心处理失败，请重试': 'The local core failed. Please try again',
   '应用核心尚未就绪，请重新打开应用': 'The app core is not ready. Reopen the app',
   '请求格式无效': 'Invalid request format',

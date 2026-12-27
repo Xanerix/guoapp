@@ -103,9 +103,10 @@ type jsTextResponse struct {
 }
 
 type jsPlaylistRequest struct {
-	URL         string         `json:"url"`
-	Referer     string         `json:"referer"`
-	Credentials *jsCredentials `json:"credentials"`
+	MediaTransform MediaTransform `json:"mediaTransform"`
+	URL            string         `json:"url"`
+	Referer        string         `json:"referer"`
+	Credentials    *jsCredentials `json:"credentials"`
 }
 
 type jsPlaylist struct {
@@ -137,19 +138,20 @@ type jsCredentials struct {
 }
 
 type jsMedia struct {
-	Credentials *jsCredentials `json:"credentials"`
-	URL         string         `json:"url"`
-	Referer     string         `json:"referer"`
-	Playlist    string         `json:"playlist"`
-	HLSKey      []byte         `json:"hlsKey"`
-	CENCKey     []byte         `json:"cencKey"`
-	Quality     int            `json:"quality"`
-	DurationMS  int64          `json:"durationMs"`
-	Variants    []jsMedia      `json:"variants"`
+	MediaTransform MediaTransform `json:"mediaTransform"`
+	Credentials    *jsCredentials `json:"credentials"`
+	URL            string         `json:"url"`
+	Referer        string         `json:"referer"`
+	Playlist       string         `json:"playlist"`
+	HLSKey         []byte         `json:"hlsKey"`
+	CENCKey        []byte         `json:"cencKey"`
+	Quality        int            `json:"quality"`
+	DurationMS     int64          `json:"durationMs"`
+	Variants       []jsMedia      `json:"variants"`
 }
 
 func (media jsMedia) providerMedia() ProviderMedia {
-	converted := ProviderMedia{URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
+	converted := ProviderMedia{MediaTransform: media.MediaTransform, URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
 		HLSKey: media.HLSKey, CENCKey: media.CENCKey, Duration: time.Duration(media.DurationMS) * time.Millisecond}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &MediaCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
@@ -165,7 +167,7 @@ func (media jsMedia) providerMedia() ProviderMedia {
 }
 
 func moduleMedia(media ProviderMedia) jsMedia {
-	converted := jsMedia{URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
+	converted := jsMedia{MediaTransform: media.MediaTransform, URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
 		HLSKey: media.HLSKey, CENCKey: media.CENCKey, DurationMS: media.Duration.Milliseconds()}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &jsCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
@@ -273,7 +275,11 @@ func (p *jsProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedia
 	if err := p.call(ctx, "resolveMedia", &media, task); err != nil {
 		return ProviderMedia{}, err
 	}
-	return media.providerMedia(), nil
+	result := media.providerMedia()
+	if err := result.validateTransforms(); err != nil {
+		return ProviderMedia{}, err
+	}
+	return result, nil
 }
 
 func (p *jsProvider) call(ctx context.Context, function string, result any, arguments ...any) error {
@@ -700,7 +706,10 @@ func (p *jsProvider) redirectValidator() func(*http.Request, []*http.Request) er
 
 func (p *jsProvider) fetchPlaylist(ctx context.Context, request jsPlaylistRequest) (jsPlaylist, error) {
 	media := jsMedia{Credentials: request.Credentials}.providerMedia()
-	playlist, address, err := p.host.FetchPlaylist(ctx, request.URL, request.Referer, media.Credentials)
+	if err := request.MediaTransform.validate(); err != nil {
+		return jsPlaylist{}, err
+	}
+	playlist, address, err := p.host.FetchPlaylist(ctx, request.URL, request.Referer, media.Credentials, request.MediaTransform)
 	return jsPlaylist{Playlist: playlist, URL: address, DurationMS: M3u8Duration(playlist).Milliseconds()}, err
 }
 

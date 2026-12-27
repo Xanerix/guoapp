@@ -70,7 +70,10 @@ func (d *Downloader) doMediaRequestWithClient(request *http.Request, client *htt
 	return nil, errors.New("播放凭证刷新失败")
 }
 
-func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer string) (string, string, error) {
+func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer, rule string) (string, string, error) {
+	if rule != "" && !pngChunkRule.MatchString(rule) {
+		return "", "", errMediaTransform
+	}
 	if !IsProviderHTTPMediaURL(address) {
 		return "", "", errors.New("播放列表地址无效")
 	}
@@ -90,6 +93,12 @@ func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer st
 	}
 	if response.StatusCode != http.StatusOK || catalogResponseBlockReason(response, body) != "" {
 		return "", "", d.catalogResponseError(request, response, body)
+	}
+	if rule != "" {
+		body, err = decodeHLS(ctx, body, rule, true, hlsPlaylistLimit)
+		if err != nil {
+			return "", "", err
+		}
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
 	if !strings.HasPrefix(text, "#EXTM3U") {

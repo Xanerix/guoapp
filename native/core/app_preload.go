@@ -93,7 +93,7 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 			}
 			request.Header.Set("Referer", session.referer)
 			fetchLimit := remaining
-			if !playlist {
+			if !playlist && asset.transform == "" {
 				fetchLimit = min(remaining, nativePreloadMediaLimit)
 				request.Header.Set("Range", fmt.Sprintf("bytes=0-%d", fetchLimit-1))
 			}
@@ -101,7 +101,18 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 			if err != nil {
 				return false
 			}
-			body, total := readPreloadBody(response, fetchLimit, len(session.cencKey) == 0)
+			var body []byte
+			var total int64
+			if asset.transform != "" {
+				body, err = readTransformedHLS(ctx, response, asset.transform, playlist, fetchLimit)
+				response.Body.Close()
+				if err != nil {
+					return false
+				}
+				total = int64(len(body))
+			} else {
+				body, total = readPreloadBody(response, fetchLimit, len(session.cencKey) == 0)
+			}
 			if len(body) == 0 {
 				return false
 			}
@@ -109,7 +120,11 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 				asset.address = response.Request.URL.String()
 			}
 			asset.contentType = response.Header.Get("Content-Type")
-			asset.etag, asset.modified = response.Header.Get("ETag"), response.Header.Get("Last-Modified")
+			if asset.transform == "" {
+				asset.etag, asset.modified = response.Header.Get("ETag"), response.Header.Get("Last-Modified")
+			} else if !playlist {
+				asset.contentType = "video/mp2t"
+			}
 			playlist = playlist || strings.Contains(strings.ToLower(asset.contentType), "mpegurl") || bytes.HasPrefix(bytes.TrimSpace(body), []byte("#EXTM3U"))
 			asset.data = body
 			asset.total = total

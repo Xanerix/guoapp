@@ -13,15 +13,16 @@ import (
 )
 
 type ProviderMedia struct {
-	Credentials *MediaCredentials
-	URL         string
-	Referer     string
-	Duration    time.Duration
-	Playlist    string
-	HLSKey      []byte
-	CENCKey     []byte
-	Quality     int
-	Variants    []ProviderMedia
+	MediaTransform MediaTransform
+	Credentials    *MediaCredentials
+	URL            string
+	Referer        string
+	Duration       time.Duration
+	Playlist       string
+	HLSKey         []byte
+	CENCKey        []byte
+	Quality        int
+	Variants       []ProviderMedia
 }
 
 func (d *Downloader) providerBaseURL(source string) string {
@@ -104,8 +105,11 @@ func (d *Downloader) finishProviderMedia(ctx context.Context, media ProviderMedi
 		return ProviderMedia{}, fmt.Errorf("%s 未返回有效播放地址，请刷新章节或确认站点访问权限", source)
 	}
 	parsed, _ := url.Parse(media.URL)
-	if strings.HasSuffix(strings.ToLower(parsed.Path), ".m3u8") {
-		playlist, finalURL, err := d.fetchMediaPlaylist(ctx, media.URL, media.Referer)
+	if media.MediaTransform != (MediaTransform{}) || strings.HasSuffix(strings.ToLower(parsed.Path), ".m3u8") {
+		if media.MediaTransform != (MediaTransform{}) && media.Credentials != nil {
+			ctx = providerMediaContext(ctx, media.Credentials)
+		}
+		playlist, finalURL, err := d.fetchMediaPlaylist(ctx, media.URL, media.Referer, media.MediaTransform.Playlist)
 		if err != nil {
 			return ProviderMedia{}, fmt.Errorf("获取播放列表失败: %w", err)
 		}

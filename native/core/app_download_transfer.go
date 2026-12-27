@@ -19,11 +19,14 @@ import (
 	"time"
 )
 
+var downloadTransformSlots = make(chan struct{}, 2)
+
 type nativeDownloadAsset struct {
-	address string
-	name    string
-	data    []byte
-	key     bool
+	transform string
+	address   string
+	name      string
+	data      []byte
+	key       bool
 }
 
 type nativeDownloadBundle struct {
@@ -46,7 +49,7 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 	if err != nil || !IsProviderHTTPMediaURL(media.URL) {
 		return nativeDownloadResult{}, errors.New("下载地址无效")
 	}
-	hls := media.Playlist != "" || strings.HasSuffix(strings.ToLower(parsed.Path), ".m3u8")
+	hls := media.MediaTransform != (MediaTransform{}) || media.Playlist != "" || strings.HasSuffix(strings.ToLower(parsed.Path), ".m3u8")
 	entry := "media.mp4"
 	if hls {
 		bundle, err = manager.downloadBundle(ctx, media, job.Quality)
@@ -137,7 +140,7 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 						assetErr = writeNativeCacheFile(target, asset.data)
 						size = int64(len(asset.data))
 					} else {
-						size, assetErr = manager.downloadSegment(workCtx, asset.address, media.Referer, target, asset.key)
+						size, assetErr = manager.downloadSegment(workCtx, asset, media.Referer, target)
 					}
 					if assetErr != nil {
 						setErr(assetErr)
@@ -169,6 +172,8 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 			if asset.data != nil {
 				err = nativeDownloadWrite(target, asset.data)
 				size = int64(len(asset.data))
+			} else if asset.transform != "" {
+				size, err = manager.downloadSegment(ctx, asset, media.Referer, target)
 			} else {
 				size, err = manager.downloadFile(ctx, asset.address, media.Referer, target, asset.key, func(received, total int64) {
 					now := time.Now()
@@ -209,12 +214,21 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 	return nativeDownloadResult{file: entry, key: hex.EncodeToString(media.CENCKey), quality: bundle.quality}, nil
 }
 
-func (manager *nativeDownloads) downloadSegment(ctx context.Context, address, referer, target string, key bool) (int64, error) {
+func (manager *nativeDownloads) downloadSegment(ctx context.Context, asset nativeDownloadAsset, referer, target string) (int64, error) {
+	address, key := asset.address, asset.key
 	if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() && info.Size() > 0 && (!key || info.Size() == 16) {
 		return info.Size(), nil
 	}
 	if !IsProviderHTTPMediaURL(address) {
 		return 0, errors.New("媒体下载地址无效")
+	}
+	if asset.transform != "" {
+		select {
+		case downloadTransformSlots <- struct{}{}:
+			defer func() { <-downloadTransformSlots }()
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
 	}
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -253,6 +267,16 @@ func (manager *nativeDownloads) downloadSegment(ctx context.Context, address, re
 	contentType := strings.ToLower(response.Header.Get("Content-Type"))
 	if !key && (strings.Contains(contentType, "text/html") || strings.Contains(contentType, "application/json")) {
 		return 0, fmt.Errorf("下载地址返回的类型是 %s，不是视频，请刷新下载地址后重试", Truncate(contentType, 64))
+	}
+	if asset.transform != "" {
+		data, err := readTransformedHLS(requestCtx, response, asset.transform, false, hlsSegmentLimit)
+		if err != nil {
+			return 0, err
+		}
+		if err := writeNativeCacheFile(target, data); err != nil {
+			return 0, err
+		}
+		return int64(len(data)), nil
 	}
 	total := response.ContentLength
 	if key && total > 64 {
@@ -506,8 +530,4 @@ func (manager *nativeDownloads) downloadFileAttempt(ctx context.Context, address
 		return received, false, err
 	}
 	return received, false, nil
-}
-
-func (manager *nativeDownloads) downloadPlaylist(ctx context.Context, address, referer string) (string, string, error) {
-	return manager.engine.downloader.fetchMediaPlaylist(ctx, address, referer)
 }
