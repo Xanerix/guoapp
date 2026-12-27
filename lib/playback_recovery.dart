@@ -12,11 +12,13 @@ class PlaybackRecovery {
     _refreshed = false;
   }
 
-  PlaybackRecoveryAction next(PlaybackPlan plan) {
+  PlaybackRecoveryAction next(PlaybackPlan plan, {bool preferRefresh = false}) {
     if (_attempts >= maxAttempts) {
       return PlaybackRecoveryAction.stop;
     }
-    if (plan.hasAlternative) {
+    final reserveRefresh =
+        !_refreshed && (preferRefresh || _attempts == maxAttempts - 1);
+    if (plan.hasAlternative && !reserveRefresh) {
       _attempts++;
       return PlaybackRecoveryAction.alternative;
     }

@@ -474,10 +474,12 @@ class PlaybackSession extends ChangeNotifier {
   ({String key, bool quiet, Future<void> write})? _pendingProgress;
   PlaybackPlan? _plan;
   PlaybackPlan? _standbyPlan;
+  StreamSubscription<String>? _standbyErrors;
+  ({Duration position, DateTime deadline})? _swapStartup;
   int _standbyIndex = -1;
   int _standbyIntroSeconds = 0;
   bool _standbyOpen = false;
-  DateTime _standbyAt = DateTime(2000);
+  DateTime _standbyDeadline = DateTime(2000);
   PlaybackPlan? _queuedPlan;
   Duration _queuedSourceDuration = Duration.zero;
   int _queuedIndex = -1;
@@ -660,6 +662,7 @@ class PlaybackSession extends ChangeNotifier {
     } else {
       _healthTimer?.cancel();
       _healthTimer = null;
+      _swapStartup = null;
       _health.reset();
     }
   }
@@ -669,14 +672,26 @@ class PlaybackSession extends ChangeNotifier {
       _syncHealthTimer();
       return;
     }
+    final state = player.state;
+    final now = DateTime.now();
+    final startup = _swapStartup;
+    if (startup != null) {
+      if (state.position > startup.position) {
+        _swapStartup = null;
+      } else if (_visible &&
+          !state.playing &&
+          !state.buffering &&
+          !now.isBefore(startup.deadline)) {
+        _diary('[Play] 切集起播超时 episode=${detail.episodes[_index].number}');
+        unawaited(_recover('standby_start_timeout'));
+        return;
+      }
+    }
     if (_health.stalled(
-      position: player.state.position,
-      playing:
-          (player.state.playing || player.state.buffering) &&
-          _playIntent &&
-          !player.state.completed,
+      position: state.position,
+      playing: state.playing || state.buffering,
       foreground: _foreground,
-      now: DateTime.now(),
+      now: now,
     )) {
       _diary(
         '[Play] 停滞检测 位置=${player.state.position.inSeconds}s '
@@ -1042,11 +1057,11 @@ class PlaybackSession extends ChangeNotifier {
     var preloadDelay = const Duration(milliseconds: 600);
     var queueManaged = false;
     if (_standby != null) {
-      if (_standbyOpen &&
-          DateTime.now().difference(_standbyAt) > const Duration(minutes: 8)) {
-        _dropStandby();
+      if (_standbyOpen && !DateTime.now().isBefore(_standbyDeadline)) {
+        _failStandby('expired');
       }
       if (_standbyIndex >= 0 ||
+          DateTime.now().isBefore(_queueRetryAt) ||
           duration <= 0 ||
           effectiveEnd - position > 45000 ||
           (local ? !localReady : ahead < 3000)) {
@@ -1339,7 +1354,10 @@ class PlaybackSession extends ChangeNotifier {
     final position = currentPosition;
     final action = current.local
         ? PlaybackRecoveryAction.stop
-        : _recovery.next(current);
+        : _recovery.next(
+            current,
+            preferRefresh: reason == 'standby_start_timeout',
+          );
     _diary(
       '[Play] 自动恢复 原因=$reason 处理=${action.name} 线路=${current.routeIndex + 1}/${current.routeCount}',
     );
@@ -1468,6 +1486,7 @@ class PlaybackSession extends ChangeNotifier {
   }) async {
     if (!_usable || index < 0 || index >= detail.episodes.length) return;
     _queueRetryAt = DateTime(2000);
+    _swapStartup = null;
     endBoost();
     _staleAudio = false;
     _cancelResumeWatchdog();
@@ -1485,7 +1504,11 @@ class PlaybackSession extends ChangeNotifier {
         _standbyIndex == index &&
         _standbyIntroSeconds == introSeconds &&
         !_online) {
-      return _swap(index, playWhenReady);
+      if (!_standby!.state.completed &&
+          DateTime.now().isBefore(_standbyDeadline)) {
+        return _swap(index, playWhenReady);
+      }
+      _diary('[Play] 丢弃已结束或过期的预开结果 episode=${detail.episodes[index].number}');
     }
     if (recovery == null &&
         position == 0 &&
@@ -1712,16 +1735,19 @@ class PlaybackSession extends ChangeNotifier {
     _localFailure = false;
     _loginRequired = false;
     _loading = false;
-    _standbyPlan = null;
-    _standbyIndex = -1;
-    _standbyIntroSeconds = 0;
-    _standbyOpen = false;
+    _detachStandby();
     _player = next;
     _standby = previous;
     _plan = plan;
     _bind();
     _openedIndex = index;
     _acceptErrors = true;
+    if (!plan.local && _foreground && _playIntent) {
+      _swapStartup = (
+        position: next.state.position,
+        deadline: DateTime.now().add(const Duration(seconds: 5)),
+      );
+    }
     _applyIntroNotice(introSeconds);
     final stopping = previous.stop().catchError((Object _) {});
     if (previousPlan != null) unawaited(_release(previousPlan.session));
@@ -1913,10 +1939,20 @@ class PlaybackSession extends ChangeNotifier {
     PlaybackPlan plan, {
     Duration start = Duration.zero,
   }) async {
+    bool current() =>
+        _usable &&
+        identical(_standbyPlan, plan) &&
+        identical(_standby, standby);
+    _standbyErrors = standby.stream.error.listen((message) {
+      if (current() && message.trim().isNotEmpty) _failStandby('player_error');
+    });
     try {
       await _configure(standby, plan);
+      if (!current()) return;
       await _limitCache(standby, true);
+      if (!current()) return;
       await _selectAudio(standby, false);
+      if (!current()) return;
       await standby.open(
         Media(
           plan.url,
@@ -1926,25 +1962,46 @@ class PlaybackSession extends ChangeNotifier {
         play: false,
       );
     } catch (_) {
-      if (identical(_standbyPlan, plan)) _dropStandby();
+      if (current()) _failStandby('open_exception');
       return;
     }
-    if (_closed || !identical(_standbyPlan, plan)) return;
+    if (!current()) return;
+    final now = DateTime.now();
+    _standbyDeadline = PlaybackPreloader.deadlineFor(
+      plan,
+      now.add(const Duration(minutes: 8)),
+    );
+    if (!now.isBefore(_standbyDeadline) || standby.state.completed) {
+      _failStandby(standby.state.completed ? 'completed' : 'expired');
+      return;
+    }
     _standbyOpen = true;
-    _standbyAt = DateTime.now();
     _notify();
   }
 
-  void _dropStandby() {
+  void _failStandby(String reason) {
+    _diary('[Play] 丢弃下一集预开结果 index=$_standbyIndex reason=$reason');
+    _queueRetryAt = DateTime.now().add(const Duration(seconds: 30));
+    _dropStandby();
+    _notify();
+  }
+
+  void _detachStandby() {
     _cancelStandbyIdle();
-    final plan = _standbyPlan;
-    final opened = _standbyOpen || plan != null;
+    unawaited(_standbyErrors?.cancel());
+    _standbyErrors = null;
     _standbyPlan = null;
     _standbyIndex = -1;
     _standbyIntroSeconds = 0;
     _standbyOpen = false;
-    if (opened) unawaited(_standby?.stop().catchError((Object _) {}));
-    if (plan != null) unawaited(_release(plan.session));
+  }
+
+  void _dropStandby() {
+    final plan = _standbyPlan;
+    _detachStandby();
+    if (plan == null) return;
+    unawaited(_standby?.stop().catchError((Object _) {}));
+    unawaited(_release(plan.session));
   }
 
   Future<void> _limitCache(Player target, bool limited) async {
@@ -2274,6 +2331,7 @@ class PlaybackSession extends ChangeNotifier {
       }
     }
     _cancelResumeWatchdog();
+    _swapStartup = null;
     final ticket = ++_seekSequence;
     final generation = _generation;
     final previousResume = _resumePosition;
@@ -2730,7 +2788,6 @@ class PlaybackSession extends ChangeNotifier {
     _seekWatchdog?.cancel();
     _volumeTimer?.cancel();
     _sleepTimer?.cancel();
-    _standbyIdleTimer?.cancel();
     _resumeTimer?.cancel();
     if (_volumeTimer != null) _saveVolume();
     for (final subscription in _subscriptions) {
@@ -2744,6 +2801,7 @@ class PlaybackSession extends ChangeNotifier {
     final session = _plan?.session ?? '';
     unawaited(_release(session));
     final standbyPlan = _standbyPlan;
+    _detachStandby();
     if (standbyPlan != null) unawaited(_release(standbyPlan.session));
     final queuedPlan = _queuedPlan;
     if (queuedPlan != null) unawaited(_release(queuedPlan.session));

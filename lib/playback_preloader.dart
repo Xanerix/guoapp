@@ -37,6 +37,14 @@ class PlaybackPreloader extends ChangeNotifier {
   void _release(PlaybackPlan plan) =>
       unawaited(repository.release(plan.session).catchError((Object _) {}));
 
+  static DateTime deadlineFor(PlaybackPlan plan, DateTime limit) {
+    if (plan.expiresAt <= 0) return limit;
+    final expiry = DateTime.fromMillisecondsSinceEpoch(
+      plan.expiresAt,
+    ).subtract(const Duration(seconds: 5));
+    return expiry.isBefore(limit) ? expiry : limit;
+  }
+
   bool get ready => _ready != null && _now().isBefore(_expires);
 
   String get status {
@@ -103,15 +111,10 @@ class PlaybackPreloader extends ChangeNotifier {
           if (plan != null && plan.session.isNotEmpty) _release(plan);
           throw AppFailure(tr('未取得预加载结果'));
         }
-        var expires = _now().add(const Duration(minutes: 2));
-        if (plan.expiresAt > 0) {
-          final authorizationExpiry = DateTime.fromMillisecondsSinceEpoch(
-            plan.expiresAt,
-          ).subtract(const Duration(seconds: 5));
-          if (authorizationExpiry.isBefore(expires)) {
-            expires = authorizationExpiry;
-          }
-        }
+        final expires = deadlineFor(
+          plan,
+          _now().add(const Duration(minutes: 2)),
+        );
         if (!expires.isAfter(_now())) {
           _release(plan);
           throw AppFailure(tr('下一集播放凭证即将过期'));
