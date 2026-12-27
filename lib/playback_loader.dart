@@ -5,8 +5,9 @@ import 'models.dart';
 class PlaybackLoader {
   PlaybackLoader(this.repository);
 
+  static final _active = Expando<Object>();
   final AppRepository repository;
-  int _generation = 0;
+  Object? _request;
   bool _closed = false;
 
   Future<PlaybackPlan?> load(
@@ -32,36 +33,50 @@ class PlaybackLoader {
   Future<PlaybackPlan?> fallback(PlaybackPlan current) =>
       _load(() => repository.fallback(current));
 
-  Future<PlaybackPlan?> use(PlaybackPlan prepared) =>
-      _load(() async => prepared);
+  Future<PlaybackPlan?> use(PlaybackPlan prepared) async {
+    var claimed = false;
+    try {
+      return await _load(() async {
+        claimed = true;
+        return prepared;
+      });
+    } finally {
+      if (!claimed) await repository.release(prepared.session);
+    }
+  }
 
   Future<PlaybackPlan?> _load(Future<PlaybackPlan> Function() resolve) async {
     if (_closed) {
       return null;
     }
-    final generation = ++_generation;
+    final replacing = _active[repository] != null;
+    final request = Object();
+    _active[repository] = _request = request;
+    bool current() => identical(_active[repository], request);
     try {
-      await repository.cancelPlayback();
-      if (_closed || generation != _generation) {
-        return null;
+      if (replacing) {
+        await repository.cancelPlayback();
+        if (!current()) return null;
       }
       final plan = await resolve();
-      if (_closed || generation != _generation) {
+      if (!current()) {
         await repository.release(plan.session);
         return null;
       }
       return plan;
     } catch (_) {
-      if (_closed || generation != _generation) {
-        return null;
-      }
+      if (!current()) return null;
       rethrow;
+    } finally {
+      if (current()) _active[repository] = null;
+      if (identical(_request, request)) _request = null;
     }
   }
 
   Future<void> close() async {
     _closed = true;
-    _generation++;
+    if (_request == null || !identical(_active[repository], _request)) return;
+    _active[repository] = _request = null;
     await repository.cancelPlayback();
   }
 }

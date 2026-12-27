@@ -471,6 +471,7 @@ class PlaybackSession extends ChangeNotifier {
   String? _saveWarning;
   String? _savedProgressKey;
   bool _savedQuietly = false;
+  ({String key, bool quiet, Future<void> write})? _pendingProgress;
   PlaybackPlan? _plan;
   PlaybackPlan? _standbyPlan;
   int _standbyIndex = -1;
@@ -478,6 +479,7 @@ class PlaybackSession extends ChangeNotifier {
   bool _standbyOpen = false;
   DateTime _standbyAt = DateTime(2000);
   PlaybackPlan? _queuedPlan;
+  Duration _queuedSourceDuration = Duration.zero;
   int _queuedIndex = -1;
   int _queuedIntroSeconds = 0;
   String _queuedTag = '';
@@ -1037,6 +1039,8 @@ class PlaybackSession extends ChangeNotifier {
     final position = state.position.inMilliseconds;
     final ahead = state.buffer.inMilliseconds - position;
     final localReady = !state.buffering && !state.completed;
+    var preloadDelay = const Duration(milliseconds: 600);
+    var queueManaged = false;
     if (_standby != null) {
       if (_standbyOpen &&
           DateTime.now().difference(_standbyAt) > const Duration(minutes: 8)) {
@@ -1054,6 +1058,7 @@ class PlaybackSession extends ChangeNotifier {
         return;
       }
       if (_sleepAtEpisodeEnd || !preferences.autoAdvance) {
+        _preloader.clear();
         _dropQueuedNext();
         return;
       }
@@ -1061,17 +1066,31 @@ class PlaybackSession extends ChangeNotifier {
           DateTime.now().difference(_queuedAt) > const Duration(minutes: 8)) {
         _dropQueuedNext();
       }
-      final canPrepare = player.platform is IOSMpvQueuePlayer
+      final iosQueue = player.platform is IOSMpvQueuePlayer;
+      final remaining = effectiveEnd - position;
+      final bufferedToEnd =
+          duration > 0 && state.buffer.inMilliseconds >= effectiveEnd - 100;
+      if (!iosQueue && !local && state.buffering && ahead < 1000) {
+        _preloader.pause();
+        return;
+      }
+      final canPrepare = iosQueue
           ? state.playing && !state.buffering && _playIntent && position >= 2000
-          : local
-          ? localReady
-          : ahead >= 3000;
+          : localReady && (local || bufferedToEnd || ahead >= 3000);
       if (_queuedIndex >= 0 ||
           duration <= 0 ||
-          effectiveEnd - position > 45000 ||
+          remaining > 45000 ||
           !canPrepare) {
         _tracePreload(_queuedIndex >= 0 ? 'queued' : 'wait');
         return;
+      }
+      if (!iosQueue && remaining <= 12000) {
+        queueManaged =
+            effectiveEnd == duration ||
+            state.buffer.inMilliseconds >= duration - 100;
+        preloadDelay = bufferedToEnd
+            ? Duration.zero
+            : const Duration(milliseconds: 120);
       }
     } else {
       if (!state.playing || state.buffering || !_playIntent) {
@@ -1091,6 +1110,8 @@ class PlaybackSession extends ChangeNotifier {
       detail.episodes[_index + 1],
       quality: _quality,
       online: _online,
+      delay: preloadDelay,
+      queueManaged: queueManaged,
     );
   }
 
@@ -1474,10 +1495,16 @@ class PlaybackSession extends ChangeNotifier {
         !_online) {
       final queue = _queuePlayer;
       if (queue != null) {
+        unawaited(saveProgress());
+        final selectedTag = _queuedTag;
+        final generation = _generation;
+        _playIntent = playWhenReady;
         final advanced = await queue
             .advanceNextItem(play: _foreground && playWhenReady)
             .catchError((Object _) => false);
-        if (advanced) {
+        if (!_current(generation)) return;
+        playWhenReady = _playIntent;
+        if (advanced && _queuedTag == selectedTag) {
           _commitQueuedTransition(
             index: index,
             playWhenReady: playWhenReady,
@@ -1489,7 +1516,7 @@ class PlaybackSession extends ChangeNotifier {
     }
     _dropStandby();
     _dropQueuedNext();
-    final warmed = recovery == null
+    var warmed = recovery == null
         ? _preloader.take(
             detail.drama,
             detail.episodes[index],
@@ -1534,8 +1561,22 @@ class PlaybackSession extends ChangeNotifier {
       await _serialize(() async {
         if (!_current(ticket)) return;
         unawaited(saveProgress());
+        final previousIndex = _openedIndex;
         _openedIndex = -1;
-        await player.stop();
+        final platform = player.platform;
+        if (platform is AndroidExoPlayer) {
+          if (previousIndex >= 0 || _plan != null) {
+            await platform.stop(
+              replacing:
+                  previousIndex >= 0 &&
+                  previousIndex != index &&
+                  recovery == null &&
+                  _visible,
+            );
+          }
+        } else {
+          await player.stop();
+        }
         final previous = _plan;
         _plan = null;
         if (recovery == PlaybackRecoveryAction.alternative) {
@@ -1546,16 +1587,20 @@ class PlaybackSession extends ChangeNotifier {
       });
       if (!_current(ticket)) return;
       stage = 'prepare';
-      prepared = retained != null
-          ? await _loader.fallback(retained!)
-          : warmed != null
-          ? await _loader.use(warmed)
-          : await _loader.load(
-              detail.drama,
-              detail.episodes[index],
-              quality: _quality,
-              online: _online,
-            );
+      if (retained != null) {
+        prepared = await _loader.fallback(retained!);
+      } else if (warmed != null) {
+        final plan = warmed;
+        warmed = null;
+        prepared = await _loader.use(plan);
+      } else {
+        prepared = await _loader.load(
+          detail.drama,
+          detail.episodes[index],
+          quality: _quality,
+          online: _online,
+        );
+      }
       if (prepared == null) return;
       final plan = prepared;
       await _serialize(() async {
@@ -1598,7 +1643,7 @@ class PlaybackSession extends ChangeNotifier {
         _loading = false;
         _applyIntroNotice(skipIntro ? introSeconds : 0);
         final keepPlaying = _foreground && _playIntent;
-        if (Platform.isIOS && startPlaying != keepPlaying) {
+        if (startPlaying != keepPlaying) {
           await (keepPlaying ? player.play() : player.pause());
           if (!_current(ticket)) return;
         }
@@ -1635,7 +1680,7 @@ class PlaybackSession extends ChangeNotifier {
       }
     } finally {
       if (_openingVideoGeneration == ticket) _openingVideoGeneration = null;
-      if (warmed != null && !installed) await _release(warmed.session);
+      if (warmed != null) await _release(warmed.session);
       if (retained != null) await _release(retained!.session);
     }
   }
@@ -1724,6 +1769,7 @@ class PlaybackSession extends ChangeNotifier {
       _queuedIndex = next;
       _queuedIntroSeconds = _skipRange.introSeconds;
       _queuedPlan = plan;
+      _queuedSourceDuration = player.state.duration;
       _queuedTag = tag;
       _queuedAt = DateTime.now();
       unawaited(
@@ -1808,7 +1854,7 @@ class PlaybackSession extends ChangeNotifier {
     _queueRetryAt = DateTime(2000);
     final previousPlan = _plan;
     if (auto) {
-      unawaited(saveProgress());
+      unawaited(_saveProgress(completedDuration: _queuedSourceDuration));
     }
     _queuedPlan = null;
     _queuedIndex = -1;
@@ -1838,7 +1884,7 @@ class PlaybackSession extends ChangeNotifier {
     _acceptErrors = true;
     if (introSeconds > 0) {
       _awaitingQueuedDuration = true;
-      _queuedPreviousDuration = player.state.duration;
+      _queuedPreviousDuration = _queuedSourceDuration;
     }
     _applyIntroNotice(introSeconds, deferGuard: true);
     if (previousPlan != null) unawaited(_release(previousPlan.session));
@@ -1852,6 +1898,7 @@ class PlaybackSession extends ChangeNotifier {
     final hadQueued =
         _queuedIndex >= 0 || plan != null || _queuedTag.isNotEmpty;
     _queuedPlan = null;
+    _queuedSourceDuration = Duration.zero;
     _queuedIndex = -1;
     _queuedIntroSeconds = 0;
     _queuedTag = '';
@@ -2588,19 +2635,32 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  Future<void> saveProgress({bool quiet = false}) async {
+  Future<void> saveProgress({bool quiet = false}) =>
+      _saveProgress(quiet: quiet);
+
+  Future<void> _saveProgress({
+    bool quiet = false,
+    Duration? completedDuration,
+  }) async {
     if (!_engaged ||
         _openedIndex < 0 ||
         incognito ||
         store.profileEpoch != _epoch) {
       return;
     }
-    final position =
-        _effectivePosition(player.state.position).inMilliseconds / 1000;
-    final duration = player.state.duration.inMilliseconds / 1000;
+    final progress =
+        completedDuration ?? _effectivePosition(player.state.position);
+    final total = completedDuration ?? player.state.duration;
+    final position = progress.inMilliseconds / 1000;
+    final duration = total.inMilliseconds / 1000;
     if (position < .1) return;
     final key = '${detail.drama.id}:$_openedIndex:$position:$duration';
-    if (_savedProgressKey == key &&
+    final pending = _pendingProgress;
+    if (pending != null && pending.key == key && (quiet || !pending.quiet)) {
+      return pending.write;
+    }
+    if (pending == null &&
+        _savedProgressKey == key &&
         _saveWarning == null &&
         (quiet || !_savedQuietly)) {
       return;
@@ -2612,6 +2672,16 @@ class PlaybackSession extends ChangeNotifier {
       duration: duration,
       updatedAt: DateTime.now(),
     );
+    final write = _writeProgress(entry, key, quiet);
+    _pendingProgress = (key: key, quiet: quiet, write: write);
+    try {
+      await write;
+    } finally {
+      if (identical(_pendingProgress?.write, write)) _pendingProgress = null;
+    }
+  }
+
+  Future<void> _writeProgress(WatchEntry entry, String key, bool quiet) async {
     try {
       await store.saveWatch(entry, quiet: quiet);
       _savedProgressKey = key;

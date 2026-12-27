@@ -224,7 +224,7 @@ class SyncMeta {
 
   SyncMeta prune({
     DateTime? now,
-    Set<String>? activeFavoriteIds,
+    Iterable<String>? activeFavoriteIds,
     Set<String>? activeSearchKeys,
   }) {
     final cutoff = (now ?? DateTime.now()).millisecondsSinceEpoch -

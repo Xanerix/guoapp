@@ -96,7 +96,8 @@ func (engine *nativeEngine) clearIncognitoMemory() {
 		for key := range engine.catalogs {
 			if engine.incognitoSources[nativeBaseSource(key)] {
 				delete(engine.catalogs, key)
-				engine.invalidateCatalogIndexLocked(key)
+				delete(engine.catalogIndex, key)
+				delete(engine.sharedCatalogs, key)
 			}
 		}
 		for key := range engine.catalogStates {

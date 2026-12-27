@@ -30,7 +30,8 @@ class FollowState {
     return list;
   }
 
-  bool get hasUpdates => newEpisodes > 0 || unreadSeasons.isNotEmpty;
+  bool get hasUpdates =>
+      newEpisodes > 0 || seriesSeasons.values.any((notice) => !notice.read);
 
   String? get updateBadge => formatUpdateBadge(
     newEpisodes: newEpisodes,
@@ -83,7 +84,7 @@ class FollowState {
     final anchor = seasons
         .where((season) => season.drama.id == anchorId)
         .firstOrNull;
-    var updated = seriesSeasons;
+    Map<String, SeriesSeasonNotice>? updated;
     if (anchor == null) {
       if (seasonsSeeded && seasonsCataloged && seriesCatalog.isEmpty) {
         return this;
@@ -96,11 +97,12 @@ class FollowState {
     }
     final catalog = catalogFromDramaSeasons(seasons);
     final seed = baseline ?? !seasonsSeeded;
-    for (final id in updated.keys.toList()) {
+    for (final entry in seriesSeasons.entries) {
+      final id = entry.key;
       if (id == anchorId || favoriteIds.contains(id)) {
-        updated = Map.of(updated)..remove(id);
-      } else if (watchedIds.contains(id) && !updated[id]!.read) {
-        updated = Map.of(updated)..[id] = updated[id]!.markRead();
+        (updated ??= Map.of(seriesSeasons)).remove(id);
+      } else if (watchedIds.contains(id) && !entry.value.read) {
+        (updated ??= Map.of(seriesSeasons))[id] = entry.value.markRead();
       }
     }
     for (final season in seasons) {
@@ -111,7 +113,7 @@ class FollowState {
           favoriteIds.contains(drama.id)) {
         continue;
       }
-      final previous = updated[drama.id];
+      final previous = (updated ?? seriesSeasons)[drama.id];
       final title = drama.title.trim().isEmpty ? season.label : drama.title;
       final notice = SeriesSeasonNotice(
         id: drama.id,
@@ -126,13 +128,10 @@ class FollowState {
           previous?.read == notice.read) {
         continue;
       }
-      updated = Map.of(updated)..[notice.id] = notice;
+      (updated ??= Map.of(seriesSeasons))[notice.id] = notice;
     }
     final catalogSame = sameSeriesCatalog(seriesCatalog, catalog);
-    if (seasonsSeeded &&
-        seasonsCataloged &&
-        identical(updated, seriesSeasons) &&
-        catalogSame) {
+    if (seasonsSeeded && seasonsCataloged && updated == null && catalogSame) {
       return this;
     }
     return copyWith(
@@ -195,7 +194,9 @@ class FollowState {
     final cataloged = json['seasonsCataloged'];
     final rawSeasons = json['seriesSeasons'];
     final rawCatalog = json['seriesCatalog'];
-    final seasons = <String, SeriesSeasonNotice>{};
+    final seasons = rawSeasons == null
+        ? const <String, SeriesSeasonNotice>{}
+        : <String, SeriesSeasonNotice>{};
     if (rawSeasons != null) {
       if (rawSeasons is! Map || rawSeasons.length > 200) {
         throw FormatException(tr('系列剧提醒无效'));
@@ -212,7 +213,8 @@ class FollowState {
         seasons[notice.id] = notice;
       }
     }
-    final catalogEntries = <SeriesSeasonEntry>[];
+    final catalogEntries =
+        rawCatalog == null ? const <SeriesSeasonEntry>[] : <SeriesSeasonEntry>[];
     if (rawCatalog != null) {
       if (rawCatalog is! List || rawCatalog.length > 200) {
         throw FormatException(tr('系列目录无效'));
@@ -235,7 +237,9 @@ class FollowState {
         cataloged != null && cataloged is! bool) {
       throw FormatException(tr('追剧状态无效'));
     }
-    final catalog = normalizeSeriesCatalog(catalogEntries);
+    final catalog = catalogEntries.length < 2
+        ? const <SeriesSeasonEntry>[]
+        : normalizeSeriesCatalog(catalogEntries);
     return FollowState(
       knownEpisodes: known,
       readEpisodes: read as int?,

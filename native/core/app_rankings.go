@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -14,13 +12,8 @@ import (
 func (d *Downloader) loadRankingCache() {
 	cache := &d.rankings
 	cache.pages, cache.pending = map[string]RankingPage{}, map[string]*rankingCall{}
-	file, err := os.Open(filepath.Join(d.cfg.cacheDir, "rankings.json"))
+	body, err := readNativeCacheFile(filepath.Join(d.cfg.cacheDir, "rankings.json"), 8<<20)
 	if err != nil {
-		return
-	}
-	defer file.Close()
-	body, err := io.ReadAll(io.LimitReader(file, (8<<20)+1))
-	if err != nil || len(body) > 8<<20 {
 		return
 	}
 	var pages map[string]RankingPage

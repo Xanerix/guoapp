@@ -3,8 +3,49 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'core_bridge.dart';
+import 'download_collections.dart';
 import 'local_store.dart';
 import 'models.dart';
+
+class _DownloadSnapshot {
+  _DownloadSnapshot(this.jobs) {
+    DownloadJob? firstActive;
+    for (final job in jobs) {
+      if (job.completed) {
+        completed++;
+        completedBytes += job.bytes;
+      } else if (job.active || job.converting) {
+        active++;
+        if (job.active) firstActive ??= job;
+        if (job.state == 'downloading') current ??= job;
+      } else if (job.state == 'removing') {
+        removing = true;
+      }
+    }
+    current ??= firstActive;
+  }
+
+  final List<DownloadJob> jobs;
+  int active = 0;
+  int completed = 0;
+  int completedBytes = 0;
+  bool removing = false;
+  DownloadJob? current;
+  late final counts = downloadCounts(jobs);
+  late final pending = List<DownloadJob>.unmodifiable(pendingDownloads(jobs));
+  late final groups = List<DownloadedDrama>.unmodifiable(
+    downloadedDramas(jobs),
+  );
+
+  bool matches(List<DownloadJob> other) {
+    if (identical(jobs, other)) return true;
+    if (jobs.length != other.length) return false;
+    for (var i = 0; i < jobs.length; i++) {
+      if (!jobs[i].sameSnapshot(other[i])) return false;
+    }
+    return true;
+  }
+}
 
 class DownloadOverview extends ChangeNotifier {
   DownloadOverview(this.repository, this.store, {this.interval = _interval}) {
@@ -26,23 +67,20 @@ class DownloadOverview extends ChangeNotifier {
   bool _foreground = true;
   int _watchers = 0;
   bool _disposed = false;
-  List<DownloadJob> _jobs = const [];
-  String _lastSignature = '';
+  var _snapshot = _DownloadSnapshot(const []);
 
   bool get available => store.canDownload && repository.supportsDownloads;
   bool get polling => _timer?.isActive ?? false;
-  List<DownloadJob> get jobs => _jobs;
-  int get active => _jobs.where((job) => job.active || job.converting).length;
-  int get completed => _jobs.where((job) => job.completed).length;
-  int get completedBytes => _jobs
-      .where((job) => job.completed)
-      .fold(0, (total, job) => total + job.bytes);
-  DownloadJob? get current =>
-      _jobs.where((job) => job.state == 'downloading').firstOrNull ??
-      _jobs.where((job) => job.active).firstOrNull;
+  List<DownloadJob> get jobs => _snapshot.jobs;
+  int get active => _snapshot.active;
+  int get completed => _snapshot.completed;
+  int get completedBytes => _snapshot.completedBytes;
+  DownloadJob? get current => _snapshot.current;
+  List<DownloadJob> get pending => _snapshot.pending;
+  List<DownloadedDrama> get groups => _snapshot.groups;
+  ({int pending, int downloaded}) get counts => _snapshot.counts;
 
-  bool get _hasActiveWork =>
-      active > 0 || _jobs.any((job) => job.state == 'removing');
+  bool get _hasActiveWork => active > 0 || _snapshot.removing;
 
   bool get _shouldPoll =>
       !_disposed &&
@@ -121,19 +159,9 @@ class DownloadOverview extends ChangeNotifier {
     _replace(const []);
   }
 
-  static String _signature(List<DownloadJob> jobs) => [
-    for (final job in jobs)
-      '${job.id}|${job.state}|${job.progress}|${job.bytes}|${job.total}|'
-          '${job.actualQuality}|${job.error}|${job.drama.title}|'
-          '${job.revision}|${job.danmakuCached}|${job.danmakuCount}',
-  ].join('\n');
-
   void _replace(List<DownloadJob> jobs) {
-    if (identical(jobs, _jobs)) return;
-    final nextSignature = _signature(jobs);
-    if (nextSignature == _lastSignature) return;
-    _lastSignature = nextSignature;
-    _jobs = jobs;
+    if (_snapshot.matches(jobs)) return;
+    _snapshot = _DownloadSnapshot(jobs);
     if (!_disposed) notifyListeners();
   }
 

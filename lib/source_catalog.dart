@@ -12,14 +12,18 @@ bool matchesDramaTag(Drama drama, String tag) {
   return _matchesTagKey(drama, key);
 }
 
-bool _matchesTagKey(Drama drama, String key) {
+bool _matchesTagKey(
+  Drama drama,
+  String key, [
+  String Function(String) normalize = normalizedTagText,
+]) {
   var hasTags = false;
   for (final tag in drama.tags) {
-    final value = normalizedTagText(tag);
+    final value = normalize(tag);
     if (value == key) return true;
     if (value.isNotEmpty) hasTags = true;
   }
-  return !hasTags && normalizedTagText(drama.category) == key;
+  return !hasTags && normalize(drama.category) == key;
 }
 
 String categoryName(String name) {
@@ -40,6 +44,8 @@ class SourceCatalog {
   final AppRepository repository;
   final SourceSite source;
   List<CatalogCategory> _remote = const [];
+  List<CatalogCategory>? _categories;
+  Future<CatalogPage>? _baseRead;
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
   final _tagCategories = <String, CatalogCategory?>{};
@@ -55,32 +61,45 @@ class SourceCatalog {
   List<RankingBoard> get boards => _boards;
 
   List<CatalogCategory> get categories {
+    final cached = _categories;
+    if (cached != null) return cached;
     final names = <String>{};
-    final remote = [
-      for (final category in _remote)
-        if (category.id.isNotEmpty && names.add(categoryName(category.name)))
-          CatalogCategory(category.id, categoryName(category.name)),
-    ];
+    final remote = <CatalogCategory>[];
+    for (final category in _remote) {
+      if (category.id.isEmpty) continue;
+      final name = categoryName(category.name);
+      if (names.add(name)) remote.add(CatalogCategory(category.id, name));
+    }
     final topics = remote.any(
       (category) => category.id.startsWith(topicPrefix),
     );
     final local = topics
         ? const <String>[]
         : ({
-            for (final drama in _library.values) categoryName(drama.category),
-          }.where(names.add).toList()..sort());
-    return [
+            for (final drama in _library.values) drama.category,
+          }.map(categoryName).where(names.add).toList()..sort());
+    return _categories = List.unmodifiable([
       CatalogCategory.all,
       ...remote,
       for (final name in local)
         CatalogCategory('local:$name', name, local: true),
-    ];
+    ]);
+  }
+
+  Future<CatalogPage> _readBase() => _baseRead ??= _loadBase();
+
+  Future<CatalogPage> _loadBase() async {
+    try {
+      final page = await Future.sync(() => repository.cached(source.id));
+      remember(page.items);
+      return page;
+    } finally {
+      _baseRead = null;
+    }
   }
 
   Future<void> loadCategories({bool force = false}) async {
-    final cached = repository
-        .cached(source.id)
-        .then<CatalogPage?>((page) => page, onError: (_) => null);
+    final cached = _readBase().then<void>((_) {}, onError: (Object _) {});
     final boards = repository.rankingBoards().then<List<RankingBoard>?>(
       (list) => list,
       onError: (_) => null,
@@ -94,8 +113,7 @@ class SourceCatalog {
           onError: (Object error, StackTrace stack) =>
               (value: null, error: error, stack: stack),
         );
-    final cachedPage = await cached;
-    if (cachedPage != null) remember(cachedPage.items);
+    await cached;
     final boardList = await boards;
     if (boardList != null) {
       _boards = [
@@ -109,6 +127,7 @@ class SourceCatalog {
       Error.throwWithStackTrace(remoteResult.error!, remoteResult.stack!);
     }
     _remote = remoteResult.value!;
+    _categories = null;
     _revision++;
   }
 
@@ -123,19 +142,26 @@ class SourceCatalog {
     for (final drama in items) {
       if (drama.source != source.id) continue;
       final previous = _library[drama.id];
+      if (identical(previous, drama)) continue;
       final merged = previous?.merge(drama) ?? drama;
       _library[drama.id] = merged;
       if (previous == null || previous.category != merged.category) {
         changed = true;
       }
     }
-    if (changed) _revision++;
+    if (changed) {
+      _categories = null;
+      _revision++;
+    }
   }
 
-  Future<CatalogPage> cached(CatalogCategory category) async => _within(
-    category,
-    await repository.cached(source.id, category: _request(category)),
-  );
+  Future<CatalogPage> cached(CatalogCategory category) async {
+    final request = _request(category);
+    if (request.isEmpty) return _within(category, await _readBase());
+    final page = await repository.cached(source.id, category: request);
+    remember(page.items);
+    return page;
+  }
 
   Future<CatalogPage> fetch(
     CatalogCategory category, {
@@ -150,6 +176,7 @@ class SourceCatalog {
       lane: lane,
       force: force,
     );
+    remember(result.items);
     return _within(category, result);
   }
 
@@ -212,14 +239,19 @@ class SourceCatalog {
     final topic = _tagCategories[key];
     tagSearchLimited = topic == null;
     List<Drama> matching() {
+      final labels = <String, String>{};
+      String normalize(String tag) => labels[tag] ??= normalizedTagText(tag);
       final detail =
-          seed != null && seed.source == source.id && _matchesTagKey(seed, key)
+          seed != null &&
+              seed.source == source.id &&
+              _matchesTagKey(seed, key, normalize)
           ? seed
           : null;
       return [
         ?detail,
         for (final drama in _library.values)
-          if (drama.id != detail?.id && _matchesTagKey(drama, key)) drama,
+          if (drama.id != detail?.id && _matchesTagKey(drama, key, normalize))
+            drama,
       ];
     }
 
@@ -262,12 +294,13 @@ class SourceCatalog {
       category.local ? '' : category.id;
 
   CatalogPage _within(CatalogCategory category, CatalogPage page) {
-    remember(page.items);
     if (!category.local) return page;
+    final labels = <String, String>{};
+    String name(String value) => labels[value] ??= categoryName(value);
     return CatalogPage(
       [
         for (final drama in _library.values)
-          if (categoryName(drama.category) == category.name) drama,
+          if (name(drama.category) == category.name) drama,
       ],
       hasMore: page.hasMore,
       warning: page.warning,

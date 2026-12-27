@@ -84,8 +84,8 @@ func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer st
 		return "", "", err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(body) > 4<<20 {
+	body, err := readMediaBody(response.Body, response.ContentLength, 4<<20)
+	if err != nil {
 		return "", "", errors.New("播放列表过大或读取失败")
 	}
 	if response.StatusCode != http.StatusOK || catalogResponseBlockReason(response, body) != "" {

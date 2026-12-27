@@ -33,6 +33,40 @@ Matcher _failure(Object message) => throwsA(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'preload transfers ownership only when the player will buffer',
+    () async {
+      final calls = <Map<String, dynamic>>[];
+      final repository = NativeRepository(
+        nativeRequest: (body) async {
+          calls.add(jsonDecode(body) as Map<String, dynamic>);
+          return {
+            'ok': true,
+            'data': {'url': 'https://example.test/clip.mp4', 'session': 'clip'},
+          };
+        },
+      );
+      final show = drama('queue');
+      final episode = Episode({'id': 'next'}, 2);
+      await repository.preload(show, episode);
+      final next = await repository.preload(
+        show,
+        episode,
+        queueManaged: true,
+        quality: 1080,
+        online: true,
+      );
+      expect(next?.session, 'clip');
+      expect(calls, hasLength(2));
+      expect(calls.first.containsKey('queueManaged'), isFalse);
+      expect(calls.last['queueManaged'], isTrue);
+      expect(calls.last['action'], 'preload');
+      expect(calls.last['quality'], 1080);
+      expect(calls.last['force'], isTrue);
+      expect(calls.last['index'], 2);
+    },
+  );
+
   test('native rate limits retain the retry instant and error details', () {
     final failure = AppFailure.fromNative({
       'ok': false,

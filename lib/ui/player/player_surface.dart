@@ -10,6 +10,7 @@ import '../../android_exo_player.dart';
 import '../../app_language.dart';
 import '../../media_controls.dart';
 import '../../playback_preferences.dart';
+import '../../playback_seek_preview.dart';
 import '../../playback_session.dart';
 import '../../source_account.dart';
 import '../app_scope.dart';
@@ -95,20 +96,16 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   bool _pointer = false;
   _Popup? _popup;
   bool _hoverPopup = false;
-  double? _seekValue;
-  double? _seekTarget;
-  Timer? _seekTimer;
+  late final _seek = PlaybackSeekPreview(
+    () => _session,
+    onSettled: () {
+      if (_desktopPaused) _scheduleHide();
+    },
+  );
   Player? _bound;
   final _textWidthCache = <(String, bool, TextScaler), double>{};
 
   PlaybackSession get _session => widget.handle.session;
-
-  void _endSeek() {
-    _seekTimer?.cancel();
-    _seekTarget = null;
-    _seekValue = null;
-    if (_desktopPaused) _scheduleHide();
-  }
 
   @override
   void initState() {
@@ -141,6 +138,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   void _bind() {
+    _seek.syncSource();
     final paused = !widget.touch && _session.ready && _session.paused;
     if (paused != _desktopPaused) {
       _desktopPaused = paused;
@@ -157,15 +155,6 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     }
     _subscriptions.clear();
     final stream = player.stream;
-    _subscriptions.add(
-      stream.position.listen((position) {
-        final target = _seekTarget;
-        if (target != null && (position.inMilliseconds - target).abs() < 1000) {
-          _endSeek();
-          _refresh();
-        }
-      }),
-    );
     for (final changes in [stream.duration, stream.buffering, stream.volume]) {
       _subscriptions.add(changes.listen((_) => _refresh()));
     }
@@ -184,7 +173,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     _hideTimer?.cancel();
     _pointerTimer?.cancel();
     _closeTimer?.cancel();
-    _seekTimer?.cancel();
+    _seek.dispose();
     _tapTimer?.cancel();
     _streakTimer?.cancel();
     if (_holding) _session.endBoost();
@@ -235,7 +224,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
       final state = _session.player.state;
       if (_moreOpen ||
           _popup != null ||
-          _seekValue != null ||
+          _seek.value != null ||
           (!_desktopPaused &&
               (_overBar || !state.playing || state.buffering)) ||
           _session.boosting) {
@@ -759,6 +748,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
             child: PlaybackProgressBuilder(
               player: _session.player,
               active: visible,
+              preview: _seek,
               builder: (context) => _slider(context, colors),
             ),
           ),
@@ -805,7 +795,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final max = duration.inMilliseconds > 0
         ? duration.inMilliseconds.toDouble()
         : 1.0;
-    final position = (_seekValue ?? state.position.inMilliseconds.toDouble())
+    final position = (_seek.value ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, max);
     final skip = skipTrackFractions(_session.skipRange, duration);
     return SliderTheme(
@@ -834,26 +824,16 @@ class PlayerSurfaceState extends State<PlayerSurface> {
           semanticFormatterCallback: (value) =>
               formatClock(Duration(milliseconds: value.round())),
           onChangeStart: _session.ready && duration > Duration.zero
-              ? (_) {
+              ? (value) {
                   _hideTimer?.cancel();
-                  _seekTimer?.cancel();
-                  _seekTarget = null;
+                  _seek.begin(value);
                 }
               : null,
           onChanged: _session.ready && duration > Duration.zero
-              ? (value) => setState(() => _seekValue = value)
+              ? _seek.update
               : null,
           onChangeEnd: (value) {
-            if (_session.ready && duration > Duration.zero) {
-              _seekTarget = value;
-              _seekTimer?.cancel();
-              _seekTimer = Timer(const Duration(seconds: 2), () {
-                if (mounted) setState(_endSeek);
-              });
-              unawaited(_session.seekTo(Duration(milliseconds: value.round())));
-            } else {
-              setState(_endSeek);
-            }
+            _seek.finish(value);
             widget.onSurface();
             _scheduleHide();
           },
@@ -1014,12 +994,11 @@ class PlayerSurfaceState extends State<PlayerSurface> {
           child: PlaybackProgressBuilder(
             player: _session.player,
             active: visible,
+            preview: _seek,
             listenBuffer: false,
             builder: (context) {
               final current = _session.player.state;
-              final position = _seekValue != null
-                  ? Duration(milliseconds: _seekValue!.round())
-                  : current.position;
+              final position = _seek.position ?? current.position;
               return Text(
                 '${formatClock(position)} / ${formatClock(current.duration)}',
                 maxLines: 1,
@@ -1640,12 +1619,14 @@ class PlaybackProgressBuilder extends StatefulWidget {
     this.active = true,
     this.listenBuffer = true,
     this.minInterval = Duration.zero,
+    this.preview,
   });
   final Player player;
   final WidgetBuilder builder;
   final bool active;
   final bool listenBuffer;
   final Duration minInterval;
+  final PlaybackSeekPreview? preview;
 
   @override
   State<PlaybackProgressBuilder> createState() =>
@@ -1655,6 +1636,7 @@ class PlaybackProgressBuilder extends StatefulWidget {
 class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
   final List<StreamSubscription<Duration>> _subscriptions = [];
   final Stopwatch _throttle = Stopwatch();
+  Timer? _pendingRefresh;
   AndroidExoPlayer? _highFreqTarget;
 
   @override
@@ -1698,10 +1680,22 @@ class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
   }
 
   void _onProgress(Duration _) {
-    if (!mounted) return;
+    if (!mounted || !widget.active || _pendingRefresh != null) return;
     final interval = widget.minInterval;
-    if (interval > Duration.zero) {
-      if (_throttle.isRunning && _throttle.elapsed < interval) return;
+    if (_throttle.isRunning) {
+      final remaining = interval - _throttle.elapsed;
+      if (remaining > Duration.zero) {
+        _pendingRefresh = Timer(remaining, _refreshProgress);
+        return;
+      }
+    }
+    _refreshProgress();
+  }
+
+  void _refreshProgress() {
+    _pendingRefresh = null;
+    if (!mounted || !widget.active) return;
+    if (widget.minInterval > Duration.zero) {
       _throttle
         ..reset()
         ..start();
@@ -1710,6 +1704,8 @@ class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
   }
 
   void _cancel() {
+    _pendingRefresh?.cancel();
+    _pendingRefresh = null;
     final target = _highFreqTarget;
     if (target != null) {
       _highFreqTarget = null;
@@ -1725,7 +1721,14 @@ class _PlaybackProgressBuilderState extends State<PlaybackProgressBuilder> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context);
+  Widget build(BuildContext context) {
+    final preview = widget.preview;
+    if (preview == null || !widget.active) return widget.builder(context);
+    return ListenableBuilder(
+      listenable: preview,
+      builder: (context, _) => widget.builder(context),
+    );
+  }
 }
 
 class PlaybackLoading extends StatelessWidget {

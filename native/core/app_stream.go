@@ -556,8 +556,8 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		return
 	}
 	if playlist && request.Method == http.MethodGet {
-		body, err := io.ReadAll(io.LimitReader(reader, 4<<20+1))
-		if err != nil || len(body) > 4<<20 {
+		body, err := readMediaBody(reader, response.ContentLength, 4<<20)
+		if err != nil {
 			stream.nativeLogError(info, "playlist_read_failed", finalURL.String(), err, contentType)
 			http.Error(writer, "播放列表过大或读取失败", http.StatusBadGateway)
 			return

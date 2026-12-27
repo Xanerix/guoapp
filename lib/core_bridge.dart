@@ -229,6 +229,7 @@ abstract class AppRepository {
     Episode episode, {
     int quality = 0,
     bool online = false,
+    bool queueManaged = false,
   }) async => null;
   Future<List<CastDevice>> castDevices() async =>
       throw AppFailure(tr('当前环境不支持投屏'));
@@ -477,9 +478,11 @@ class NativeRepository extends AppRepository {
     Episode episode, {
     int quality = 0,
     bool online = false,
+    bool queueManaged = false,
   }) async => PlaybackPlan.fromJson(
     await _read('preload', {
       'action': 'preload',
+      if (queueManaged) 'queueManaged': true,
       'drama': drama.toJson(),
       'chapter': episode.raw,
       'index': episode.number,
@@ -1561,9 +1564,7 @@ class NativeRepository extends AppRepository {
         result['fingerprint'] as String? ?? '',
         jobs
             .whereType<Map>()
-            .map(
-              (value) => DownloadJob.fromJson(Map<String, dynamic>.from(value)),
-            )
+            .map((value) => DownloadJob.fromJson(_stringMap(value)))
             .toList(),
       );
     }

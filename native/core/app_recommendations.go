@@ -148,7 +148,9 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		engine.mu.Unlock()
 		return nativeCatalogResult{}, errors.New("暂时没有新的推荐，已保留上次位置；可重试或刷新推荐")
 	}
-	items := mergeNativeCatalog(previous, fresh)
+	items := make([]LibraryDrama, len(previous), len(previous)+len(fresh))
+	copy(items, previous)
+	items = append(items, fresh...)
 	identifiers := make([]string, 0, min(540, len(items)))
 	for _, drama := range items[max(0, len(items)-540):] {
 		identifiers = append(identifiers, drama.ID)
@@ -157,13 +159,11 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	state.Page++
 	state.HasMore = page.HasMore
 	engine.recommendations[key] = state
-	engine.catalogs[key] = items
-	engine.invalidateCatalogIndexLocked(key)
-	engine.catalogs[source] = mergeNativeCatalog(engine.catalogs[source], fresh)
-	engine.invalidateCatalogIndexLocked(source)
+	engine.replaceCatalogLocked(key, items)
+	engine.replaceCatalogLocked(source, mergeNativeCatalog(engine.catalogs[source], fresh))
 	engine.commitProviderStateLocked(source)
 	engine.catalogStates[key] = nativeCatalogState{UpdatedAt: time.Now(), Page: state.Page, HasMore: state.HasMore}
-	result := nativeCatalogResult{Items: append([]LibraryDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
+	result := nativeCatalogResult{Items: engine.shareCatalogLocked(key), Page: state.Page, HasMore: state.HasMore, Fresh: true}
 	if engine.downloader.isIncognito(source) {
 		engine.markIncognitoSourceLocked(source)
 		engine.mu.Unlock()

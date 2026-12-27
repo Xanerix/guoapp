@@ -40,6 +40,8 @@ class ExploreFeed extends ChangeNotifier {
   String? _resumeTab;
   int _resumeRevision = -1;
   WatchEntry? _resumeEntry;
+  List<Drama>? _featuredSource;
+  List<Drama> _featuredTail = const [];
   bool _disposed = false;
 
   Listenable get structure => _structure;
@@ -123,7 +125,12 @@ class ExploreFeed extends ChangeNotifier {
 
   List<Drama> itemsIn(CatalogCategory tab) {
     final items = _feeds[tab.id]?.items ?? const <Drama>[];
-    return featuredIn(tab) == null ? items : items.skip(1).toList();
+    if (featuredIn(tab) == null) return items;
+    if (!identical(_featuredSource, items)) {
+      _featuredSource = items;
+      _featuredTail = items.sublist(1);
+    }
+    return _featuredTail;
   }
 
   void select(String id) {
@@ -285,6 +292,8 @@ class ExploreFeed extends ChangeNotifier {
   }
 
   void _dropFeeds() {
+    _featuredSource = null;
+    _featuredTail = const [];
     for (final feed in _feeds.values) {
       feed.dispose();
     }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../catalog_sort.dart';
 import '../../follow_list.dart';
 import '../../follow_updater.dart';
 import '../../header_preferences.dart';
@@ -53,6 +54,9 @@ class FollowPage extends StatefulWidget {
 
 class _FollowPageState extends State<FollowPage> {
   final _query = TextEditingController();
+  final _titleIndex = TitleSearchIndex<FollowEntry>(
+    (entries) => entries.expand((entry) => entry.searchableTitles),
+  );
   final _searchFocus = FocusNode();
   final _refreshButton = FocusNode();
   final _editButton = FocusNode();
@@ -230,12 +234,16 @@ class _FollowPageState extends State<FollowPage> {
       final sources = followedSources(follows);
       final source = sources.any((site) => site.id == _source) ? _source : '';
       final entries = _groupedEntries(follows);
-      final shown = [
-        for (final entry in entries)
-          if ((source.isEmpty || entry.source == source) &&
-              matchesFollowEntry(entry, _query.text))
-            entry,
-      ];
+      final matches = _titleIndex.matcher(entries, _query.text);
+      final all = _query.text.trim().isEmpty;
+      final shown = source.isEmpty && all
+          ? entries
+          : [
+              for (final entry in entries)
+                if ((source.isEmpty || entry.source == source) &&
+                    (all || entry.searchableTitles.any(matches)))
+                  entry,
+            ];
       final view = (
         follows: follows,
         sources: sources,
@@ -270,9 +278,12 @@ class _FollowPageState extends State<FollowPage> {
     letterKeyboard: widget.store.televisionKeyboard,
     matches: (query) async {
       final entries = _groupedEntries(widget.store.favorites);
+      final matches = _titleIndex.matcher(entries, query);
+      final all = query.trim().isEmpty;
       return {
         for (final entry in entries)
-          if (matchesFollowEntry(entry, query)) entry.displayDrama.title,
+          if (all || entry.searchableTitles.any(matches))
+            entry.displayDrama.title,
       }.toList();
     },
   );

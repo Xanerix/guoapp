@@ -9,6 +9,34 @@ import 'danmaku_models.dart';
 import 'models.dart';
 import 'playback_preferences.dart';
 
+class _WordNode {
+  Map<int, _WordNode>? children;
+  bool end = false;
+
+  void add(String word) {
+    var node = this;
+    for (final unit in word.codeUnits) {
+      if (node.end) return;
+      node = (node.children ??= {})[unit] ??= _WordNode();
+    }
+    node.end = true;
+    node.children = null;
+  }
+
+  bool matches(String text) {
+    for (var start = 0; start < text.length; start++) {
+      var node = this;
+      for (var i = start; i < text.length; i++) {
+        final next = node.children?[text.codeUnitAt(i)];
+        if (next == null) break;
+        if (next.end) return true;
+        node = next;
+      }
+    }
+    return false;
+  }
+}
+
 class DanmakuController extends ChangeNotifier {
   DanmakuController(this.repository, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -36,6 +64,8 @@ class DanmakuController extends ChangeNotifier {
   DanmakuMerge _merge = DanmakuMerge.ten;
   List<String> _words = const [];
   List<String> _normalizedWords = const [];
+  _WordNode? _wordIndex;
+  Map<String, bool> _blockResults = const {};
   bool _blockEnabled = true;
   int _blocked = 0;
   DateTime? _anchorTime;
@@ -59,7 +89,8 @@ class DanmakuController extends ChangeNotifier {
   List<String> get blockedWords => _words;
   bool get blockEnabled => _blockEnabled;
   DanmakuMerge get mergeWindow => _merge;
-  int get itemCount => items.fold<int>(0, (total, item) => total + item.count);
+  int _itemCount = 0;
+  int get itemCount => _itemCount;
   int get blockedCount => _blocked;
   String get status {
     if (!_enabled) return tr('弹幕已关闭');
@@ -104,13 +135,13 @@ class DanmakuController extends ChangeNotifier {
   }
 
   void setBlockedWords(List<String> words) {
-    if (_closed) return;
-    final next = List<String>.unmodifiable(words);
-    if (listEquals(next, _words)) return;
-    _words = next;
+    if (_closed || listEquals(words, _words)) return;
+    _words = List<String>.unmodifiable(words);
     _normalizedWords = List.unmodifiable(
-      next.map(normalizedSearchText).where((word) => word.isNotEmpty),
+      words.map(normalizedSearchText).where((word) => word.isNotEmpty),
     );
+    _wordIndex = null;
+    _blockResults = const {};
     if (_blockEnabled) {
       _rebuildItems();
       _resetMotion();
@@ -363,16 +394,22 @@ class DanmakuController extends ChangeNotifier {
     final sorted = unique.values.toList()
       ..sort((a, b) => a.timeMs.compareTo(b.timeMs));
     var blocked = 0;
+    final filtering = _blockEnabled && _normalizedWords.isNotEmpty;
+    final results = <String, bool>{};
     final kept = <DanmakuItem>[];
     for (final item in sorted) {
-      if (_isBlocked(item.text)) {
+      final text = item.text;
+      if (filtering &&
+          (results[text] ??= _blockResults[text] ?? _isBlocked(text))) {
         blocked++;
       } else {
         kept.add(item);
       }
     }
+    _blockResults = results;
     _blocked = blocked;
     items = List.unmodifiable(_mergeItems(kept));
+    _itemCount = items.fold<int>(0, (total, item) => total + item.count);
     dataRevision++;
   }
 
@@ -406,13 +443,23 @@ class DanmakuController extends ChangeNotifier {
   }
 
   bool _isBlocked(String text) {
-    if (!_blockEnabled || _normalizedWords.isEmpty) return false;
     final normalized = normalizedSearchText(text);
     if (normalized.isEmpty) return false;
+    if (_normalizedWords.length > 8) {
+      return (_wordIndex ??= _buildIndex()).matches(normalized);
+    }
     for (final word in _normalizedWords) {
       if (normalized.contains(word)) return true;
     }
     return false;
+  }
+
+  _WordNode _buildIndex() {
+    final root = _WordNode();
+    for (final word in _normalizedWords) {
+      root.add(word);
+    }
+    return root;
   }
 
   @override

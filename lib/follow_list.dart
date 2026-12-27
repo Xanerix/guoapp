@@ -40,9 +40,55 @@ bool matchesFollowEntry(FollowEntry entry, String query) =>
     query.trim().isEmpty ||
     entry.searchableTitles.any((title) => matchesTitle(title, query));
 
-String? _sourceOf(String id) {
-  final colon = id.indexOf(':');
-  return colon > 0 ? id.substring(0, colon) : null;
+class FollowSeriesIndex {
+  FollowSeriesIndex(
+    Iterable<Drama> follows,
+    FollowState? Function(String id) stateOf,
+  ) {
+    for (final drama in follows) {
+      final raw = stateOf(drama.id)?.seriesCatalog ?? const [];
+      if (raw.length < 2) continue;
+      final prefix = '${drama.source}:';
+      final catalog = [
+        for (final item in raw)
+          if (item.id.startsWith(prefix)) item,
+      ];
+      if (catalog.length < 2 || !catalog.any((item) => item.id == drama.id)) {
+        continue;
+      }
+      _catalogs[drama.id] = catalog;
+      final root = rootOf(drama.id);
+      for (final item in catalog) {
+        final other = rootOf(item.id);
+        if (other != root) _parents[other] = root;
+      }
+    }
+  }
+
+  final _parents = <String, String>{};
+  final _catalogs = <String, List<SeriesSeasonEntry>>{};
+
+  String rootOf(String id) {
+    while (true) {
+      final parent = _parents[id];
+      if (parent == null) return id;
+      final next = _parents[parent];
+      if (next == null) return parent;
+      _parents[id] = next;
+      id = next;
+    }
+  }
+
+  List<SeriesSeasonEntry> _merged(List<Drama> dramas) {
+    if (dramas.length == 1 && !_catalogs.containsKey(dramas.first.id)) {
+      return const [];
+    }
+    return normalizeSeriesCatalog(
+      dramas.expand(
+        (drama) => _catalogs[drama.id] ?? const <SeriesSeasonEntry>[],
+      ),
+    );
+  }
 }
 
 List<FollowEntry> groupFollowedDramas(
@@ -52,51 +98,15 @@ List<FollowEntry> groupFollowedDramas(
 }) {
   if (follows.isEmpty) return const [];
 
-  final parent = <String, String>{
-    for (final drama in follows) drama.id: drama.id,
-  };
-  String find(String id) {
-    final p = parent[id] ?? id;
-    if (p == id) return id;
-    final root = find(p);
-    parent[id] = root;
-    return root;
-  }
-
-  void union(String a, String b) {
-    final ra = find(a);
-    final rb = find(b);
-    if (ra != rb) parent[rb] = ra;
-  }
-
-  final validCatalogs = <String, List<SeriesSeasonEntry>>{};
-  for (final drama in follows) {
-    final raw = stateOf(drama.id)?.seriesCatalog ?? const [];
-    if (raw.length < 2) continue;
-    final sameSource = [
-      for (final item in raw)
-        if (_sourceOf(item.id) == drama.source) item,
-    ];
-    if (sameSource.length < 2 || !sameSource.any((item) => item.id == drama.id)) {
-      continue;
-    }
-    validCatalogs[drama.id] = sameSource;
-    for (final item in sameSource) {
-      parent.putIfAbsent(item.id, () => item.id);
-      union(drama.id, item.id);
-    }
-  }
-
+  final index = FollowSeriesIndex(follows, stateOf);
   final grouped = <String, List<Drama>>{};
   for (final drama in follows) {
-    grouped.putIfAbsent(find(drama.id), () => <Drama>[]).add(drama);
+    (grouped[index.rootOf(drama.id)] ??= []).add(drama);
   }
 
   final entries = <FollowEntry>[];
   for (final groupDramas in grouped.values) {
-    final mergedCatalog = normalizeSeriesCatalog([
-      for (final drama in groupDramas) ...?validCatalogs[drama.id],
-    ]);
+    final mergedCatalog = index._merged(groupDramas);
 
     if (mergedCatalog.length < 2) {
       final drama = groupDramas.first;

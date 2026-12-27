@@ -75,6 +75,7 @@ class GridColumnsRef {
   int topRow = 0;
   double _columnStride = 0;
   double _rowStride = 0;
+  int? _cacheEnd;
 
   Offset position(int index) =>
       Offset((index % value) * _columnStride, (index ~/ value) * _rowStride);
@@ -143,6 +144,13 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
     columnsRef?.topRow = mainStride > 0
         ? math.max(0, (constraints.scrollOffset / mainStride).floor())
         : 0;
+    final cacheEnd =
+        constraints.scrollOffset +
+        constraints.cacheOrigin +
+        constraints.remainingCacheExtent;
+    columnsRef?._cacheEnd = mainStride > 0 && cacheEnd.isFinite
+        ? (cacheEnd / mainStride).ceil() * columns
+        : null;
     return SliverGridRegularTileLayout(
       crossAxisCount: columns,
       mainAxisStride: mainStride,
@@ -220,28 +228,7 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
   int _batchStart = 0;
   int _baseRow = 0;
   int _batchWaveOffset = 0;
-  List<String> _ids = const [];
   bool _initialized = false;
-
-  static List<String> _captureIds(List<Drama> items) => [
-    for (final item in items) item.id,
-  ];
-
-  static bool _sameIds(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  static bool _isAppended(List<String> previous, List<String> next) {
-    if (previous.isEmpty || next.length <= previous.length) return false;
-    for (var i = 0; i < previous.length; i++) {
-      if (previous[i] != next[i]) return false;
-    }
-    return true;
-  }
 
   @override
   void didChangeDependencies() {
@@ -253,8 +240,7 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
       return;
     }
     _initialized = true;
-    _ids = _captureIds(widget.items);
-    if (widget.stagger && widget.staggerInitial && _ids.isNotEmpty) {
+    if (widget.stagger && widget.staggerInitial && widget.items.isNotEmpty) {
       _startBatch(start: 0, waveOffset: widget.waveOffset);
     }
   }
@@ -262,10 +248,9 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
   @override
   void didUpdateWidget(covariant DramaSliverGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final nextIds = _captureIds(widget.items);
-    if (!widget.stagger || nextIds.isEmpty) {
+    final items = widget.items;
+    if (!widget.stagger || items.isEmpty) {
       _stopReveal();
-      _ids = nextIds;
       return;
     }
     if (widget.entranceEpoch != oldWidget.entranceEpoch) {
@@ -274,16 +259,24 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
         waveOffset: widget.waveOffset,
         baseRow: _columns.topRow,
       );
-      _ids = nextIds;
       return;
     }
-    if (_sameIds(_ids, nextIds)) return;
-    if (_isAppended(_ids, nextIds)) {
-      _startBatch(start: _ids.length, waveOffset: 0);
-    } else {
-      _startBatch(start: 0, waveOffset: _ids.isEmpty ? widget.waveOffset : 0);
+    final previous = oldWidget.items;
+    if (identical(previous, items)) return;
+    final shared = math.min(previous.length, items.length);
+    var start = 0;
+    while (start < shared && previous[start].id == items[start].id) {
+      start++;
     }
-    _ids = nextIds;
+    if (start == items.length) {
+      if (_batchStart >= start) _stopReveal();
+      return;
+    }
+    if (start > 0 && start >= (_columns._cacheEnd ?? items.length)) return;
+    _startBatch(
+      start: start,
+      waveOffset: previous.isEmpty ? widget.waveOffset : 0,
+    );
   }
 
   void _startBatch({
@@ -344,6 +337,7 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
 
   @override
   Widget build(BuildContext context) => SliverGrid.builder(
+    addRepaintBoundaries: !widget.stagger,
     gridDelegate: AdaptivePosterGridDelegate.drama(
       context,
       columnsRef: _columns,
@@ -351,22 +345,14 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
     itemCount: widget.items.length,
     itemBuilder: (context, index) {
       final drama = widget.items[index];
-      final tile = Focus(
+      final tile = _GridPoster(
         key: widget.stagger ? null : ValueKey(drama.id),
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: (_, event) =>
-            wrapGridRow(index, _columns.value, widget.items.length, event),
-        child: DramaTile(
-          drama: drama,
-          rank: widget.rankOf?.call(drama),
-          watched: widget.watchedOf?.call(drama) ?? false,
-          autofocus: widget.autofocus && index == 0,
-          showScore: widget.showScore,
-          exploreBlur: widget.exploreBlur,
-          onTap: () => widget.onOpen(drama),
-          onMore: widget.onMore == null ? null : () => widget.onMore!(drama),
-        ),
+        grid: widget,
+        drama: drama,
+        index: index,
+        columns: _columns,
+        watched: widget.watchedOf?.call(drama) ?? false,
+        rank: widget.rankOf?.call(drama),
       );
       if (!widget.stagger) return tile;
       final progress = _animating && index >= _batchStart ? _reveal : null;
@@ -381,6 +367,72 @@ class _DramaSliverGridState extends State<DramaSliverGrid>
   );
 }
 
+class _GridPoster extends StatefulWidget {
+  const _GridPoster({
+    super.key,
+    required this.grid,
+    required this.drama,
+    required this.index,
+    required this.columns,
+    required this.watched,
+    required this.rank,
+  });
+
+  final DramaSliverGrid grid;
+  final Drama drama;
+  final int index;
+  final GridColumnsRef columns;
+  final bool watched;
+  final int? rank;
+
+  bool get autofocus => grid.autofocus && index == 0;
+
+  @override
+  State<_GridPoster> createState() => _GridPosterState();
+}
+
+class _GridPosterState extends State<_GridPoster> {
+  Widget? _tile;
+
+  @override
+  void didUpdateWidget(_GridPoster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!sameDrama(oldWidget.drama, widget.drama) ||
+        oldWidget.watched != widget.watched ||
+        oldWidget.rank != widget.rank ||
+        oldWidget.autofocus != widget.autofocus ||
+        oldWidget.grid.showScore != widget.grid.showScore ||
+        oldWidget.grid.exploreBlur != widget.grid.exploreBlur ||
+        (oldWidget.grid.onMore == null) != (widget.grid.onMore == null)) {
+      _tile = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _tile ??= Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) => wrapGridRow(
+      widget.index,
+      widget.columns.value,
+      widget.grid.items.length,
+      event,
+    ),
+    child: DramaTile(
+      drama: widget.drama,
+      rank: widget.rank,
+      watched: widget.watched,
+      autofocus: widget.autofocus,
+      showScore: widget.grid.showScore,
+      exploreBlur: widget.grid.exploreBlur,
+      onTap: () => widget.grid.onOpen(widget.drama),
+      onMore: widget.grid.onMore == null
+          ? null
+          : () => widget.grid.onMore?.call(widget.drama),
+    ),
+  );
+}
+
 class AutoLoadMore extends StatefulWidget {
   const AutoLoadMore({super.key, required this.feed, required this.child});
   final DramaFeed? feed;
@@ -392,6 +444,7 @@ class AutoLoadMore extends StatefulWidget {
 
 class _AutoLoadMoreState extends State<AutoLoadMore> {
   BuildContext? _scrollable;
+  DramaFeed? _scheduled;
 
   @override
   void initState() {
@@ -405,6 +458,8 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
     if (oldWidget.feed == widget.feed) return;
     oldWidget.feed?.removeListener(_feedChanged);
     widget.feed?.addListener(_feedChanged);
+    _scheduled = null;
+    _feedChanged();
   }
 
   @override
@@ -415,14 +470,24 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
 
   void _feedChanged() {
     final feed = widget.feed;
-    if (feed == null || !feed.canLoadMore) return;
+    if (feed == null ||
+        !feed.canLoadMore ||
+        _scrollable == null ||
+        identical(_scheduled, feed)) {
+      return;
+    }
+    _scheduled = feed;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_scheduled, feed)) return;
+      _scheduled = null;
       final scrollable = _scrollable;
-      if (!mounted || scrollable == null || !scrollable.mounted) return;
+      if (!feed.canLoadMore || scrollable == null || !scrollable.mounted) {
+        return;
+      }
       final state = scrollable.findAncestorStateOfType<ScrollableState>();
       if (state?.position case final position?
-          when position.hasContentDimensions) {
-        _check(position, 0, scrollable);
+          when position.hasContentDimensions && position.extentAfter < 600) {
+        unawaited(feed.loadMore());
       }
     });
   }
@@ -430,10 +495,7 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
   bool _check(ScrollMetrics metrics, int depth, BuildContext? context) {
     if (depth != 0 || metrics.axis != Axis.vertical) return false;
     _scrollable = context;
-    final feed = widget.feed;
-    if (feed != null && metrics.extentAfter < 600 && feed.canLoadMore) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => feed.loadMore());
-    }
+    if (metrics.extentAfter < 600) _feedChanged();
     return false;
   }
 

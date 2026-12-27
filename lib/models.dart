@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+
 import 'app_language.dart';
 
 const hongguoSourceId = 'hongguo';
@@ -289,7 +291,27 @@ class Drama {
   }
 }
 
+bool sameDrama(Drama a, Drama b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.source == b.source &&
+        a.sourceId == b.sourceId &&
+        a.title == b.title &&
+        a.description == b.description &&
+        a.cover == b.cover &&
+        a.episodes == b.episodes &&
+        a.category == b.category &&
+        a.vipStatus == b.vipStatus &&
+        a.heat == b.heat &&
+        a.views == b.views &&
+        a.onlineDate == b.onlineDate &&
+        a.score == b.score &&
+        a.releaseStatus == b.releaseStatus &&
+        a.badge == b.badge &&
+        listEquals(a.tags, b.tags);
+
 bool _sameImage(String a, String b) {
+  if (a == b) return true;
   if (a.isEmpty) return false;
   final left = Uri.tryParse(a);
   final right = Uri.tryParse(b);
@@ -510,7 +532,7 @@ class WatchEntry {
     'updatedAt': updatedAt.toIso8601String(),
   };
   factory WatchEntry.fromJson(Map<String, dynamic> json) => WatchEntry(
-    drama: Drama.fromJson(Map<String, dynamic>.from(json['drama'] as Map)),
+    drama: Drama.fromJson(_jsonMap(json['drama'])),
     episode: intValue(json['episode']),
     position: (json['position'] as num?)?.toDouble() ?? 0,
     duration: (json['duration'] as num?)?.toDouble() ?? 0,
@@ -558,6 +580,27 @@ class DownloadJob {
   bool get active => state == 'queued' || state == 'downloading';
   bool get resumable => state == 'paused' || state == 'failed';
   bool get converting => state == 'converting';
+  bool sameSnapshot(DownloadJob other) =>
+      identical(this, other) ||
+      id == other.id &&
+          state == other.state &&
+          progress == other.progress &&
+          bytes == other.bytes &&
+          total == other.total &&
+          revision == other.revision &&
+          created == other.created &&
+          archived == other.archived &&
+          durationMs == other.durationMs &&
+          quality == other.quality &&
+          actualQuality == other.actualQuality &&
+          error == other.error &&
+          danmakuCached == other.danmakuCached &&
+          danmakuCount == other.danmakuCount &&
+          episode.number == other.episode.number &&
+          episode.title == other.episode.title &&
+          sameDrama(drama, other.drama) &&
+          mapEquals(episode.raw, other.episode.raw);
+
   String get stateLabel => switch (state) {
     'queued' => tr('等待下载'),
     'downloading' => tr('正在下载'),
@@ -570,11 +613,8 @@ class DownloadJob {
   };
   factory DownloadJob.fromJson(Map<String, dynamic> value) => DownloadJob(
     id: value['id'] as String? ?? '',
-    drama: Drama.fromJson(Map<String, dynamic>.from(value['drama'] as Map)),
-    episode: Episode(
-      Map<String, dynamic>.from(value['chapter'] as Map),
-      intValue(value['index']),
-    ),
+    drama: Drama.fromJson(_jsonMap(value['drama'])),
+    episode: Episode(_jsonMap(value['chapter']), intValue(value['index'])),
     state: value['state'] as String? ?? 'failed',
     bytes: intValue(value['bytes']),
     total: intValue(value['total']),

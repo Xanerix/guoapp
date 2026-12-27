@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.net.Uri
+import android.net.http.HttpEngine
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,7 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -27,20 +29,28 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.HttpEngineDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -59,6 +69,7 @@ class ExoPlayerBridge(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val instances = SparseArray<ExoPlayerInstance>()
     private var nextId = 1
+    private var codecsRequested = false
     private var surfaceProducerHandlesCrop: Boolean? = null
 
     private fun shouldUseImageReaderSurface(): Boolean {
@@ -76,12 +87,30 @@ class ExoPlayerBridge(
         channel.setMethodCallHandler(::onMethodCall)
     }
 
+    private fun preparePlayback(lowMemory: Boolean) {
+        if (codecsRequested) return
+        codecsRequested = true
+        thread(name = "PlaybackCodecs", isDaemon = true) {
+            MediaCodecUtil.warmDecoderInfoCache(MimeTypes.VIDEO_H264, false, false)
+            MediaCodecUtil.warmDecoderInfoCache(MimeTypes.AUDIO_AAC, false, false)
+            MediaCodecUtil.warmDecoderInfoCache(MimeTypes.VIDEO_H265, false, false)
+            if (Build.VERSION.SDK_INT >= 34 && !lowMemory) {
+                LoopbackHttp.initialize(appContext)
+            }
+        }
+    }
+
     private fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "warmUp" -> {
+                if (!isLowMemoryDevice()) preparePlayback(lowMemory = false)
+                result.success(null)
+            }
             "create" -> {
                 val id = nextId++
                 val software = call.argument<Boolean>("software") == true
                 val lowMemory = call.argument<Boolean>("lowMemory") == true || isLowMemoryDevice()
+                preparePlayback(lowMemory)
                 val useSurfaceView = false
                 val instance = ExoPlayerInstance(
                     id = id,
@@ -145,7 +174,7 @@ class ExoPlayerBridge(
                 result.success(null)
             }
             "stop" -> withInstance(call, result) { instance ->
-                instance.stop()
+                instance.stop(replacing = call.argument<Boolean>("replacing") == true)
                 result.success(null)
             }
             "seek" -> withInstance(call, result) { instance ->
@@ -280,9 +309,12 @@ private class ExoPlayerInstance(
     private var lastSpeedAt = SystemClock.elapsedRealtime()
     private var lastSpeedBps = 0L
 
+    private val loadControl = PlaybackLoadControl(lowMemory)
     private val transferListener = object : TransferListener {
         override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
-        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            loadControl.transferAtMs = if (isNetwork) SystemClock.elapsedRealtime() else C.TIME_UNSET
+        }
         override fun onBytesTransferred(
             source: DataSource,
             dataSpec: DataSpec,
@@ -296,14 +328,7 @@ private class ExoPlayerInstance(
         override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
     }
 
-    private val httpFactory = DefaultHttpDataSource.Factory()
-        .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(15_000)
-        .setReadTimeoutMs(20_000)
-        .setTransferListener(transferListener)
-
-    private val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        .setTransferListener(transferListener)
+    private val defaultSources = sourceFactory(emptyMap())
 
     private val player: ExoPlayer
     private var activeSurface: Surface? = null
@@ -362,21 +387,9 @@ private class ExoPlayerInstance(
         if (software) {
             renderersFactory.setMediaCodecSelector(SoftwarePreferredCodecSelector)
         }
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                if (lowMemory) 8_000 else 15_000,
-                if (lowMemory) 20_000 else 35_000,
-                500,
-                1_500,
-            )
-            .setTargetBufferBytes(if (lowMemory) 12 * 1024 * 1024 else 32 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .setBackBuffer(if (lowMemory) 5_000 else 10_000, true)
-            .build()
-
         player = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(defaultSources)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
 
@@ -393,7 +406,6 @@ private class ExoPlayerInstance(
 
     fun open(url: String, headers: Map<String, String>, startMs: Long, play: Boolean, tag: String?) {
         if (disposed) return
-        applyHeaders(headers)
         resetVideoTrackState()
         surfaceHost?.resetCrop()
         lastPositionMs = -1L
@@ -405,10 +417,10 @@ private class ExoPlayerInstance(
         currentTag = tag
         nextTag = null
         nextStartMs = 0L
-        val item = buildMediaItem(url, tag)
-        player.setMediaItem(item, startMs)
+        player.setMediaSource(mediaSource(url, headers, tag), startMs)
         player.playWhenReady = play
         player.prepare()
+        handler.removeCallbacks(stopIdle)
         emit(
             id,
             hashMapOf(
@@ -426,7 +438,6 @@ private class ExoPlayerInstance(
 
     fun setNext(url: String, headers: Map<String, String>, tag: String?, startMs: Long) {
         if (disposed || player.mediaItemCount == 0) return
-        applyHeaders(headers)
         nextTag = tag
         nextStartMs = startMs.coerceAtLeast(0L)
         val currentIndex = player.currentMediaItemIndex
@@ -434,7 +445,7 @@ private class ExoPlayerInstance(
         while (player.mediaItemCount > nextIndex) {
             player.removeMediaItem(player.mediaItemCount - 1)
         }
-        player.addMediaItem(buildMediaItem(url, tag))
+        player.addMediaSource(mediaSource(url, headers, tag))
     }
 
     fun clearNext() {
@@ -492,11 +503,21 @@ private class ExoPlayerInstance(
         }
     }
 
-    fun stop() {
+    private val stopIdle = Runnable {
+        if (!disposed && player.mediaItemCount == 0) player.stop()
+    }
+
+    fun stop(replacing: Boolean = false) {
         if (disposed) return
         handler.removeCallbacks(progressPoller)
+        handler.removeCallbacks(stopIdle)
         resetVideoTrackState()
-        player.stop()
+        val state = player.playbackState
+        if (replacing && !lowMemory && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)) {
+            handler.postDelayed(stopIdle, 1_000L)
+        } else {
+            player.stop()
+        }
         player.clearMediaItems()
         currentTag = null
         nextTag = null
@@ -592,10 +613,12 @@ private class ExoPlayerInstance(
         )
     }
 
-    private fun applyHeaders(headers: Map<String, String>) {
-        if (headers.isEmpty()) return
-        val filtered = LinkedHashMap<String, String>()
+    private fun sourceFactory(
+        headers: Map<String, String>,
+        loopbackMp4: Boolean = false,
+    ): DefaultMediaSourceFactory {
         var userAgent: String? = null
+        val filtered = LinkedHashMap<String, String>()
         for ((key, value) in headers) {
             if (value.isEmpty()) continue
             if (key.equals("User-Agent", ignoreCase = true)) {
@@ -604,21 +627,36 @@ private class ExoPlayerInstance(
                 filtered[key] = value
             }
         }
-        if (userAgent != null) {
-            httpFactory.setUserAgent(userAgent)
+        val engine = if (loopbackMp4 && Build.VERSION.SDK_INT >= 34) {
+            LoopbackHttp.factory(userAgent)
+        } else {
+            null
         }
-        if (filtered.isNotEmpty()) {
-            httpFactory.setDefaultRequestProperties(filtered)
-        }
+        val http = engine ?: DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent(userAgent)
+        if (filtered.isNotEmpty()) http.setDefaultRequestProperties(filtered)
+        val dataSources = DefaultDataSource.Factory(context, http)
+            .setTransferListener(transferListener)
+        return DefaultMediaSourceFactory(dataSources)
     }
 
-    private fun buildMediaItem(url: String, tag: String?): MediaItem {
+    private fun mediaSource(url: String, headers: Map<String, String>, tag: String?): MediaSource {
         val uri = if (url.startsWith("/")) Uri.fromFile(File(url)) else Uri.parse(url)
         val builder = MediaItem.Builder().setUri(uri)
         if (!tag.isNullOrEmpty()) {
             builder.setMediaId(tag)
         }
-        return builder.build()
+        val loopbackMp4 = !lowMemory && uri.scheme == "http" && uri.host == "127.0.0.1" &&
+            uri.lastPathSegment?.endsWith(".mp4", ignoreCase = true) == true
+        val sources = if (headers.isEmpty() && !loopbackMp4) {
+            defaultSources
+        } else {
+            sourceFactory(headers, loopbackMp4)
+        }
+        return sources.createMediaSource(builder.build())
     }
 
     private fun shouldPollProgress(): Boolean {
@@ -760,6 +798,10 @@ private class ExoPlayerInstance(
         lastVideoWidth = width
         lastVideoHeight = height
         lastVideoRotation = rotation
+        sendVideoSize(width, height, rotation)
+    }
+
+    private fun sendVideoSize(width: Int, height: Int, rotation: Int) {
         emit(
             id,
             hashMapOf(
@@ -771,10 +813,21 @@ private class ExoPlayerInstance(
         )
     }
 
+    private fun sendPreopenLayout(tracks: Tracks) {
+        if (player.playWhenReady || lastVideoWidth != 0) return
+        val selected = tracks.groups.singleOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return
+        if (selected.length != 1) return
+        val format = selected.getTrackFormat(0)
+        if (format.width <= 0 || format.height <= 0 || format.rotationDegrees != 0 ||
+            format.pixelWidthHeightRatio != 1f || format.sampleMimeType?.startsWith("video/") != true
+        ) return
+        sendVideoSize(format.width, format.height, 0)
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (disposed) return
         val buffering = playbackState == Player.STATE_BUFFERING
-        val completed = playbackState == Player.STATE_ENDED
+        val completed = playbackState == Player.STATE_ENDED && player.mediaItemCount > 0
         emitProgress(force = true)
         emit(
             id,
@@ -863,7 +916,12 @@ private class ExoPlayerInstance(
                 "hasAudio" to hasAudio,
             ),
         )
-        emitVideoSize(player.videoSize)
+        val size = player.videoSize
+        if (size.width > 0 && size.height > 0) {
+            emitVideoSize(size)
+        } else if (hasPlayableVideo) {
+            sendPreopenLayout(tracks)
+        }
         updateFirstFrameWatchdog()
     }
 
@@ -964,12 +1022,73 @@ private class ExoPlayerInstance(
         if (disposed) return
         disposed = true
         handler.removeCallbacks(progressPoller)
+        handler.removeCallbacks(stopIdle)
         cancelFirstFrameWatchdog()
         player.removeListener(this)
         activeSurface = null
         player.clearVideoSurface()
         player.release()
         surfaceHost?.release()
+    }
+}
+
+@RequiresApi(34)
+@OptIn(UnstableApi::class)
+private object LoopbackHttp {
+    private val callbacks = Executors.newSingleThreadExecutor()
+    @Volatile private var engine: HttpEngine? = null
+
+    @Synchronized
+    fun initialize(context: Context) {
+        if (engine != null) return
+        engine = try {
+            HttpEngine.Builder(context).build()
+        } catch (_: RuntimeException) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
+    fun factory(userAgent: String?): HttpDataSource.Factory? {
+        val available = engine ?: return null
+        return HttpEngineDataSource.Factory(available, callbacks)
+            .setConnectionTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent(userAgent)
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class PlaybackLoadControl(
+    lowMemory: Boolean,
+    minMs: Int = if (lowMemory) 8_000 else 15_000,
+    maxMs: Int = if (lowMemory) 20_000 else 35_000,
+    startMs: Int = 250,
+    resumeMs: Int = 1_500,
+) : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    minMs, minMs, maxMs, maxMs,
+    startMs, startMs, resumeMs, resumeMs,
+    (if (lowMemory) 12 else 32) * 1024 * 1024,
+    false, false,
+    if (lowMemory) 5_000 else 10_000,
+    true, emptyMap(),
+) {
+    @Volatile var transferAtMs = C.TIME_UNSET
+    private val policy = PlaybackBufferPolicy()
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        val defaultReady = super.shouldStartPlayback(parameters)
+        val transfer = transferAtMs
+        if (parameters.targetLiveOffsetUs != C.TIME_UNSET || transfer == C.TIME_UNSET) return defaultReady
+        val now = SystemClock.elapsedRealtime()
+        val bufferedMs = (parameters.bufferedDurationUs / (1000.0 * parameters.playbackSpeed)).toLong()
+        return if (parameters.rebuffering) {
+            defaultReady || policy.canResume(now, parameters.lastRebufferRealtimeMs, bufferedMs)
+        } else {
+            policy.canStart(defaultReady, parameters.playbackPositionUs, now - transfer, bufferedMs)
+        }
     }
 }
 

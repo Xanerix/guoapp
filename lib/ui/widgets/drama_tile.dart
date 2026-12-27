@@ -53,6 +53,7 @@ class _PosterButtonState extends State<_PosterButton> {
   bool _focused = false;
   bool _hovered = false;
   bool _pressed = false;
+  bool _showFeedback = false;
   bool _mouseDown = false;
 
   @override
@@ -89,18 +90,27 @@ class _PosterButtonState extends State<_PosterButton> {
         fit: StackFit.expand,
         children: [
           widget.cover,
-          IgnorePointer(
-            child: AnimatedContainer(
-              duration: feedbackDuration,
-              curve: Motion.standard,
-              decoration: ShapeDecoration(
-                shape: smoothShape(_coverRadius),
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: layer),
+          if (_showFeedback)
+            IgnorePointer(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.0, end: layer),
+                duration: feedbackDuration,
+                curve: Motion.standard,
+                onEnd: () {
+                  if (mounted && !_pressed && !_hovered) {
+                    setState(() => _showFeedback = false);
+                  }
+                },
+                builder: (context, alpha, _) => DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: smoothShape(_coverRadius),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withValues(alpha: alpha),
+                  ),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -127,10 +137,18 @@ class _PosterButtonState extends State<_PosterButton> {
         if (_focused != focused) setState(() => _focused = focused);
       },
       onHover: (hovered) {
-        if (_hovered != hovered) setState(() => _hovered = hovered);
+        if (_hovered == hovered) return;
+        setState(() {
+          _hovered = hovered;
+          if (hovered) _showFeedback = true;
+        });
       },
       onHighlightChanged: (pressed) {
-        if (_pressed != pressed) setState(() => _pressed = pressed);
+        if (_pressed == pressed) return;
+        setState(() {
+          _pressed = pressed;
+          if (pressed) _showFeedback = true;
+        });
       },
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       splashFactory: NoSplash.splashFactory,

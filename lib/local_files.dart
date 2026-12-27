@@ -1,9 +1,28 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:path/path.dart' as path;
 
 import 'app_language.dart';
 
-import 'package:path/path.dart' as path;
+final _jsonBytes = json.fuse(utf8);
+
+abstract interface class LocalDocument {
+  Object toJson();
+  FutureOr<List<int>> encode();
+}
+
+typedef LocalDecoder = Object? Function(Object? value);
+
+Object? _decodeFile(List<int> bytes, LocalDecoder? decode) {
+  final json = _jsonBytes.decode(bytes);
+  return decode == null ? json : decode(json);
+}
+
+Future<Object?> _decodeLargeFile(List<int> bytes, LocalDecoder? decode) =>
+    Isolate.run(() => _decodeFile(bytes, decode));
 
 class LocalFiles {
   LocalFiles(this.root);
@@ -11,6 +30,7 @@ class LocalFiles {
   static const marker = 'users.json';
 
   final Directory root;
+  final _damaged = <String>{};
 
   Directory get _staging => Directory('${root.path}.new');
   Directory get _retired => Directory('${root.path}.old');
@@ -51,7 +71,7 @@ class LocalFiles {
     return _complete(root);
   }
 
-  Future<Object?> read(String name) async {
+  Future<Object?> read(String name, {LocalDecoder? decode}) async {
     final file = _file(root, name);
     final backup = File('${file.path}.bak');
     var found = false;
@@ -60,8 +80,13 @@ class LocalFiles {
       found = true;
       final bytes = await load(candidate);
       try {
-        return jsonDecode(utf8.decode(bytes));
+        final value = bytes.length < 96 * 1024
+            ? _decodeFile(bytes, decode)
+            : await _decodeLargeFile(bytes, decode);
+        if (candidate == file) _damaged.remove(file.path);
+        return value;
       } on FormatException {
+        if (candidate == file) _damaged.add(file.path);
         continue;
       }
     }
@@ -76,14 +101,13 @@ class LocalFiles {
         await candidate.rename('${candidate.path}.corrupt');
       }
     }
+    _damaged.remove(file.path);
   }
 
   Future<List<int>> load(File file) => file.readAsBytes();
 
-  bool _flushOnWrite = true;
-
-  Future<void> persist(File file, String content, {bool flush = true}) =>
-      file.writeAsString(content, flush: flush);
+  Future<void> persist(File file, List<int> content, {bool flush = true}) =>
+      file.writeAsBytes(content, flush: flush);
 
   Future<void> _write(
     Directory directory,
@@ -94,23 +118,20 @@ class LocalFiles {
     final file = _file(directory, name);
     await file.parent.create(recursive: true);
     final temp = File('${file.path}.tmp');
-    await persist(temp, jsonEncode(value), flush: flush);
-    if (await file.exists()) await file.rename('${file.path}.bak');
-    await temp.rename(file.path);
-  }
-
-  Future<void> write(String name, Object? value) =>
-      _write(root, name, value, flush: _flushOnWrite);
-
-  Future<void> writeUnflushed(String name, Object? value) {
-    final previous = _flushOnWrite;
-    _flushOnWrite = false;
-    try {
-      return write(name, value);
-    } finally {
-      _flushOnWrite = previous;
+    final bytes = value is LocalDocument
+        ? await value.encode()
+        : _jsonBytes.encode(value);
+    await persist(temp, bytes, flush: flush);
+    if (await file.exists()) {
+      final suffix = _damaged.contains(file.path) ? 'corrupt' : 'bak';
+      await file.rename('${file.path}.$suffix');
     }
+    await temp.rename(file.path);
+    _damaged.remove(file.path);
   }
+
+  Future<void> write(String name, Object? value, {bool flush = true}) =>
+      _write(root, name, value, flush: flush);
 
   Future<void> replaceAll(Map<String, Object?> files) async {
     if (await _staging.exists()) await _staging.delete(recursive: true);
@@ -121,12 +142,14 @@ class LocalFiles {
     if (await _retired.exists()) await _retired.delete(recursive: true);
     if (await root.exists()) await root.rename(_retired.path);
     await _staging.rename(root.path);
+    _damaged.clear();
     await _retired.delete(recursive: true).catchError((Object _) => _retired);
   }
 
   Future<void> remove(String directory) async {
     final target = Directory(path.join(root.path, directory));
     if (await target.exists()) await target.delete(recursive: true);
+    _damaged.removeWhere((name) => path.isWithin(target.path, name));
   }
 
   Future<Map<String, String>> dump() async {

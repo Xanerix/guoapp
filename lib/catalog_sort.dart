@@ -1,38 +1,104 @@
+import 'dart:async';
+import 'dart:isolate';
+
 import 'package:lpinyin/lpinyin.dart';
 
-String _foldSearchText(String text) => String.fromCharCodes(
-  text.runes.map(
-    (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
-  ),
-).toLowerCase();
-
+final _fullWidth = RegExp(r'[\uff01-\uff5e]');
 final _tagSpaces = RegExp(r'\s+');
+final _separators = RegExp(
+  r'[\s\u3000，。！？、：；·「」『』（）【】《》“”‘’.,!?:;\-_/()\[\]{}]+',
+);
+
+String _foldSearchText(String text) {
+  if (!_fullWidth.hasMatch(text)) return text.toLowerCase();
+  return String.fromCharCodes(
+    text.runes.map(
+      (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
+    ),
+  ).toLowerCase();
+}
 
 String normalizedTagText(String text) {
   final value = _foldSearchText(text).replaceAll(_tagSpaces, '');
-  return _stripSeparators(value).isEmpty ? '' : value;
+  return value.isEmpty || _separators.matchAsPrefix(value)?.end == value.length
+      ? ''
+      : value;
 }
 
 String normalizedSearchText(String text) =>
-    _stripSeparators(_foldSearchText(text));
+    _foldSearchText(text).replaceAll(_separators, '');
 
-String _stripSeparators(String value) {
-  return value.replaceAll(
-    RegExp(r'[\s\u3000，。！？、：；·「」『』（）【】《》“”‘’.,!?:;\-_/()\[\]{}]+'),
-    '',
-  );
+class _Title {
+  _Title(String title) : text = normalizedSearchText(title);
+
+  final String text;
+  late final String initials = _initials();
+
+  String _initials() {
+    try {
+      return PinyinHelper.getShortPinyin(text).toLowerCase();
+    } on PinyinException {
+      return '';
+    }
+  }
+
+  bool matches(String term, bool checkInitials) =>
+      text.contains(term) || checkInitials && initials.contains(term);
+}
+
+Future<Map<String, _Title>> _prepareTitles(List<String> titles) => Isolate.run(
+  () => {for (final title in titles) title: _Title(title)..initials},
+);
+
+class TitleSearchIndex<T> {
+  TitleSearchIndex(this._names);
+  final Iterable<String> Function(List<T>) _names;
+  List<T>? _library;
+  var _titles = <String, _Title>{};
+
+  void _replace(List<T> library) {
+    final previous = _titles;
+    _library = library;
+    final current = _titles = <String, _Title>{};
+    if (library.length < 256 && previous.isEmpty) return;
+    final missing = <String>[];
+    for (final title in _names(library)) {
+      final cached = previous[title];
+      if (cached != null) {
+        current[title] = cached;
+      } else {
+        missing.add(title);
+      }
+    }
+    if (missing.length >= 256) {
+      unawaited(_warm(current, missing));
+    }
+  }
+
+  Future<void> _warm(Map<String, _Title> index, List<String> titles) async {
+    await Future<void>.delayed(Duration.zero);
+    if (!identical(index, _titles)) return;
+    try {
+      final prepared = await _prepareTitles(titles);
+      if (identical(index, _titles)) index.addAll(prepared);
+    } catch (_) {}
+  }
+
+  bool Function(String) matcher(List<T> library, String query) {
+    if (!identical(library, _library)) _replace(library);
+    final term = normalizedSearchText(query);
+    if (term.isEmpty) return (_) => true;
+    final checkInitials = !ChineseHelper.containsChinese(term);
+    final index = _titles;
+    return (title) =>
+        (index[title] ??= _Title(title)).matches(term, checkInitials);
+  }
 }
 
 bool matchesTitle(String title, String query) {
   final term = normalizedSearchText(query);
-  if (term.isEmpty) return true;
-  final text = normalizedSearchText(title);
-  if (text.contains(term)) return true;
-  try {
-    return PinyinHelper.getShortPinyin(text).toLowerCase().contains(term);
-  } on PinyinException {
-    return false;
-  }
+  return term.isEmpty ||
+      _Title(title).matches(term, !ChineseHelper.containsChinese(term));
 }
 
 int _seasonNumber(String label) {

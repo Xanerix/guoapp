@@ -12,6 +12,7 @@ class _QueueRepository extends FakeRepository {
   _QueueRepository(this.first, this.second);
   final PlaybackPlan first, second;
   int preloadCalls = 0;
+  bool? queueManagedPreload;
   final diagnostics = <String>[];
 
   @override
@@ -27,8 +28,10 @@ class _QueueRepository extends FakeRepository {
     Episode episode, {
     int quality = 0,
     bool online = false,
+    bool queueManaged = false,
   }) async {
     preloadCalls++;
+    queueManagedPreload = queueManaged;
     return second;
   }
 
@@ -270,6 +273,7 @@ void main() {
         lessThan(const Duration(seconds: 3)),
       );
       expect(repository.preloadCalls, 1);
+      expect(repository.queueManagedPreload, isFalse);
       expect(
         repository.diagnostics.any(
           (line) => line.contains('prefetched_bytes=4096'),

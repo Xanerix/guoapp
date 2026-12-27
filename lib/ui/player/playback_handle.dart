@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -61,6 +62,14 @@ Player _exoPlayer({required bool software, required bool lowMemory}) {
 }
 
 class PlaybackHandle {
+  static bool _usesExoPlayer(PlaybackPreferences preferences) =>
+      Platform.isAndroid &&
+      preferences.androidEngine == AndroidPlayerEngine.exoplayer;
+
+  static void warmUp(PlaybackPreferences preferences) {
+    if (_usesExoPlayer(preferences)) unawaited(AndroidExoPlayer.warmUp());
+  }
+
   PlaybackHandle({
     required AppRepository repository,
     required LocalStore store,
@@ -73,11 +82,9 @@ class PlaybackHandle {
   }) {
     final preferences = store.playbackPreferences;
     final decoder = preferences.televisionDecoder;
-    final useExoPlayer =
-        Platform.isAndroid &&
-        preferences.androidEngine == AndroidPlayerEngine.exoplayer;
     final Player main;
     final Player? standby;
+    final useExoPlayer = _usesExoPlayer(preferences);
     if (useExoPlayer) {
       main = _exoPlayer(
         software: decoder == TelevisionDecoder.software,

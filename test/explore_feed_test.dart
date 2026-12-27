@@ -44,6 +44,13 @@ void main() {
     expect(explore.recommending, isTrue);
     expect(explore.featured?.title, '推荐剧一');
     expect(_titles(explore), ['推荐剧二', '推荐剧三']);
+    final tail = explore.items;
+    expect(explore.items, same(tail));
+    explore.feed!.update(drama('new', title: '无关更新'));
+    expect(explore.items, same(tail));
+    explore.feed!.update(drama('r2', title: '新标题'));
+    expect(explore.items.first.title, '新标题');
+    expect(tail.first.title, '推荐剧二');
   });
 
   test('recent watching takes the lead on the first tab only', () async {

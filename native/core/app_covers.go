@@ -754,17 +754,13 @@ func (cache *nativeCoverCache) download(ctx context.Context, source, address, re
 		response.Body.Close()
 		return nil, fmt.Errorf("海报请求失败：HTTP %d", response.StatusCode)
 	}
-	if response.ContentLength > nativeCoverMaxBytes {
-		response.Body.Close()
+	data, err := readMediaBody(response.Body, response.ContentLength, nativeCoverMaxBytes)
+	response.Body.Close()
+	if errors.Is(err, errBodyTooLarge) {
 		return nil, errors.New("海报文件过大")
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, nativeCoverMaxBytes+1))
-	response.Body.Close()
 	if err != nil {
 		return nil, err
-	}
-	if len(data) > nativeCoverMaxBytes {
-		return nil, errors.New("海报文件过大")
 	}
 	if nativeIsCoverImage(data) {
 		return data, nil

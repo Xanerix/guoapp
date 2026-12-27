@@ -16,16 +16,17 @@ class CoverRequest {
     if (_cancelled || _result.isCompleted) return;
     _cancelled = true;
     _delay?.cancel();
+    CoverLoader._waiting.remove(this);
   }
 
   void _run() {
     CoverLoader._running++;
-    _start()
-        .then(_result.complete, onError: _result.completeError)
-        .whenComplete(() {
-          CoverLoader._running--;
-          CoverLoader._drain();
-        });
+    Future<CoverAsset>.sync(
+      _start,
+    ).then(_result.complete, onError: _result.completeError).whenComplete(() {
+      CoverLoader._running--;
+      CoverLoader._drain();
+    });
   }
 }
 

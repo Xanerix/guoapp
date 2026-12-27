@@ -1,5 +1,6 @@
 import 'package:duanju_app/download_overview.dart';
 import 'package:duanju_app/local_store.dart';
+import 'package:duanju_app/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -17,6 +18,61 @@ DownloadOverview _watch(FakeRepository repository, LocalStore store) {
 void main() {
   final first = drama('a', title: '剧甲');
   final second = drama('b', title: '剧乙');
+
+  test(
+    'groups refresh on metadata changes and retain unchanged results',
+    () async {
+      DownloadJob row({
+        bool archived = false,
+        int duration = 0,
+        String title = '第1集',
+      }) => DownloadJob(
+        id: 'a',
+        drama: first,
+        episode: Episode({'title': title}, 1),
+        state: 'completed',
+        archived: archived,
+        durationMs: duration,
+      );
+      final repository = FakeRepository()..jobs = [row()];
+      final overview = _watch(repository, await openStore());
+      await overview.refresh();
+      final groups = overview.groups;
+      repository.jobs = [row()];
+      await overview.refresh();
+      expect(overview.groups, same(groups));
+      repository.jobs = [row(archived: true)];
+      await overview.refresh();
+      expect(overview.groups.single.episodes.single.archived, isTrue);
+      repository.jobs = [row(archived: true, duration: 2000)];
+      await overview.refresh();
+      expect(overview.groups.single.episodes.single.durationMs, 2000);
+      repository.jobs = [row(archived: true, duration: 2000, title: '序章')];
+      await overview.refresh();
+      expect(overview.groups.single.episodes.single.episode.title, '序章');
+      expect(overview.counts, (pending: 0, downloaded: 1));
+    },
+  );
+
+  test('current prioritizes downloading and excludes conversion', () async {
+    final data = FakeRepository()
+      ..jobs = [
+        downloadJob(first, 1, state: 'converting'),
+        downloadJob(first, 2, state: 'queued'),
+        downloadJob(first, 3, state: 'downloading'),
+        downloadJob(second, 1, state: 'removing'),
+      ];
+    final overview = _watch(data, await openStore());
+    await overview.refresh();
+    expect(overview.active, 3);
+    expect(overview.current?.episode.number, 3);
+    expect(overview.pending, hasLength(3));
+    data.jobs = [data.jobs!.first];
+    await overview.refresh();
+    expect(overview.current, isNull);
+    expect(overview.active, 1);
+    expect(overview.polling, isTrue);
+  });
 
   test('summarizes running and finished jobs', () async {
     final repository = FakeRepository()

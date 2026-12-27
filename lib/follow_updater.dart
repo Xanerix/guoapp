@@ -64,6 +64,7 @@ class FollowUpdater extends ChangeNotifier {
   Timer? _timer;
   Timer? _pendingTrigger;
   Set<String> _seenFavoriteIds = const {};
+  List<Drama>? _seenFavorites;
   bool _listening = false;
   Future<void>? _backgroundTask;
   Future<FollowRefreshResult>? _manualTask;
@@ -86,7 +87,8 @@ class FollowUpdater extends ChangeNotifier {
     if (_timer != null || !repository.supportsSourceManagement || !_valid) {
       return;
     }
-    _seenFavoriteIds = {for (final drama in store.favorites) drama.id};
+    final favorites = _seenFavorites = store.favorites;
+    _seenFavoriteIds = {for (final drama in favorites) drama.id};
     store.addListener(_onStoreChanged);
     _listening = true;
     _timer = Timer(startDelay, () {
@@ -121,6 +123,8 @@ class FollowUpdater extends ChangeNotifier {
   void _onStoreChanged() {
     if (!_valid) return;
     final current = store.favorites;
+    if (identical(current, _seenFavorites)) return;
+    _seenFavorites = current;
     final ids = {for (final drama in current) drama.id};
     final addedUnseeded = current.any((drama) {
       if (_seenFavoriteIds.contains(drama.id) ||
@@ -173,41 +177,6 @@ class FollowUpdater extends ChangeNotifier {
     return !now.isBefore(checkedAt.add(seasonRecheck));
   }
 
-  Map<String, String> _seriesRoots(List<Drama> follows) {
-    final parent = <String, String>{for (final drama in follows) drama.id: drama.id};
-    String find(String id) {
-      final p = parent[id] ?? id;
-      if (p == id) return id;
-      final root = find(p);
-      parent[id] = root;
-      return root;
-    }
-
-    void union(String a, String b) {
-      final ra = find(a);
-      final rb = find(b);
-      if (ra != rb) parent[rb] = ra;
-    }
-
-    for (final drama in follows) {
-      final catalog = store.following(drama.id)?.seriesCatalog ?? const [];
-      if (catalog.length < 2) continue;
-      final sameSource = [
-        for (final entry in catalog)
-          if (entry.id.startsWith('${drama.source}:')) entry,
-      ];
-      if (sameSource.length < 2 ||
-          !sameSource.any((entry) => entry.id == drama.id)) {
-        continue;
-      }
-      for (final entry in sameSource) {
-        parent.putIfAbsent(entry.id, () => entry.id);
-        union(drama.id, entry.id);
-      }
-    }
-    return {for (final drama in follows) drama.id: find(drama.id)};
-  }
-
   List<_FollowTask> _plan(
     Map<String, FollowCheck> checks, {
     required bool force,
@@ -216,7 +185,7 @@ class FollowUpdater extends ChangeNotifier {
     final now = _clock();
     final never = DateTime.fromMillisecondsSinceEpoch(_never);
     final follows = store.favorites;
-    final roots = _seriesRoots(follows);
+    late final series = FollowSeriesIndex(follows, store.following);
 
     DateTime oldest(Drama drama, bool detail, bool seasons) {
       final check = checks[drama.id];
@@ -271,7 +240,7 @@ class FollowUpdater extends ChangeNotifier {
       var needSeasons = item.seasons;
       List<Drama> siblings = const [];
       if (needSeasons) {
-        final root = roots[item.drama.id] ?? item.drama.id;
+        final root = series.rootOf(item.drama.id);
         final existing = seasonOwner[root];
         if (existing != null) {
           existing.add(item.drama);
@@ -322,26 +291,20 @@ class FollowUpdater extends ChangeNotifier {
             (source == null || source.isEmpty || drama.source == source))
           drama,
     ];
-    final entries = groupFollowedDramas(
-      follows,
-      stateOf: store.following,
-      watchOf: store.watched,
-    );
-    var updated = 0;
-    for (final entry in entries) {
-      final hasNew = entry.followedDramas.any((drama) {
-        final prev = before[drama.id];
-        final curr = after[drama.id];
-        if (curr == null) return false;
-        if (prev == null) {
-          return curr.newEpisodes > 0 || curr.unreadSeasons.isNotEmpty;
-        }
-        return curr.newEpisodes > prev.newEpisodes ||
-            curr.unreadSeasons.any((id) => !prev.unreadSeasons.contains(id));
-      });
-      if (hasNew) updated++;
+    late final series = FollowSeriesIndex(follows, store.following);
+    final updated = <String>{};
+    for (final drama in follows) {
+      final prev = before[drama.id];
+      final curr = after[drama.id];
+      if (curr == null) continue;
+      final hasNew =
+          curr.newEpisodes > (prev?.newEpisodes ?? 0) ||
+          curr.unreadSeasons.any(
+            (id) => prev == null || !prev.unreadSeasons.contains(id),
+          );
+      if (hasNew) updated.add(series.rootOf(drama.id));
     }
-    return updated;
+    return updated.length;
   }
 
   Future<({int checked, int failed, bool cancelled})> _execute(

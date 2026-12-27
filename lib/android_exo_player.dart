@@ -33,6 +33,19 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
   static const _channel = MethodChannel('duanju/exoplayer');
   static final _instances = <int, AndroidExoPlayer>{};
   static var _handlerBound = false;
+  static bool _warmUpRequested = false;
+
+  static Future<void> warmUp() async {
+    if (_warmUpRequested || _instances.isNotEmpty) return;
+    _warmUpRequested = true;
+    try {
+      await _channel.invokeMethod<void>('warmUp');
+    } on PlatformException {
+      _warmUpRequested = false;
+    } on MissingPluginException {
+      _warmUpRequested = false;
+    }
+  }
 
   static void _ensureHandler() {
     if (_handlerBound) return;
@@ -416,10 +429,13 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
   Future<void> playOrPause() => state.playing ? pause() : play();
 
   @override
-  Future<void> stop() async {
+  Future<void> stop({bool replacing = false}) async {
     final id = await _requireId();
     if (id == null) return;
-    await _channel.invokeMethod<void>('stop', {'id': id});
+    await _channel.invokeMethod<void>('stop', {
+      'id': id,
+      'replacing': replacing,
+    });
   }
 
   @override

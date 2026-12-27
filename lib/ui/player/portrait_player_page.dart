@@ -10,6 +10,7 @@ import '../../desktop_player_bindings.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
+import '../../playback_seek_preview.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
@@ -74,10 +75,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   int _sheets = 0;
   bool _lockArmed = false;
   int _heldIndex = -1;
-  bool _dragging = false;
-  double? _seekValue;
-  double? _seekTarget;
-  Timer? _seekTimer;
+  late final _seek = PlaybackSeekPreview(() => _session);
   Timer? _idleTimer;
   bool _idle = false;
   bool _quietSwitch = false;
@@ -132,7 +130,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       unawaited(subscription.cancel());
     }
     _hintTimer?.cancel();
-    _seekTimer?.cancel();
+    _seek.dispose();
     _idleTimer?.cancel();
     if (_immersive) {
       unawaited(
@@ -150,6 +148,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       _session.setForeground(playerVisible(state));
 
   void _bind() {
+    _seek.syncSource();
     final player = _session.player;
     if (identical(player, _bound)) return;
     _bound = player;
@@ -158,14 +157,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     }
     _subscriptions.clear();
     final stream = player.stream;
-    _subscriptions.add(
-      stream.position.listen((position) {
-        final target = _seekTarget;
-        if (target != null && (position.inMilliseconds - target).abs() < 1000) {
-          _endSeek();
-        }
-      }),
-    );
     for (final changes in [stream.duration, stream.buffering, stream.playing]) {
       _subscriptions.add(changes.listen((_) => _refresh()));
     }
@@ -195,7 +186,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       !_session.locked &&
       (!_session.store.playbackPreferences.autoHideControls ||
           !_idle ||
-          _dragging ||
+          _seek.dragging ||
           _session.paused ||
           _session.error != null ||
           _session.loading && !_quietSwitch);
@@ -254,12 +245,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       }
     }
     if (mounted) setState(() {});
-  }
-
-  void _endSeek() {
-    _seekTimer?.cancel();
-    _seekTarget = null;
-    _seekValue = null;
   }
 
   void _say(String text) {
@@ -798,13 +783,16 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           left: left,
           right: right,
           bottom: bottom + 140,
-          child: FadePresence(
-            scaleFrom: .9,
-            child: _dragging
-                ? IgnorePointer(
-                    child: Center(child: _seekBubble(_seekValue ?? 0)),
-                  )
-                : null,
+          child: ListenableBuilder(
+            listenable: _seek,
+            builder: (context, _) => FadePresence(
+              scaleFrom: .9,
+              child: _seek.dragging
+                  ? IgnorePointer(
+                      child: Center(child: _seekBubble(_seek.value!)),
+                    )
+                  : null,
+            ),
           ),
         ),
         Positioned(
@@ -1007,6 +995,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     child: PlaybackProgressBuilder(
       player: _session.player,
       active: _chromeShown,
+      preview: _seek,
       builder: _progressBar,
     ),
   );
@@ -1019,9 +1008,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     final max = duration.inMilliseconds > 0
         ? duration.inMilliseconds.toDouble()
         : 1.0;
-    final position = (_seekValue ?? state.position.inMilliseconds.toDouble())
+    final position = (_seek.value ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, max);
-    final dragging = _dragging;
+    final dragging = _seek.dragging;
     final colors = Theme.of(context).colorScheme;
     final skip = skipTrackFractions(session.skipRange, duration);
     return SliderTheme(
@@ -1054,31 +1043,14 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
               formatClock(Duration(milliseconds: value.round())),
           onChangeStart: seekable
               ? (value) {
-                  _seekTimer?.cancel();
-                  _seekTarget = null;
-                  setState(() {
-                    _dragging = true;
-                    _seekValue = value;
-                  });
+                  _idleTimer?.cancel();
+                  _seek.begin(value);
                 }
               : null,
-          onChanged: seekable
-              ? (value) => setState(() => _seekValue = value)
-              : null,
+          onChanged: seekable ? _seek.update : null,
           onChangeEnd: (value) {
-            _dragging = false;
-            _wake();
-            if (seekable) {
-              _seekTarget = value;
-              _seekTimer?.cancel();
-              _seekTimer = Timer(const Duration(seconds: 2), () {
-                if (mounted) setState(_endSeek);
-              });
-              unawaited(session.seekTo(Duration(milliseconds: value.round())));
-              setState(() {});
-            } else {
-              setState(_endSeek);
-            }
+            _seek.finish(value);
+            setState(_wake);
           },
         ),
       ),

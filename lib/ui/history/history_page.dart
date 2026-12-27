@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
+import '../../catalog_sort.dart';
 import '../../header_preferences.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -43,6 +44,9 @@ class HistoryPage extends StatefulWidget {
 
 class _HistoryPageState extends State<HistoryPage> {
   final _query = TextEditingController();
+  final _titleIndex = TitleSearchIndex<WatchEntry>(
+    (history) => history.map((entry) => entry.drama.title),
+  );
   final _firstPoster = FocusNode();
   final _editButton = FocusNode();
   final _searchField = FocusNode();
@@ -143,12 +147,15 @@ class _HistoryPageState extends State<HistoryPage> {
       final history = widget.store.history;
       final sources = watchedSources(history);
       final source = sources.any((site) => site.id == _source) ? _source : '';
-      final shown = [
-        for (final entry in history)
-          if ((source.isEmpty || entry.drama.source == source) &&
-              matchesWatchTitle(entry, _query.text))
-            entry,
-      ];
+      final matches = _titleIndex.matcher(history, _query.text);
+      final shown = source.isEmpty && _query.text.isEmpty
+          ? history
+          : [
+              for (final entry in history)
+                if ((source.isEmpty || entry.drama.source == source) &&
+                    matches(entry.drama.title))
+                  entry,
+            ];
       final view = (
         history: history,
         sources: sources,
@@ -184,10 +191,14 @@ class _HistoryPageState extends State<HistoryPage> {
     height: height,
     onSubmitted: (_) {},
     letterKeyboard: widget.store.televisionKeyboard,
-    matches: (query) async => {
-      for (final entry in widget.store.history)
-        if (matchesWatchTitle(entry, query)) entry.drama.title,
-    }.toList(),
+    matches: (query) async {
+      final history = widget.store.history;
+      final matches = _titleIndex.matcher(history, query);
+      return {
+        for (final entry in history)
+          if (matches(entry.drama.title)) entry.drama.title,
+      }.toList();
+    },
   );
 
   Widget _textButton(

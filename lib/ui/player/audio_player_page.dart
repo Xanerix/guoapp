@@ -10,6 +10,7 @@ import '../../desktop_player_bindings.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
+import '../../playback_seek_preview.dart';
 import '../../playback_session.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
@@ -60,7 +61,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
   );
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Player? _bound;
-  double? _seekValue;
+  late final _seek = PlaybackSeekPreview(() => _session);
   bool _showPlaylist = true;
 
   PlaybackSession get _session => widget.handle.session;
@@ -108,6 +109,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _seek.dispose();
     _session.removeListener(_changed);
     _session.skipNotice.removeListener(_onSkipNotice);
     for (final subscription in _subscriptions) {
@@ -121,6 +123,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       _session.setForeground(playerVisible(state));
 
   void _bind() {
+    _seek.syncSource();
     final player = _session.player;
     if (identical(player, _bound)) return;
     _bound = player;
@@ -873,6 +876,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       const SizedBox(height: 18),
       PlaybackProgressBuilder(
         player: _session.player,
+        preview: _seek,
         builder: (context) => _progress(),
       ),
       const SizedBox(height: 14),
@@ -947,9 +951,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     final max = duration.inMilliseconds > 0
         ? duration.inMilliseconds.toDouble()
         : 1.0;
-    final position = (_seekValue ?? state.position.inMilliseconds.toDouble())
+    final position = (_seek.value ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, max);
-    final dragging = _seekValue != null;
+    final dragging = _seek.dragging;
     final skip = skipTrackFractions(session.skipRange, duration);
     final colors = Theme.of(context).colorScheme;
     final faint = Colors.white.withValues(alpha: .6);
@@ -991,18 +995,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
                     .clamp(0.0, max),
                 semanticFormatterCallback: (value) =>
                     formatClock(Duration(milliseconds: value.round())),
-                onChangeStart: seekable
-                    ? (value) => setState(() => _seekValue = value)
-                    : null,
-                onChanged: seekable
-                    ? (value) => setState(() => _seekValue = value)
-                    : null,
-                onChangeEnd: (value) async {
-                  if (seekable) {
-                    await session.seekTo(Duration(milliseconds: value.round()));
-                  }
-                  if (mounted) setState(() => _seekValue = null);
-                },
+                onChangeStart: seekable ? _seek.begin : null,
+                onChanged: seekable ? _seek.update : null,
+                onChangeEnd: _seek.finish,
               ),
             ),
           ),

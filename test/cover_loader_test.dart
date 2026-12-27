@@ -20,6 +20,12 @@ class _CoverRepository extends FakeRepository {
 
 String _id(int index) => 'hongguo:$index';
 
+class _ThrowingCoverRepository extends FakeRepository {
+  @override
+  Future<CoverAsset> cover(Drama drama, {bool force = false}) =>
+      throw StateError('synchronous failure');
+}
+
 void main() {
   testWidgets('first cover starts at once, burst waits briefly, six at a time', (
     tester,
@@ -72,5 +78,16 @@ void main() {
       }
     }
     await tester.pump();
+  });
+
+  test('synchronous cover failures release their request slots', () async {
+    final data = _ThrowingCoverRepository();
+    await Future.wait([
+      for (var i = 0; i < 8; i++)
+        expectLater(
+          CoverLoader.request(data, drama('bad$i')).asset,
+          throwsStateError,
+        ),
+    ]).timeout(const Duration(seconds: 3));
   });
 }

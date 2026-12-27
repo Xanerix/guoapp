@@ -105,6 +105,89 @@ void main() {
     expect(feed.items, [a, b]);
   });
 
+  test('updates leave unchanged pages and previous snapshots intact', () async {
+    final feed = feedOf(
+      DramaFeed(
+        load: (page, _) async => CatalogPage(
+          page == 1
+              ? [a, b]
+              : page == 2
+              ? [b, c, c]
+              : [a, b, c],
+          page: page,
+          hasMore: true,
+        ),
+      ),
+    );
+    await feed.reload();
+    final first = feed.items;
+    await feed.loadMore();
+    expect(first, [a, b]);
+    final second = feed.items;
+    expect(second, [a, b, c]);
+    await feed.loadMore();
+    expect(feed.items, same(second));
+    var events = 0;
+    feed.addListener(() => events++);
+    feed.update(drama('unknown'));
+    feed.update(drama('c'));
+    expect(events, 0);
+    expect(feed.items, same(second));
+    feed.update(drama('c', title: '更新'));
+    expect(events, 1);
+    expect(feed.items.last.title, '更新');
+    expect(second.last.title, 'c');
+    expect(feed.items.first, same(a));
+  });
+
+  test('indexes reset on a cumulative page or forced refresh', () async {
+    final feed = feedOf(
+      DramaFeed(
+        load: (page, force) async => CatalogPage(
+          force
+              ? [b]
+              : page == 1
+              ? [a, a]
+              : [c, a],
+          page: page,
+          cumulative: page > 1,
+          hasMore: true,
+        ),
+      ),
+    );
+    await feed.reload();
+    feed.update(drama('a', title: '多条'));
+    expect(feed.items.map((item) => item.title), ['多条', '多条']);
+    await feed.loadMore();
+    feed.update(drama('c', title: '首条'));
+    expect(feed.items.first.title, '首条');
+    await feed.reload(force: true);
+    feed.update(drama('c', title: '过期'));
+    expect(feed.items, [b]);
+  });
+
+  test('a stale cache failure never starts an obsolete request', () async {
+    final cache = Completer<CatalogPage>();
+    var requests = 0;
+    final feed = DramaFeed(
+      cached: () => cache.future,
+      load: (_, _) async {
+        requests++;
+        return CatalogPage([a], hasMore: true);
+      },
+    );
+    final pending = feed.reload();
+    await feed.reload(force: true);
+    cache.completeError(StateError('过期'));
+    await pending;
+    expect(requests, 1);
+    feed.dispose();
+    expect(feed.canLoadMore, isFalse);
+    await feed.loadMore();
+    await feed.reload(force: true);
+    expect(requests, 1);
+  });
+
   test('an older answer never overwrites a newer reload', () async {
     final answers = <Completer<CatalogPage>>[];
     final feed = feedOf(

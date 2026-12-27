@@ -83,16 +83,19 @@ List<DownloadedDrama> downloadedDramas(Iterable<DownloadJob> jobs) {
       pending[id] = (pending[id] ?? 0) + 1;
     }
   }
-  int latest(List<DownloadJob> rows) =>
-      rows.map((job) => job.created).reduce(max);
-  final groups = completed.entries.toList()
-    ..sort((a, b) => latest(b.value).compareTo(latest(a.value)));
+  final groups = [
+    for (final rows in completed.values)
+      (
+        rows: rows,
+        latest: rows.reduce((a, b) => b.created > a.created ? b : a),
+      ),
+  ]..sort((a, b) => b.latest.created.compareTo(a.latest.created));
   return [
-    for (final MapEntry(key: id, value: rows) in groups)
+    for (final (:latest, :rows) in groups)
       DownloadedDrama(
-        rows.reduce((a, b) => b.created > a.created ? b : a).drama,
+        latest.drama,
         rows..sort((a, b) => a.episode.number.compareTo(b.episode.number)),
-        pending[id] ?? 0,
+        pending[latest.drama.id] ?? 0,
       ),
   ];
 }

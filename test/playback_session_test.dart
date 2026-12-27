@@ -9,12 +9,23 @@ import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/playback_preferences.dart';
 import 'package:duanju_app/playback_preloader.dart';
+import 'package:duanju_app/playback_seek_preview.dart';
 import 'package:duanju_app/playback_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'support/fake_player.dart';
 import 'support/fakes.dart';
+
+class _ProgressFiles extends MemoryFiles {
+  final historyWrites = <bool>[];
+
+  @override
+  Future<void> write(String name, Object? value, {bool flush = true}) async {
+    if (name.endsWith('/history.json')) historyWrites.add(flush);
+    await super.write(name, value, flush: flush);
+  }
+}
 
 class _PlaybackRepository extends FakeRepository {
   _PlaybackRepository({this.planBuilder});
@@ -23,6 +34,7 @@ class _PlaybackRepository extends FakeRepository {
   final resolved = <({int episode, int quality})>[];
   final released = <String>[];
   final preloaded = <int>[];
+  final queueManagedPreloads = <int>[];
   var fallbacks = 0;
   var resolveFailure = '';
   AppFailure? preloadFailure;
@@ -67,8 +79,10 @@ class _PlaybackRepository extends FakeRepository {
     Episode episode, {
     int quality = 0,
     bool online = false,
+    bool queueManaged = false,
   }) async {
     preloaded.add(episode.number);
+    if (queueManaged) queueManagedPreloads.add(episode.number);
     if (preloadFailure case final failure?) throw failure;
     return _plan(episode: episode.number);
   }
@@ -78,6 +92,32 @@ class _PlaybackRepository extends FakeRepository {
 }
 
 final _show = drama('show', title: '测试剧');
+
+class _DelayedAdvance extends FakeSeamlessPlatform {
+  final pending = Completer<bool>();
+
+  @override
+  Future<bool> advanceNextItem({bool play = true}) => pending.future;
+}
+
+class _DelayedSeek extends FakePlayer {
+  final pending = Completer<void>();
+
+  @override
+  Future<void> seek(Duration duration) => pending.future;
+}
+
+class _DelayedOpen extends FakePlayer {
+  final entered = Completer<void>();
+  final proceed = Completer<void>();
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    entered.complete();
+    await proceed.future;
+    await super.open(playable, play: play);
+  }
+}
 
 class _SlowDisposalPlayer extends FakePlayer {
   final readyToDispose = Completer<void>();
@@ -132,6 +172,11 @@ class _BufferPlayer extends FakePlayer {
   void emitBuffer(Duration buffer) {
     state = state.copyWith(buffer: buffer);
     _buffer.add(buffer);
+  }
+
+  void emitBuffering(bool buffering) {
+    state = state.copyWith(buffering: buffering);
+    _buffering.add(buffering);
   }
 
   @override
@@ -193,8 +238,97 @@ Future<void> _settle(FakePlayer player) async {
   await pumpEventQueue();
 }
 
+Future<(PlaybackSession, _DelayedAdvance)> _queueShortEpisode([
+  _PlaybackRepository? repository,
+]) async {
+  final platform = _DelayedAdvance();
+  final player = _BufferPlayer()..platform = platform;
+  final session = PlaybackSession(
+    repository: repository ?? _PlaybackRepository(),
+    store: await openStore(),
+    detail: dramaDetail(_show, count: 3),
+    player: player,
+    index: 0,
+  );
+  addTearDown(session.dispose);
+  await pumpEventQueue();
+  player.progress(_seconds(1.5), duration: _seconds(3));
+  player.emitBuffer(_seconds(3));
+  await pumpEventQueue();
+  expect(platform.queued, hasLength(1));
+  return (session, platform);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'simultaneous progress saves share one write without losing a seek',
+    () async {
+      final files = _ProgressFiles();
+      final store = await openStore({}, null, files);
+      final (session, player) = await _open(_PlaybackRepository(), store);
+      player.progress(_seconds(20), duration: _seconds(100));
+      await Future.wait([
+        session.saveProgress(),
+        session.saveProgress(),
+        session.saveProgress(quiet: true),
+      ]);
+      expect(files.historyWrites, [true]);
+      expect(store.watched(_show.id)?.position, 20);
+      player.progress(_seconds(30), duration: _seconds(100));
+      final earlier = session.saveProgress();
+      player.progress(_seconds(20), duration: _seconds(100));
+      await Future.wait([earlier, session.saveProgress()]);
+      expect(files.historyWrites, [true, true, true]);
+      expect(store.watched(_show.id)?.position, 20);
+      player.progress(_seconds(35), duration: _seconds(100));
+      await Future.wait([
+        session.saveProgress(quiet: true),
+        session.saveProgress(),
+      ]);
+      expect(files.historyWrites, [true, true, true, false, true]);
+    },
+  );
+
+  test(
+    'clearing an idle preloader is silent and cancels pending work once',
+    () {
+      final repository = _PlaybackRepository();
+      final preloader = PlaybackPreloader(repository);
+      addTearDown(preloader.dispose);
+      final episode = dramaDetail(_show, count: 2).episodes.last;
+      var changes = 0;
+      preloader.addListener(() => changes++);
+      for (var i = 0; i < 100; i++) {
+        preloader.pause();
+        preloader.clear();
+      }
+      expect(changes, 0);
+      preloader.prepare(_show, episode);
+      preloader.prepare(_show, episode);
+      expect(changes, 1);
+      preloader.clear();
+      preloader.clear();
+      expect(changes, 2);
+      expect(repository.preloaded, isEmpty);
+    },
+  );
+
+  test('preloader releases a session with no playable URL', () async {
+    final repository = _PlaybackRepository(
+      planBuilder: (_, _, _) =>
+          const PlaybackPlan(url: '', session: 'unusable'),
+    );
+    final preloader = PlaybackPreloader(repository);
+    addTearDown(preloader.dispose);
+    preloader.prepare(_show, dramaDetail(_show, count: 2).episodes.last);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await pumpEventQueue();
+    expect(preloader.ready, isFalse);
+    expect(preloader.error, isNotEmpty);
+    expect(repository.released, ['unusable']);
+  });
 
   test('blocked words saved elsewhere reach the playing session', () async {
     final store = await openStore();
@@ -442,6 +576,151 @@ void main() {
       videoDisplaySize(const VideoParams(w: 1920, h: 1080, rotate: 90)),
       const Size(1080, 1920),
     );
+  });
+
+  for (final autoplay in [false, true]) {
+    test('honors ${autoplay ? "pause" : "start"} during open', () async {
+      final player = _DelayedOpen();
+      final session = PlaybackSession(
+        repository: _PlaybackRepository(),
+        store: await openStore(),
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        index: 0,
+        autoplay: autoplay,
+      );
+      addTearDown(session.dispose);
+      await player.entered.future;
+      if (autoplay) {
+        session.setPlaying(false);
+      } else {
+        session.start(0);
+      }
+      player.proceed.complete();
+      await pumpEventQueue();
+      expect(session.ready, isTrue);
+      expect(player.state.playing, !autoplay);
+      expect(player.opened, hasLength(1));
+    });
+  }
+
+  test('dragging issues just one seek and waits for its position', () async {
+    final (session, player) = await _open(
+      _PlaybackRepository(),
+      await openStore(),
+    );
+    player.progress(_seconds(1), duration: _seconds(100));
+    var settled = 0;
+    final preview = PlaybackSeekPreview(
+      () => session,
+      onSettled: () => settled++,
+    );
+    addTearDown(preview.dispose);
+    preview.begin(1000);
+    for (var i = 0; i < 120; i++) {
+      preview.update(1000 + i * 100.0);
+    }
+    expect(preview.dragging, isTrue);
+    expect(preview.value, 12900);
+    expect(player.seeks, isEmpty);
+    preview.finish(13000);
+    expect(player.seeks, [_seconds(13)]);
+    expect(preview.dragging, isFalse);
+    player.progress(_seconds(7));
+    expect(preview.position, _seconds(13));
+    player.progress(_seconds(13.2));
+    expect(preview.value, isNull);
+    expect(settled, 1);
+  });
+
+  test('an old failed seek cannot erase a newer drag', () async {
+    final player = _DelayedSeek();
+    final session = PlaybackSession(
+      repository: _PlaybackRepository(),
+      store: await openStore(),
+      detail: dramaDetail(_show, count: 2),
+      player: player,
+      index: 0,
+    );
+    addTearDown(session.dispose);
+    await pumpEventQueue();
+    player.progress(_seconds(1), duration: _seconds(60));
+    final preview = PlaybackSeekPreview(() => session);
+    addTearDown(preview.dispose);
+    preview.begin(2000);
+    preview.finish(18000);
+    preview.begin(20000);
+    player.pending.completeError(StateError('old seek'));
+    await pumpEventQueue();
+    player.progress(_seconds(18));
+    expect(preview.dragging, isTrue);
+    expect(preview.value, 20000);
+  });
+
+  test('a failed seek restores the playhead immediately', () async {
+    final player = _DelayedSeek();
+    final session = PlaybackSession(
+      repository: _PlaybackRepository(),
+      store: await openStore(),
+      detail: dramaDetail(_show, count: 2),
+      player: player,
+      index: 0,
+    );
+    addTearDown(session.dispose);
+    await pumpEventQueue();
+    player.progress(_seconds(1), duration: _seconds(60));
+    var settled = 0;
+    final preview = PlaybackSeekPreview(
+      () => session,
+      onSettled: () => settled++,
+    );
+    addTearDown(preview.dispose);
+    preview.begin(1000);
+    preview.finish(15000);
+    player.pending.completeError(StateError('seek failed'));
+    await pumpEventQueue();
+    expect(preview.value, isNull);
+    player.progress(_seconds(15));
+    expect(settled, 1);
+  });
+
+  test('a lost duration cancels the drag and ignores a late release', () async {
+    final (session, player) = await _open(
+      _PlaybackRepository(),
+      await openStore(),
+    );
+    final preview = PlaybackSeekPreview(() => session);
+    addTearDown(preview.dispose);
+    player.progress(_seconds(2), duration: _seconds(45));
+    preview.begin(2000);
+    preview.update(18000);
+    player.progress(Duration.zero, duration: Duration.zero);
+    preview.finish(18000);
+    expect(preview.value, isNull);
+    player.progress(_seconds(3), duration: _seconds(45));
+    preview.finish(18000);
+    expect(player.seeks, isEmpty);
+  });
+
+  test('changing episodes discards the old seek target', () async {
+    final (session, player) = await _open(
+      _PlaybackRepository(),
+      await openStore(),
+    );
+    final preview = PlaybackSeekPreview(() => session);
+    session.addListener(preview.syncSource);
+    addTearDown(() {
+      session.removeListener(preview.syncSource);
+      preview.dispose();
+    });
+    player.progress(_seconds(3), duration: _seconds(60));
+    preview.begin(15000);
+    await session.play(1);
+    player.progress(_seconds(1), duration: _seconds(30));
+    preview.update(16000);
+    preview.finish(18000);
+    expect(preview.value, isNull);
+    expect(player.seeks, isEmpty);
   });
 
   test('a paused preopen records nothing until it starts', () async {
@@ -743,6 +1022,7 @@ void main() {
 
       await _settle(player);
       expect(platform.queued, hasLength(1));
+      expect(repository.queueManagedPreloads, isEmpty);
       expect(platform.queued.single.url, 'https://media.test/2.m3u8?decrypt=1');
       final tag = platform.queued.single.tag;
 
@@ -832,6 +1112,119 @@ void main() {
   );
 
   test(
+    'a stalled episode cancels the next preload until it recovers',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform();
+      final player = _BufferPlayer()..platform = platform;
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        index: 0,
+      );
+      addTearDown(session.dispose);
+      await pumpEventQueue();
+      player.progress(_seconds(1), duration: _seconds(6));
+      player.emitBuffer(_seconds(5));
+      player.emitBuffer(_seconds(1.2));
+      player.emitBuffering(true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(repository.preloaded, isEmpty);
+      player.emitBuffer(_seconds(6));
+      await pumpEventQueue();
+      expect(platform.queued, isEmpty);
+      player.emitBuffering(false);
+      await pumpEventQueue();
+      expect(repository.preloaded, [2]);
+      expect(platform.queued, hasLength(1));
+    },
+  );
+
+  test(
+    'a fully buffered short episode queues without a three second lead',
+    () async {
+      final repository = _PlaybackRepository();
+      final store = await openStore();
+      final platform = FakeSeamlessPlatform();
+      final player = _BufferPlayer()..platform = platform;
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        index: 0,
+      );
+      addTearDown(session.dispose);
+      await pumpEventQueue();
+      player.progress(_seconds(1.5), duration: _seconds(3));
+      player.emitBuffer(_seconds(1.8));
+      await pumpEventQueue();
+      expect(repository.preloaded, isEmpty);
+      player.emitBuffer(_seconds(3));
+      await pumpEventQueue();
+      expect(repository.preloaded, [2]);
+      expect(repository.queueManagedPreloads, [2]);
+      expect(platform.queued, hasLength(1));
+      player.state = player.state.copyWith(
+        position: Duration.zero,
+        duration: Duration.zero,
+        buffer: Duration.zero,
+      );
+      platform.emitTransition(platform.queued.single.tag);
+      await pumpEventQueue();
+      await store.waitForPendingWrites();
+      expect(session.index, 1);
+      expect(store.watched(_show.id)?.episode, 1);
+      expect(store.watched(_show.id)?.position, 3);
+      expect(store.watched(_show.id)?.duration, 3);
+    },
+  );
+
+  test(
+    'late next callback cannot override a newer episode selection',
+    () async {
+      final repository = _PlaybackRepository();
+      final (session, platform) = await _queueShortEpisode(repository);
+      final next = session.next();
+      await session.play(2);
+      platform.pending.complete(false);
+      await next;
+      await pumpEventQueue();
+      expect(session.index, 2);
+      expect(repository.resolved.map((entry) => entry.episode), [1, 3]);
+      expect(
+        repository.released.where((id) => id == 'session-2'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('early queue transition honors next from a paused episode', () async {
+    final (session, platform) = await _queueShortEpisode();
+    session.setPlaying(false);
+    expect(session.paused, isTrue);
+    final switching = session.next();
+    platform.emitTransition(platform.queued.single.tag, auto: false);
+    platform.pending.complete(true);
+    await switching;
+    expect(session.index, 1);
+    expect(session.paused, isFalse);
+  });
+
+  test('pausing during a manual queue advance stays paused', () async {
+    final (session, platform) = await _queueShortEpisode();
+    final switching = session.next();
+    session.setPlaying(false);
+    platform.pending.complete(true);
+    await switching;
+    expect(session.index, 1);
+    expect(session.paused, isTrue);
+  });
+
+  test(
     'seamless queue player advances queued next episode on manual next',
     () async {
       final repository = _PlaybackRepository();
@@ -859,6 +1252,8 @@ void main() {
       expect(platform.advanceCalls, 1);
       expect(session.index, 1);
       expect(player.opened, hasLength(1));
+      expect(store.watched(_show.id)?.episode, 1);
+      expect(store.watched(_show.id)?.position, 60);
       expect(repository.released, contains('session-1'));
     },
   );
@@ -1678,6 +2073,30 @@ void main() {
       await queueSession.setIntroSeconds(45);
       expect(platform.clearCalls, greaterThanOrEqualTo(1));
       expect(platform.queued, isEmpty);
+    });
+
+    test('prefetches data when an unbuffered outro will be skipped', () async {
+      final store = await openStore();
+      await store.setDramaSkip(
+        _show.id,
+        const DramaSkipRange(outroSeconds: 60),
+      );
+      final repository = _PlaybackRepository();
+      final player = _BufferPlayer()..platform = FakeSeamlessPlatform();
+      final session = PlaybackSession(
+        repository: repository,
+        store: store,
+        detail: dramaDetail(_show, count: 2),
+        player: player,
+        index: 0,
+      );
+      addTearDown(session.dispose);
+      await pumpEventQueue();
+      player.progress(_seconds(112), duration: _seconds(180));
+      player.emitBuffer(_seconds(121));
+      await pumpEventQueue();
+      expect(repository.preloaded, [2]);
+      expect(repository.queueManagedPreloads, isEmpty);
     });
 
     test('preloads within 45s window before effective outro trigger', () async {

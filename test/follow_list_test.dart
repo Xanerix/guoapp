@@ -11,6 +11,20 @@ import 'support/source_fixture.dart';
 
 void main() {
   setUpAll(installSourceFixture);
+  test('overlapping season catalogs resolve long chains without recursion', () {
+    final follows = [for (var i = 0; i < 20000; i++) drama('$i')];
+    final index = FollowSeriesIndex(follows, (id) {
+      final n = int.parse(id.split(':').last);
+      if (n == 0) return null;
+      return FollowState(seriesCatalog: [
+        SeriesSeasonEntry(id: follows[n - 1].id, season: 1),
+        SeriesSeasonEntry(id: id, season: 2),
+      ]);
+    });
+    expect(index.rootOf(follows.first.id), index.rootOf(follows.last.id));
+    expect(index.rootOf(follows[10000].id), index.rootOf(follows.last.id));
+    expect(index.rootOf('other:0'), 'other:0');
+  });
   test('sources list only those with follows, in site order', () {
     final follows = [drama('a'), drama('b'), drama('c', source: 'huangdou')];
     expect(followedSources(follows).map((site) => site.id), [
@@ -736,7 +750,12 @@ void main() {
     expect(repository.forcedDetailRequests, 1);
     expect(store.following(s1.id)?.updateBadge, '第2季已上线');
     expect(store.following(ongoing.id)?.newEpisodes, 5);
-    expect(store.following(otherSource.id)?.newEpisodes, 0);
+    if (allSourcesEnabled) {
+      expect(store.following(otherSource.id)?.newEpisodes, 0);
+    } else {
+      expect(store.following(otherSource.id), isNull);
+      expect(store.isFavorite(otherSource.id), isFalse);
+    }
 
     final secondPass = await updater.refresh(source: 'hongguo');
     expect(secondPass.checked, 2);

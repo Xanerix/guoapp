@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -159,7 +158,7 @@ func (engine *nativeEngine) saveCoverAddress(id, address string) {
 			continue
 		}
 		if idx, ok := engine.catalogIndexLocked(key)[id]; ok && idx < len(items) && items[idx].ID == id && items[idx].Cover != address {
-			items[idx].Cover = address
+			engine.writableCatalogLocked(key)[idx].Cover = address
 			changed = true
 		}
 	}
@@ -205,12 +204,7 @@ func (engine *nativeEngine) prepareCover(ctx context.Context, drama LibraryDrama
 	if result["heic"] != true {
 		return result, nil
 	}
-	file, err := os.Open(result["path"].(string))
-	if err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(file, nativeCoverMaxBytes+1))
-	file.Close()
+	data, err := readNativeCacheFile(result["path"].(string), nativeCoverMaxBytes)
 	if err != nil {
 		return nil, err
 	}

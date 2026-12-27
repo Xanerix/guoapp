@@ -58,6 +58,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'large word lists honor overlapping prefixes, edits and normalization',
+    () async {
+      final repository = _Repository();
+      final controller = DanmakuController(repository)..setPlan(_plan);
+      addTearDown(controller.dispose);
+      await _update(controller);
+      final other = [for (var i = 0; i < 16; i++) '🎞️评论$i'];
+      for (final matches in [
+        ['这是不是', '这 是 剧透', '这是'],
+        ['剧', '剧透', '剧透弹幕'],
+        ['这是剧集', '剧透！弹幕'],
+      ]) {
+        controller.setBlockedWords([...other, ...matches]);
+        expect(controller.blockedCount, 1);
+        expect(controller.itemCount, 0);
+        controller.setBlockedWords([...other, '这段', '弹幕！剧透', '。']);
+        expect(controller.blockedCount, 0);
+        expect(controller.itemCount, 1);
+      }
+      expect(repository.loads, 1);
+    },
+  );
+
+  test(
     'more than sixty words survive storage and the last rule filters',
     () async {
       final words = [for (var i = 0; i < 499; i++) 'word$i', '剧透'];

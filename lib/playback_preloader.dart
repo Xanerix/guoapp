@@ -6,6 +6,8 @@ import 'app_language.dart';
 import 'core_bridge.dart';
 import 'models.dart';
 
+typedef _PreloadKey = (String, int, int, bool);
+
 class PlaybackPreloader extends ChangeNotifier {
   PlaybackPreloader(
     this.repository, {
@@ -17,7 +19,7 @@ class PlaybackPreloader extends ChangeNotifier {
   final DateTime Function() _now;
   final bool Function(String source)? isIncognito;
   PlaybackPlan? _ready;
-  String? _identity;
+  _PreloadKey? _identity;
   Timer? _delay;
   DateTime _expires = DateTime(2000), _retryAt = DateTime(2000);
   int _generation = 0;
@@ -50,14 +52,16 @@ class PlaybackPreloader extends ChangeNotifier {
     return error.isNotEmpty ? tr('下一集预加载暂不可用，切集时会重新获取') : tr('播放后段提前准备下一集');
   }
 
-  String _key(Drama drama, Episode episode, int quality, bool online) =>
-      '${drama.id}\u0000${episode.number}\u0000$quality\u0000$online';
+  _PreloadKey _key(Drama drama, Episode episode, int quality, bool online) =>
+      (drama.id, episode.number, quality, online);
 
   void prepare(
     Drama drama,
     Episode episode, {
     int quality = 0,
     bool online = false,
+    bool queueManaged = false,
+    Duration delay = const Duration(milliseconds: 600),
   }) {
     if (_closed) return;
     final identity = _key(drama, episode, quality, online);
@@ -77,23 +81,28 @@ class PlaybackPreloader extends ChangeNotifier {
       return;
     }
     final ticket = _generation;
-    _delay = Timer(const Duration(milliseconds: 600), () async {
+    _delay = Timer(delay, () async {
       _delay = null;
       loading = true;
       _record(drama.source, 'preload start episode=${episode.number}');
       notifyListeners();
+      if (_closed || ticket != _generation) return;
       try {
         final plan = await repository.preload(
           drama,
           episode,
           quality: quality,
           online: online,
+          queueManaged: queueManaged,
         );
         if (_closed || ticket != _generation) {
           if (plan != null) await repository.release(plan.session);
           return;
         }
-        if (plan == null || plan.url.isEmpty) throw AppFailure(tr('未取得预加载结果'));
+        if (plan == null || plan.url.isEmpty) {
+          if (plan != null && plan.session.isNotEmpty) _release(plan);
+          throw AppFailure(tr('未取得预加载结果'));
+        }
         var expires = _now().add(const Duration(minutes: 2));
         if (plan.expiresAt > 0) {
           final authorizationExpiry = DateTime.fromMillisecondsSinceEpoch(
@@ -153,7 +162,13 @@ class PlaybackPreloader extends ChangeNotifier {
   }
 
   void pause() {
-    final changed = loading || _delay != null;
+    if (loading || _delay != null) {
+      _cancelPending();
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  void _cancelPending() {
     _generation++;
     _delay?.cancel();
     _delay = null;
@@ -161,11 +176,11 @@ class PlaybackPreloader extends ChangeNotifier {
       unawaited(repository.cancelPreload().catchError((Object _) {}));
     }
     loading = false;
-    if (changed && !_closed) notifyListeners();
   }
 
   void clear() {
-    pause();
+    if (_identity == null) return;
+    _cancelPending();
     final old = _ready;
     _ready = null;
     _identity = null;

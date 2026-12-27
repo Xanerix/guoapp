@@ -11,6 +11,7 @@ class DramaFeed extends ChangeNotifier {
   final bool cumulative;
 
   List<Drama> _items = const [];
+  Map<String, int>? _positions;
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = false;
@@ -25,9 +26,20 @@ class DramaFeed extends ChangeNotifier {
   bool get hasMore => _hasMore;
   String get error => _error;
   bool get canLoadMore =>
-      _hasMore && !_loading && !_loadingMore && _error.isEmpty;
+      !_disposed && _hasMore && !_loading && !_loadingMore && _error.isEmpty;
+
+  Map<String, int> get _index {
+    if (_positions case final cached?) return cached;
+    final index = <String, int>{};
+    for (var i = 0; i < _items.length; i++) {
+      final id = _items[i].id;
+      index[id] = index.containsKey(id) ? -1 : i;
+    }
+    return _positions = index;
+  }
 
   Future<void> reload({bool force = false}) async {
+    if (_disposed) return;
     final generation = ++_generation;
     _loading = true;
     _loadingMore = false;
@@ -48,11 +60,13 @@ class DramaFeed extends ChangeNotifier {
         }
       } catch (_) {}
     }
-    await _fetch(generation, page: 1, force: force, more: false);
+    if (generation == _generation) {
+      await _fetch(generation, page: 1, force: force, more: false);
+    }
   }
 
   Future<void> loadMore() async {
-    if (_loading || _loadingMore || !_hasMore) return;
+    if (_disposed || _loading || _loadingMore || !_hasMore) return;
     final generation = ++_generation;
     _loadingMore = true;
     _error = '';
@@ -61,10 +75,28 @@ class DramaFeed extends ChangeNotifier {
   }
 
   void update(Drama drama) {
-    if (!_items.any((item) => item.id == drama.id)) return;
-    _items = [
-      for (final item in _items) item.id == drama.id ? item.merge(drama) : item,
-    ];
+    if (_disposed || _items.isEmpty) return;
+    final position = _index[drama.id];
+    if (position == null) return;
+    List<Drama>? updated;
+    void replace(int i) {
+      final previous = _items[i];
+      if (identical(previous, drama)) return;
+      final merged = previous.merge(drama);
+      if (!sameDrama(previous, merged)) {
+        (updated ??= _items.toList(growable: false))[i] = merged;
+      }
+    }
+
+    if (position >= 0) {
+      replace(position);
+    } else {
+      for (var i = 0; i < _items.length; i++) {
+        if (_items[i].id == drama.id) replace(i);
+      }
+    }
+    if (updated == null) return;
+    _items = updated!;
     _notify();
   }
 
@@ -89,13 +121,16 @@ class DramaFeed extends ChangeNotifier {
   void _accept(CatalogPage page, {required bool more, required int requested}) {
     if (cumulative || page.cumulative || !more || requested == 1) {
       _items = page.items;
+      _positions = null;
     } else {
-      final known = {for (final item in _items) item.id};
-      _items = [
-        ..._items,
-        for (final item in page.items)
-          if (known.add(item.id)) item,
-      ];
+      final index = _index;
+      final added = <Drama>[];
+      for (final item in page.items) {
+        if (index.containsKey(item.id)) continue;
+        index[item.id] = _items.length + added.length;
+        added.add(item);
+      }
+      if (added.isNotEmpty) _items = _items + added;
     }
     final failed = page.warning.isNotEmpty;
     _next = failed ? requested : page.page + 1;
