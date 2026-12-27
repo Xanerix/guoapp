@@ -344,21 +344,25 @@ class DesktopKeyCap extends StatelessWidget {
   }
 }
 
-Color desktopSettingsLeftSurface(ColorScheme colors) =>
-    colors.brightness == Brightness.dark
-    ? const Color(0xFF161618)
-    : const Color(0xFFF3F4F7);
+Color desktopSettingsLeftSurface(ColorScheme colors) {
+  if (colors.brightness != Brightness.dark) return const Color(0xFFF3F4F7);
+  return colors.surface == Colors.black
+      ? colors.surfaceContainerLow
+      : const Color(0xFF161618);
+}
 
 Color desktopSettingsRightSurface(ColorScheme colors) {
   if (colors.brightness != Brightness.dark) return const Color(0xFFF9FAFC);
-  if (colors.surface == Colors.black) return const Color(0xFF101012);
-  return Color.lerp(colors.surface, colors.surfaceContainer, .35)!;
+  return colors.surface == Colors.black
+      ? colors.surface
+      : const Color(0xFF101012);
 }
 
 Color desktopSettingsCardColor(ColorScheme colors) {
   if (colors.brightness != Brightness.dark) return Colors.white;
-  if (colors.surface == Colors.black) return const Color(0xFF18181B);
-  return Color.lerp(colors.surface, colors.surfaceContainer, .72)!;
+  return colors.surface == Colors.black
+      ? colors.surfaceContainer
+      : const Color(0xFF18181B);
 }
 
 Color desktopSettingsBorderColor(ColorScheme colors) =>

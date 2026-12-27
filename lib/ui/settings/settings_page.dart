@@ -57,24 +57,20 @@ Future<void> openSettings(
 Widget _settingsTheme(BuildContext context, Widget child) {
   if (AppScope.formFactorOf(context) != FormFactor.window) return child;
   final theme = Theme.of(context);
-  final dark = theme.brightness == Brightness.dark;
-  final colors = dark
-      ? AppTheme.pureBlackSurfaces(theme.colorScheme)
-      : theme.colorScheme;
+  final colors = theme.colorScheme;
+  final surface = desktopSettingsRightSurface(colors);
+  final card = desktopSettingsCardColor(colors);
   return Theme(
-    data: dark
+    data: theme.brightness == Brightness.dark
         ? theme.copyWith(
-            colorScheme: colors,
-            scaffoldBackgroundColor: colors.surface,
-            canvasColor: colors.surfaceContainer,
-            appBarTheme: theme.appBarTheme.copyWith(
-              backgroundColor: colors.surface,
-            ),
+            scaffoldBackgroundColor: surface,
+            canvasColor: card,
+            appBarTheme: theme.appBarTheme.copyWith(backgroundColor: surface),
           )
         : theme,
     child: CardTheme(
       data: CardTheme.of(context).copyWith(
-        color: desktopSettingsCardColor(colors),
+        color: card,
         shape: smoothShape(
           18,
           side: BorderSide(color: desktopSettingsBorderColor(colors)),
@@ -1877,9 +1873,7 @@ class _DesktopSettingsNavItemState extends State<_DesktopSettingsNavItem> {
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final shape = smoothShape(AppRadius.item);
-    final selectedColor = (dark ? Colors.white : Colors.black).withValues(
-      alpha: dark ? .085 : .06,
-    );
+    final selectedColor = colors.primary.withValues(alpha: dark ? .16 : .10);
     final baseColor = selected ? selectedColor : selectedColor.withAlpha(0);
     final fillColor = _pressed
         ? Color.alphaBlend(colors.onSurface.withValues(alpha: .12), baseColor)
@@ -1887,7 +1881,7 @@ class _DesktopSettingsNavItemState extends State<_DesktopSettingsNavItem> {
         ? Color.alphaBlend(colors.onSurface.withValues(alpha: .06), baseColor)
         : baseColor;
     final iconColor = selected
-        ? colors.onSurface
+        ? colors.primary
         : _hovered
         ? Color.lerp(colors.onSurfaceVariant, colors.onSurface, .65)!
         : colors.onSurfaceVariant;

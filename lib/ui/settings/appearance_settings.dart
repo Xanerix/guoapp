@@ -451,8 +451,8 @@ class _DesktopColorSwatch extends StatelessWidget {
           curve: Motion.standard,
           decoration: ShapeDecoration(
             color: selected
-                ? colors.onSurface.withValues(
-                    alpha: colors.brightness == Brightness.dark ? .08 : .06,
+                ? colors.primary.withValues(
+                    alpha: colors.brightness == Brightness.dark ? .16 : .10,
                   )
                 : Colors.transparent,
             shape: shape,
