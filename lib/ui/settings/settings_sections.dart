@@ -486,7 +486,16 @@ class SettingsSection extends StatelessWidget {
               preferences.copyWith(televisionDecoder: decoder),
             ),
           ),
-          if (Platform.isAndroid) const _RenderingTile(),
+          if (Platform.isAndroid) ...[
+            const _RenderingTile(),
+            SwitchTile(
+              title: tr('持续刷新界面'),
+              subtitle: tr('部分车机点击或滑动后画面不更新时可开启，可能增加功耗'),
+              value: store.frameKeepAlive,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setFrameKeepAlive(value)),
+            ),
+          ],
           SwitchTile(
             title: tr('自动播放下一集'),
             subtitle: tr('本集播完后自动连播下一集'),

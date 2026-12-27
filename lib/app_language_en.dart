@@ -1148,6 +1148,9 @@ const englishTexts = <String, String>{
   '兼容渲染': 'Compatible rendering',
   '关闭 Impeller 改用 Skia，需重启生效':
       'Uses Skia instead of Impeller; requires restart',
+  '持续刷新界面': 'Keep refreshing the screen',
+  '部分车机点击或滑动后画面不更新时可开启，可能增加功耗':
+      'Try this if your in-car display stops updating after taps or swipes. May use more power.',
   '支持 HTTP、HTTPS、SOCKS5': 'Supports HTTP, HTTPS and SOCKS5',
   '退出登录': 'Sign out',
   '登录': 'Sign in',

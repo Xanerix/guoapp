@@ -524,9 +524,11 @@ class PlayerSurfaceState extends State<PlayerSurface> {
                 onPointerDown: _pointerDown,
                 child: SwipeControls(
                   session: _session,
-                  enabled: widget.fullscreen && !locked,
+                  enabled: !locked,
                   levels: _session.store.playbackPreferences.swipeLevels,
-                  episodes: _session.store.playbackPreferences.swipeEpisodes,
+                  episodes:
+                      widget.fullscreen &&
+                      _session.store.playbackPreferences.swipeEpisodes,
                   child: LayoutBuilder(
                     builder: (context, constraints) => GestureDetector(
                       behavior: HitTestBehavior.opaque,

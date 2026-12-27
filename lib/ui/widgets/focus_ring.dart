@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show PointerDeviceKind, lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -90,6 +91,12 @@ void revealFocus(
 
 class FocusOutlineScrollBehavior extends MaterialScrollBehavior {
   const FocusOutlineScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? {...super.dragDevices, PointerDeviceKind.mouse}
+      : super.dragDevices;
 
   @override
   Widget buildOverscrollIndicator(

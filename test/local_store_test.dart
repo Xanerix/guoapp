@@ -460,6 +460,23 @@ void main() {
     });
   });
 
+  test('frame refresh is local and notifies app config', () async {
+    final store = await _open();
+    expect(store.frameKeepAlive, isFalse);
+    var changes = 0;
+    store.appConfig.addListener(() => changes++);
+    await store.setFrameKeepAlive(true);
+    expect(changes, 1);
+    expect(store.frameKeepAlive, isTrue);
+    final backup = await store.exportBackup();
+    expect(jsonDecode(backup), isNot(contains('frameKeepAlive')));
+    final restarted = await restartStore(store);
+    expect(restarted.frameKeepAlive, isTrue);
+    await restarted.setFrameKeepAlive(false);
+    await restarted.importBackup(backup);
+    expect(restarted.frameKeepAlive, isFalse);
+  });
+
   group('backup', () {
     test('a round trip restores records and settings', () async {
       final store = await _open({'plugin_secret': 'stays-local'});
