@@ -41,6 +41,16 @@ class _FakeWebDavServer {
   int conflicts = 0;
   bool sendEtag = true;
   bool rejectWrites = false;
+  bool ignoreMoveCondition = false;
+  int? moveError;
+  int? stageError;
+  bool interruptUpload = false;
+  bool rejectCleanup = false;
+  int finalPuts = 0;
+  int finalMoves = 0;
+  int moveRequests = 0;
+  final stagedPaths = <String>[];
+  Future<void> Function()? beforeMove;
   Future<void> Function()? beforeGet;
   Future<void> Function()? beforePut;
   String? lastMatch;
@@ -126,8 +136,66 @@ class _FakeWebDavServer {
           ..statusCode = HttpStatus.ok
           ..add(entry.bytes);
         await request.response.close();
+      case 'DELETE':
+        expect(reqPath, endsWith('.tmp'));
+        request.response.statusCode = rejectCleanup
+            ? 403
+            : files.remove(reqPath) == null
+            ? 404
+            : 204;
+        await request.response.close();
+      case 'MOVE':
+        moveRequests++;
+        final destination = request.headers.value('Destination')!;
+        final target = Uri.parse(destination).path;
+        final condition = request.headers.value('If');
+        final overwrite = request.headers.value('Overwrite');
+        expect(reqPath, endsWith('.tmp'));
+        expect(destination, startsWith(baseUrl));
+        expect(request.headers.value('If-Match'), isNull);
+        final probe = target.endsWith('.tmp');
+        if (!probe) {
+          final hook = beforeMove;
+          beforeMove = null;
+          await hook?.call();
+          lastMatch = condition == null ? null : files[target]?.etag;
+        }
+        final matches =
+            condition == null ||
+            ignoreMoveCondition ||
+            (files.containsKey(target) &&
+                condition == '<$destination> ([${files[target]!.etag}])');
+        if (moveError != null) {
+          request.response.statusCode = moveError!;
+        } else if (!files.containsKey(reqPath)) {
+          request.response.statusCode = 404;
+        } else if (!matches ||
+            (overwrite == 'F' && files.containsKey(target))) {
+          if (!probe) conflicts++;
+          request.response.statusCode = 412;
+        } else {
+          if (!probe) finalMoves++;
+          final entry = files.remove(reqPath)!;
+          files[target] = entry;
+          if (sendEtag) request.response.headers.set('ETag', entry.etag);
+          request.response.statusCode = 201;
+        }
+        await request.response.close();
       case 'PUT':
         putRequests++;
+        if (reqPath.endsWith('.tmp')) {
+          stagedPaths.add(reqPath);
+          if (interruptUpload) {
+            files[reqPath] = (bytes: const [], etag: '"partial"');
+            final socket = await request.response.detachSocket(
+              writeHeaders: false,
+            );
+            socket.destroy();
+            return;
+          }
+        } else {
+          finalPuts++;
+        }
         final slash = reqPath.lastIndexOf('/');
         final parent = slash <= 0 ? '/' : '${reqPath.substring(0, slash)}/';
         if (!collections.contains(parent)) {
@@ -150,6 +218,12 @@ class _FakeWebDavServer {
             (lastMatch != null && lastMatch != files[reqPath]?.etag)) {
           conflicts++;
           request.response.statusCode = HttpStatus.preconditionFailed;
+          await request.response.close();
+          return;
+        }
+        if (reqPath.endsWith('.tmp') && stageError != null) {
+          files[reqPath] = (bytes: const [], etag: '"partial"');
+          request.response.statusCode = stageError!;
           await request.response.close();
           return;
         }
@@ -206,6 +280,177 @@ Future<void> _nextSync(WebDavSyncController controller) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+
+  test(
+    'disconnect keeps the original and retries only our cleanup on restart',
+    () async {
+      final server = await _server();
+      final store = await openStore();
+      final first = WebDavSyncController(store);
+      await first.saveConfig(server.config);
+      await store.rememberSearch('旧');
+      await first.syncNow();
+      const foreign = '/dav/guoapp/guoapp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tmp';
+      server.files[foreign] = (bytes: [1], etag: '"foreign"');
+      server.interruptUpload = true;
+      server.rejectCleanup = true;
+      await store.rememberSearch('新');
+      await expectLater(first.syncNow(), throwsA(isA<WebDavException>()));
+      first.dispose();
+      expect(server.snapshot.recentSearches, ['旧']);
+      expect(server.files, hasLength(3));
+      server.interruptUpload = false;
+      server.rejectCleanup = false;
+      final second = WebDavSyncController(store);
+      addTearDown(second.dispose);
+      await second.syncNow();
+      expect(
+        server.files.keys,
+        unorderedEquals([_FakeWebDavServer.path, foreign]),
+      );
+      expect(server.snapshot.recentSearches, ['新', '旧']);
+    },
+  );
+
+  test('exit waits for pending MOVE and blocks queued and new syncs', () async {
+    final server = await _server();
+    final device = await _device(server, autoSync: true);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    server.beforeMove = () {
+      entered.complete();
+      return release.future;
+    };
+    final sync = device.syncNow();
+    await entered.future.timeout(const Duration(seconds: 2));
+    final queued = expectLater(device.syncNow(), throwsStateError);
+    await device.store.rememberSearch('等待同步');
+    await device.onPaused();
+    var closed = false;
+    final exit = WebDavSyncController.prepareForExit().then(
+      (_) => closed = true,
+    );
+    await expectLater(device.syncNow(), throwsStateError);
+    expect(closed, isFalse);
+    release.complete();
+    await sync;
+    await queued;
+    await exit;
+    expect(server.finalMoves, 1);
+    expect(server.getRequests, 1);
+    expect(device.syncing, isFalse);
+  });
+
+  test('exit timeout is bounded and cancelled exit restores sync', () async {
+    final server = await _server();
+    final device = await _device(server);
+    final release = Completer<void>();
+    server.beforeGet = () => release.future;
+    final sync = device.syncNow();
+    await WebDavSyncController.prepareForExit(
+      timeout: const Duration(milliseconds: 20),
+    ).timeout(const Duration(seconds: 1));
+    expect(device.syncing, isTrue);
+    release.complete();
+    await sync;
+    WebDavSyncController.cancelExit();
+    expect((await device.syncNow()).skipped, isTrue);
+  });
+
+  test('damaged file pauses automatic uploads until manual repair', () async {
+    final server = await _server();
+    final device = await _device(server, autoSync: true);
+    server.files[_FakeWebDavServer.path] = (bytes: const [], etag: '"bad"');
+    await expectLater(device.syncNow(), throwsA(isA<WebDavDamagedFile>()));
+    await device.store.rememberSearch('本机');
+    await device.onPaused();
+    expect(server.getRequests, 1);
+    await device.pushOverwrite();
+    await device.store.rememberSearch('恢复');
+    await device.onPaused();
+    expect(server.snapshot.recentSearches, ['恢复', '本机']);
+  });
+
+  test('interrupted staging and failed MOVE keep the last good file', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.store.rememberSearch('完整');
+    await device.syncNow();
+    await device.store.rememberSearch('新记录');
+    server.stageError = 500;
+    await expectLater(device.syncNow(), throwsA(isA<WebDavException>()));
+    expect(server.snapshot.recentSearches, ['完整']);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+    server.stageError = null;
+    server.moveError = 503;
+    await expectLater(device.pushOverwrite(), throwsA(isA<WebDavException>()));
+    expect(server.snapshot.recentSearches, ['完整']);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+    expect(server.finalPuts, 0);
+  });
+
+  test('an update between staging and MOVE is merged on retry', () async {
+    final server = await _server();
+    final a = await _device(server);
+    final b = await _device(server);
+    await a.syncNow();
+    await a.store.rememberSearch('甲');
+    await b.store.rememberSearch('乙');
+    server.beforeMove = () async {
+      await b.syncNow();
+    };
+    await a.syncNow();
+    expect(server.conflicts, 1);
+    expect(server.snapshot.recentSearches, unorderedEquals(['甲', '乙']));
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+    expect(server.stagedPaths.toSet(), hasLength(4));
+    expect(server.finalPuts, 0);
+  });
+
+  for (final mode in ['unsupported', 'ignores If']) {
+    test('MOVE $mode uses conditional PUT and cleans staging', () async {
+      final server = await _server();
+      final device = await _device(server);
+      if (mode == 'unsupported') {
+        server.moveError = 405;
+      } else {
+        server.ignoreMoveCondition = true;
+      }
+      await device.syncNow();
+      final initial = server.files[_FakeWebDavServer.path]!.etag;
+      await device.store.rememberSearch('更新');
+      await device.syncNow();
+      expect(server.lastMatch, initial);
+      expect(server.moveRequests, greaterThan(0));
+      expect(server.finalPuts, greaterThan(0));
+      expect(server.files.keys, [_FakeWebDavServer.path]);
+      expect(server.snapshot.recentSearches, ['更新']);
+    });
+  }
+
+  test('empty or damaged cloud data requires explicit recovery', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.store.rememberSearch('完整');
+    for (final bytes in [
+      <int>[],
+      utf8.encode('{'),
+      [0x1f, 0x8b, 0],
+    ]) {
+      server.files[_FakeWebDavServer.path] = (bytes: bytes, etag: '"bad"');
+      await expectLater(device.syncNow(), throwsA(isA<WebDavException>()));
+      expect(device.lastError, contains(bytes.isEmpty ? '为空' : '损坏'));
+      await expectLater(
+        device.pullOverwrite(),
+        throwsA(isA<WebDavException>()),
+      );
+      expect(device.store.recentSearches, ['完整']);
+      expect(server.putRequests, 0);
+    }
+    await device.pushOverwrite();
+    expect(server.snapshot.recentSearches, ['完整']);
+    expect(device.lastError, isNull);
+  });
 
   test('reads legacy JSON and compresses only on the next change', () async {
     final server = await _server();

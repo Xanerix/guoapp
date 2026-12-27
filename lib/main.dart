@@ -22,6 +22,7 @@ import 'portable_data.dart';
 import 'ui/app.dart';
 import 'ui/player/playback_handle.dart';
 import 'ui/theme/app_theme.dart';
+import 'webdav_sync.dart';
 import 'window_frame.dart';
 import 'window_on_top.dart';
 import 'windows_data_migration.dart';
@@ -32,7 +33,10 @@ Future<void> main() async {
   if (Platform.isMacOS || Platform.isLinux) {
     AppLifecycleListener(
       onExitRequested: () async {
-        await PlaybackSession.disposeForAppExit();
+        await Future.wait([
+          WebDavSyncController.prepareForExit(),
+          PlaybackSession.disposeForAppExit(),
+        ]);
         return AppExitResponse.exit;
       },
     );
@@ -110,7 +114,10 @@ class _LinuxExitGuard with WindowListener {
     if (_closing) return;
     _closing = true;
     try {
-      await PlaybackSession.disposeForAppExit();
+      await Future.wait([
+        WebDavSyncController.prepareForExit(),
+        PlaybackSession.disposeForAppExit(),
+      ]);
     } finally {
       windowManager.removeListener(this);
       await windowManager.destroy();

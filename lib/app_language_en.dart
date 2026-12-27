@@ -1317,7 +1317,10 @@ const englishTexts = <String, String>{
   '请先配置 WebDAV 服务器': 'Configure a WebDAV server first',
   '同步服务已关闭': 'Sync service has been closed',
   '云端同步文件过大': 'Cloud sync file is too large',
-  '云端同步文件编码无效': 'Cloud sync file encoding is invalid',
+  '云端同步文件为空。请在记录完整的设备上选择「覆盖同步 → 用本机覆盖云端」。':
+      'The cloud sync file is empty. On a device with complete records, choose Overwrite sync → Overwrite cloud with local data.',
+  '云端同步文件损坏。请在记录完整的设备上选择「覆盖同步 → 用本机覆盖云端」。':
+      'The cloud sync file is damaged. On a device with complete records, choose Overwrite sync → Overwrite cloud with local data.',
   '同步数据超过 8 MiB 上限，请先整理记录':
       'Sync data exceeds the 8 MiB limit. Clean up records first',
   '连接 WebDAV 超时，请检查网络与服务器地址':
