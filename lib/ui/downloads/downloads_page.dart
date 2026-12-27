@@ -9,6 +9,7 @@ import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../merge_queue.dart';
 import '../../models.dart';
+import '../../native_messages.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
@@ -1122,7 +1123,7 @@ class _JobRow extends StatelessWidget {
         ? '${job.stateLabel} ${(converted * 100).round()}%'
         : job.stateLabel;
     final detail = switch (job.state) {
-      'failed' => job.error,
+      'failed' => localizeNativeMessage(job.error),
       'queued' || 'converting' => '',
       _ when job.total > 0 =>
         '${formatBytes(job.bytes)} / ${formatBytes(job.total)}',

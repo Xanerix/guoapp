@@ -14,6 +14,7 @@ import '../../local_store.dart';
 import '../../media_controls.dart';
 import '../../mini_edge_snap.dart';
 import '../../models.dart';
+import '../../native_messages.dart';
 import '../../playback_preferences.dart';
 import '../../resource_settings.dart';
 import '../../resource_settings_editor.dart';
@@ -936,7 +937,7 @@ class SettingsSection extends StatelessWidget {
     return [
       if (desktop) SettingsGroupHeader(tr('代理与并发'), first: true),
       if (settings != null && settings.warning.isNotEmpty)
-        _Note(settings.warning),
+        _Note(localizeNativeMessage(settings.warning)),
       SettingsCard(
         children: [
           ?_editorError(),
@@ -946,7 +947,7 @@ class SettingsSection extends StatelessWidget {
                 ? adminOnly
                 : switch (mode) {
                     'auto' when settings!.systemProxyStatus.isNotEmpty =>
-                      settings.systemProxyStatus,
+                      localizeNativeMessage(settings.systemProxyStatus),
                     'auto' => tr('跟随系统代理，未配置时直连'),
                     _ => null,
                   },

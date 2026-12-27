@@ -1257,7 +1257,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _description(Drama drama, _Metrics m) {
     final colors = Theme.of(context).colorScheme;
-    final style = TextStyle(
+    final style = AppTheme.cjkTextStyle.copyWith(
       fontSize: m.body,
       height: m.bodyHeight,
       color: colors.onSurfaceVariant,

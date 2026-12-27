@@ -337,11 +337,8 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  String _categoryName(CatalogCategory tab) =>
-      tab.id == CatalogCategory.all.id ? tr(tab.name) : tab.name;
-
   String _categoryLabel(CatalogCategory tab) {
-    final name = _categoryName(tab);
+    final name = tab.label;
     final english = contentTranslation.active.value
         ? contentTranslation.lookup(name)
         : null;
@@ -356,10 +353,8 @@ class _SearchPageState extends State<SearchPage> {
         for (final tab in _categories)
           ChoiceOption(
             tab.id,
-            _categoryName(tab),
-            translate: contentTranslation.active.value
-                ? _categoryName(tab)
-                : null,
+            tab.label,
+            translate: contentTranslation.active.value ? tab.label : null,
           ),
       ],
       selected: _category,

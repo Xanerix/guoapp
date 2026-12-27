@@ -10,6 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_language.dart';
+import 'native_messages.dart';
 import 'models.dart';
 import 'module_updates.dart';
 import 'danmaku_models.dart';
@@ -173,23 +174,29 @@ abstract final class _NativeWorkers {
 }
 
 class AppFailure implements Exception {
-  AppFailure(this.message, {this.code = '', this.retryAt});
+  AppFailure(this.rawMessage, {this.code = '', this.retryAt}) : _native = false;
 
-  factory AppFailure.fromNative(Map<String, dynamic> response) {
-    final retryAt = response['retryAt'];
-    return AppFailure(
-      response['error'] as String? ?? tr('读取失败，请重试'),
-      code: response['code'] as String? ?? '',
-      retryAt: retryAt is String ? DateTime.tryParse(retryAt) : null,
-    );
-  }
+  AppFailure.fromNative(Map<String, dynamic> response)
+    : _native = true,
+      rawMessage = response['error'] as String? ?? tr('读取失败，请重试'),
+      code = response['code'] as String? ?? '',
+      retryAt = switch (response['retryAt']) {
+        String value => DateTime.tryParse(value),
+        _ => null,
+      };
 
   final DateTime? retryAt;
-  final String message;
+  final String rawMessage;
+  final bool _native;
   final String code;
+  String get message =>
+      _native ? localizeNativeMessage(rawMessage) : rawMessage;
   @override
   String toString() => message;
 }
+
+String rawFailureMessage(Object failure) =>
+    failure is AppFailure ? failure.rawMessage : failure.toString();
 
 class CoverAsset {
   const CoverAsset.file(this.path) : bytes = null;
@@ -965,12 +972,12 @@ class NativeRepository extends AppRepository {
       );
 
   bool _guestCaptchaFailure(Object failure) {
-    final message = '$failure';
+    final message = rawFailureMessage(failure);
     return message.contains('安全验证') || message.contains('验证码');
   }
 
   bool _guestAccountExists(Object failure) {
-    final message = '$failure';
+    final message = rawFailureMessage(failure);
     return message.contains('已存在') ||
         message.contains('已注册') ||
         message.contains('重复') ||

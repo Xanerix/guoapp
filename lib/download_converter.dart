@@ -121,7 +121,7 @@ class DownloadConverter extends ChangeNotifier {
         result = 'cancel';
       } else if (result == 'failed') {
         DiaryService.add(
-          '[下载] ${job.drama.title} 第 ${job.episode.number} 集转换失败：$error',
+          '[下载] ${job.drama.title} 第 ${job.episode.number} 集转换失败：${rawFailureMessage(error)}',
         );
       }
     } finally {
@@ -177,7 +177,7 @@ class DownloadConverter extends ChangeNotifier {
           updated = true;
         } catch (error) {
           DiaryService.add(
-            '[下载] ${entry.job.drama.title} 第 ${entry.job.episode.number} 集弹幕缓存失败：$error',
+            '[下载] ${entry.job.drama.title} 第 ${entry.job.episode.number} 集弹幕缓存失败：${rawFailureMessage(error)}',
           );
         }
       }
@@ -197,7 +197,7 @@ class DownloadConverter extends ChangeNotifier {
       );
     } catch (error) {
       DiaryService.add(
-        '[下载] ${job.drama.title} 第 ${job.episode.number} 集导出失败：$error',
+        '[下载] ${job.drama.title} 第 ${job.episode.number} 集导出失败：${rawFailureMessage(error)}',
       );
     }
     if (!_disposed) await downloads.refresh();

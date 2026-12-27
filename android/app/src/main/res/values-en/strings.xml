@@ -1,0 +1,26 @@
+<resources>
+    <string name="playback_channel">Background playback</string>
+    <string name="playback_channel_description">Playback controls while the app is in the background</string>
+    <string name="previous_episode">Previous episode</string>
+    <string name="next_episode">Next episode</string>
+    <string name="pause_playback">Pause</string>
+    <string name="start_playback">Play</string>
+    <string name="missing_playback_url">Missing playback URL</string>
+    <string name="missing_player">Player instance not found</string>
+    <string name="missing_tv_mode">Missing TV mode setting</string>
+    <string name="missing_rendering_mode">Missing compatible rendering setting</string>
+    <string name="rendering_mode_not_saved">Unable to save the compatible rendering setting</string>
+    <string name="missing_brightness">Missing brightness value</string>
+    <string name="missing_volume">Missing volume value</string>
+    <string name="default_video_title">Short drama</string>
+    <string name="no_external_player">No external player found: %1$s</string>
+    <string name="empty_playback_url">Playback URL is empty</string>
+    <string name="cannot_create_document">Unable to create file</string>
+    <string name="no_document_picker">No system file picker is available to save the file</string>
+    <string name="storage_permission_pending">Storage permission request in progress</string>
+    <string name="invalid_export">Invalid export parameters</string>
+    <string name="export_failed">Export failed: %1$s</string>
+    <string name="cannot_create_movies_folder">Unable to create Movies/%1$s</string>
+    <string name="cannot_create_movies_file">Unable to create a file in Movies</string>
+    <string name="cannot_write_movies">Unable to write to Movies</string>
+</resources>

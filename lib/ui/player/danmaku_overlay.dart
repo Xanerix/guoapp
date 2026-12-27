@@ -84,14 +84,14 @@ TextStyle danmakuTextStyle({
   required DanmakuStyle style,
   bool stroke = false,
 }) {
-  final weight = style.bold ? FontWeight.w700 : FontWeight.w500;
+  final base = AppTheme.cjkTextStyle.copyWith(
+    fontSize: fontSize,
+    height: 1.2,
+    fontWeight: style.bold ? FontWeight.w700 : FontWeight.w500,
+  );
   final alpha = style.opacity;
   if (stroke) {
-    return TextStyle(
-      fontSize: fontSize,
-      height: 1.2,
-      fontWeight: weight,
-      fontFamilyFallback: AppTheme.cjkFontFallback,
+    return base.copyWith(
       foreground: Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = style.stroke
@@ -99,11 +99,7 @@ TextStyle danmakuTextStyle({
         ..color = Colors.black.withValues(alpha: alpha),
     );
   }
-  return TextStyle(
-    fontSize: fontSize,
-    height: 1.2,
-    fontWeight: weight,
-    fontFamilyFallback: AppTheme.cjkFontFallback,
+  return base.copyWith(
     color: style.color.withValues(alpha: alpha),
     shadows: style.hasShadow
         ? [

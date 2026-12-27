@@ -63,6 +63,7 @@ class ExoPlayerBridge(
     context: Context,
     messenger: BinaryMessenger,
     private val textures: TextureRegistry,
+    private val strings: AppStrings,
 ) {
     private val appContext = context.applicationContext
     private val channel = MethodChannel(messenger, "duanju/exoplayer")
@@ -135,7 +136,7 @@ class ExoPlayerBridge(
             "open" -> withInstance(call, result) { instance ->
                 val url = call.argument<String>("url").orEmpty()
                 if (url.isEmpty()) {
-                    result.error("invalid_url", "缺少播放地址", null)
+                    result.error("invalid_url", strings[R.string.missing_playback_url], null)
                     return@withInstance
                 }
                 val headers = readHeaders(call.argument<Map<*, *>>("headers"))
@@ -224,7 +225,7 @@ class ExoPlayerBridge(
         val id = call.argument<Int>("id")
         val instance = if (id != null) instances.get(id) else null
         if (instance == null) {
-            result.error("missing_player", "播放器实例不存在", null)
+            result.error("missing_player", strings[R.string.missing_player], null)
             return
         }
         action(instance)

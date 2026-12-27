@@ -957,7 +957,7 @@ class _DesktopDetailViewState extends State<DesktopDetailView> {
   Widget _buildDescription(BuildContext context, Drama drama) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final style = TextStyle(
+    final style = AppTheme.cjkTextStyle.copyWith(
       fontSize: 12.5,
       height: 1.65,
       color: dark
@@ -1373,8 +1373,7 @@ abstract final class DetailMetadata {
             : tr('免费内容'),
     ];
     final sepColor = colors.onSurface.withValues(alpha: dark ? .28 : .26);
-    final baseStyle = TextStyle(
-      fontFamilyFallback: AppTheme.cjkFontFallback,
+    final baseStyle = AppTheme.cjkTextStyle.copyWith(
       fontSize: 12.5,
       height: 1.4,
       leadingDistribution: TextLeadingDistribution.even,
@@ -1444,7 +1443,9 @@ abstract final class DetailMetadata {
 
     return Text.rich(
       TextSpan(style: baseStyle, children: spans),
-      strutStyle: const StrutStyle(
+      strutStyle: StrutStyle(
+        fontFamily: baseStyle.fontFamily,
+        fontFamilyFallback: baseStyle.fontFamilyFallback,
         fontSize: 12.5,
         height: 1.4,
         leadingDistribution: TextLeadingDistribution.even,
@@ -3088,7 +3089,7 @@ class _TimelinePainter extends CustomPainter {
   }) => TextPainter(
     text: TextSpan(
       text: text,
-      style: TextStyle(
+      style: AppTheme.cjkTextStyle.copyWith(
         fontSize: 10,
         fontWeight: FontWeight.w500,
         fontFeatures: _tabularFigures,

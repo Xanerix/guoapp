@@ -10,7 +10,8 @@ import 'models.dart';
 class LocalProfile {
   const LocalProfile({
     required this.id,
-    required this.name,
+    required this._name,
+    this.useDefaultName = false,
     this.admin = false,
     this.sources = const [],
     this.download = true,
@@ -18,8 +19,14 @@ class LocalProfile {
     this.salt = '',
     this.pinHash = '',
   });
+
+  const LocalProfile.defaultAdmin()
+    : this(id: 'default', name: '管理员', admin: true, useDefaultName: true);
+
   final String id;
-  final String name;
+  final String _name;
+  final bool useDefaultName;
+  String get name => useDefaultName && admin ? tr('管理员') : _name;
   final bool admin;
   final List<String> sources;
   final bool download;
@@ -31,7 +38,8 @@ class LocalProfile {
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'name': name,
+    'name': _name,
+    if (admin) 'useDefaultName': useDefaultName,
     'admin': admin,
     'sources': sources,
     'download': download,
@@ -64,6 +72,10 @@ class LocalProfile {
     return LocalProfile(
       id: id,
       name: name,
+      useDefaultName:
+          admin &&
+          (name == '管理员' || name == 'Admin') &&
+          value['useDefaultName'] != false,
       admin: admin,
       sources: sources,
       download: value['download'] != false,

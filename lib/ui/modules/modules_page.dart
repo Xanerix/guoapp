@@ -14,6 +14,7 @@ import '../../lan_module_server.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../module_updates.dart';
+import '../../native_messages.dart';
 import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
@@ -725,7 +726,7 @@ class _ModulesPageState extends State<ModulesPage>
           ),
         );
     final header = <Widget>[
-      if (warning.isNotEmpty) _Note(warning),
+      if (warning.isNotEmpty) _Note(localizeNativeMessage(warning)),
       if (!bundled && entries.isNotEmpty)
         SettingsCard(
           children: [
@@ -1385,7 +1386,10 @@ class _InstalledCard extends StatelessWidget {
       id: module.id,
       body: [
         if (module.error.isNotEmpty)
-          Text(module.error, style: TextStyle(color: colors.error))
+          Text(
+            localizeNativeMessage(module.error),
+            style: TextStyle(color: colors.error),
+          )
         else ...[
           if (module.description.isNotEmpty) Text(module.description),
           if (update case final update?)
@@ -1887,7 +1891,10 @@ class _ModuleMenu extends StatelessWidget {
         install: false,
         notes: [
           if (module.error.isNotEmpty)
-            Text(module.error, style: TextStyle(color: colors.error)),
+            Text(
+              localizeNativeMessage(module.error),
+              style: TextStyle(color: colors.error),
+            ),
           if (update case final update?)
             Text(
               tr('可更新到 {0}', [update.version]),

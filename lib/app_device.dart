@@ -20,6 +20,19 @@ class AppDevice {
   static final windowsDisableAnimations = ValueNotifier(false);
   static int _animationRevision = 0;
 
+  static Future<void> syncLanguage() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await channel.invokeMethod<void>('setAppLanguage', {
+        'language': appLocale.languageCode,
+      });
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
   static void updateWindowsAnimations(bool disabled) {
     _animationRevision++;
     windowsDisableAnimations.value = disabled;

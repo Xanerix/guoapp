@@ -6,6 +6,7 @@ import 'core_bridge.dart';
 import 'follow_state.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'native_messages.dart';
 
 const phoneEpisodeGroupSize = 30;
 const wideEpisodeGroupSize = 50;
@@ -36,7 +37,7 @@ class DramaDetails extends ChangeNotifier {
   Drama get drama => _drama;
   List<Episode> get episodes => _episodes;
   List<DramaSeason> get seasons => _seasons;
-  String get warning => _warning;
+  String get warning => localizeNativeMessage(_warning);
   String? get error => _error;
   String get errorCode => _errorCode;
   bool get loading => _loading;

@@ -6,6 +6,7 @@ import 'app_language.dart';
 import 'core_bridge.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'native_messages.dart';
 
 class DownloadBatchResult {
   const DownloadBatchResult({
@@ -20,7 +21,7 @@ class DownloadBatchResult {
             .whereType<String>()
             .toList(),
         failures: (data['failures'] as Map? ?? {}).map(
-          (key, value) => MapEntry('$key', '$value'),
+          (key, value) => MapEntry('$key', localizeNativeMessage('$value')),
         ),
       );
 }

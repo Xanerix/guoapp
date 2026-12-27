@@ -361,9 +361,11 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     if (applyLanguage(language)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _rebuildAll());
     }
-    if (store != null && language != _syncedLanguage) {
-      _syncedLanguage = language;
-      unawaited(BackgroundDownloads.syncLanguage(language));
+    final effectiveLanguage = appLocale.languageCode;
+    if (store != null && effectiveLanguage != _syncedLanguage) {
+      _syncedLanguage = effectiveLanguage;
+      unawaited(AppDevice.syncLanguage());
+      unawaited(BackgroundDownloads.syncLanguage(effectiveLanguage));
     }
     if (store != null) {
       final incognito = (

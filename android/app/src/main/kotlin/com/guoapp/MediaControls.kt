@@ -25,7 +25,7 @@ import io.flutter.plugin.common.MethodChannel
 private const val MEDIA_CONTROL_ACTION = "com.guoapp.MEDIA_CONTROL"
 private const val ARTWORK_EXTENT = 512
 
-class MediaControls(context: Context, messenger: BinaryMessenger) {
+class MediaControls(context: Context, messenger: BinaryMessenger, private val strings: AppStrings) {
     companion object {
         const val NOTIFICATION_ID = 2407
         const val CHANNEL_ID = "zhenguojian_playback"
@@ -120,14 +120,7 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
             override fun onSeekTo(pos: Long) = send("seek", pos)
         })
         session.setSessionActivity(launchIntent())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notifications.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "后台播放", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "后台播放时的播放控制"
-                    setShowBadge(false)
-                }
-            )
-        }
+        refreshLanguage()
         register(commandReceiver, IntentFilter(MEDIA_CONTROL_ACTION))
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -141,6 +134,23 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    fun refreshLanguage() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notifications.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID, strings[R.string.playback_channel], NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = strings[R.string.playback_channel_description]
+                    setShowBadge(false)
+                }
+            )
+        }
+        if (shown) {
+            publishedKey = null
+            publish()
         }
     }
 
@@ -305,12 +315,12 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
             Notification.Builder(context)
         }
         val actions = buildList {
-            if (hasPrevious) add(action(1, "previous", R.drawable.ic_pip_previous, "上一集"))
+            if (hasPrevious) add(action(1, "previous", R.drawable.ic_pip_previous, R.string.previous_episode))
             add(
-                if (active) action(2, "pause", R.drawable.ic_pip_pause, "暂停")
-                else action(2, "play", R.drawable.ic_pip_play, "播放")
+                if (active) action(2, "pause", R.drawable.ic_pip_pause, R.string.pause_playback)
+                else action(2, "play", R.drawable.ic_pip_play, R.string.start_playback)
             )
-            if (hasNext) add(action(3, "next", R.drawable.ic_pip_next, "下一集"))
+            if (hasNext) add(action(3, "next", R.drawable.ic_pip_next, R.string.next_episode))
         }
         actions.forEach(builder::addAction)
         return builder
@@ -333,8 +343,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
             .build()
     }
 
-    private fun action(request: Int, command: String, icon: Int, label: String): Notification.Action =
-        Notification.Action.Builder(Icon.createWithResource(context, icon), label, commandIntent(request, command))
+    private fun action(request: Int, command: String, icon: Int, labelId: Int): Notification.Action =
+        Notification.Action.Builder(Icon.createWithResource(context, icon), strings[labelId], commandIntent(request, command))
             .build()
 
     private fun commandIntent(request: Int, command: String): PendingIntent = PendingIntent.getBroadcast(

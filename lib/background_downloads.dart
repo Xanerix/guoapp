@@ -16,6 +16,10 @@ void downloadServiceEntry() {
 
 const _languageDataKey = 'language';
 
+List<NotificationButton> get _downloadButtons => [
+  NotificationButton(id: 'pause', text: tr('暂停下载')),
+];
+
 class BackgroundDownloads {
   static Future<void> syncLanguage(String setting) async {
     if (!Platform.isAndroid) return;
@@ -58,7 +62,7 @@ class BackgroundDownloads {
   static Future<void> ensureStarted() async {
     if (!Platform.isAndroid) return;
     await prepare();
-    await syncLanguage(languageSetting);
+    await syncLanguage(appLocale.languageCode);
     if (await FlutterForegroundTask.isRunningService) return;
     await FlutterForegroundTask.requestNotificationPermission();
     final result = await FlutterForegroundTask.startService(
@@ -66,7 +70,7 @@ class BackgroundDownloads {
       serviceTypes: [ForegroundServiceTypes.dataSync],
       notificationTitle: appName,
       notificationText: tr('正在准备后台任务'),
-      notificationButtons: [NotificationButton(id: 'pause', text: tr('暂停下载'))],
+      notificationButtons: _downloadButtons,
       callback: downloadServiceEntry,
     );
     if (result is ServiceRequestFailure) {
@@ -123,6 +127,7 @@ class DownloadTaskHandler extends TaskHandler {
       final converting = jobs.where((job) => job.converting).length;
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
+        notificationButtons: _downloadButtons,
         notificationText: active.isNotEmpty
             ? tr('{0} 集下载中 · {1} MB', [
                 active.length,
@@ -137,6 +142,7 @@ class DownloadTaskHandler extends TaskHandler {
     } catch (_) {
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
+        notificationButtons: _downloadButtons,
         notificationText: tr('正在等待下载任务'),
       );
     } finally {

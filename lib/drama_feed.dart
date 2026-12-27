@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'models.dart';
+import 'native_messages.dart';
 
 typedef PageLoader = Future<CatalogPage> Function(int page, bool force);
 
@@ -24,7 +25,7 @@ class DramaFeed extends ChangeNotifier {
   bool get loading => _loading;
   bool get loadingMore => _loadingMore;
   bool get hasMore => _hasMore;
-  String get error => _error;
+  String get error => localizeNativeMessage(_error);
   bool get canLoadMore =>
       !_disposed && _hasMore && !_loading && !_loadingMore && _error.isEmpty;
 

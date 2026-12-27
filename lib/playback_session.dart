@@ -63,7 +63,7 @@ final _diagnosticPath = RegExp(
 String _diagnostic(Object error, {PlaybackPlan? plan, int limit = 300}) {
   var text = error is FileSystemException
       ? '${error.message} ${error.osError ?? ''}'.trim()
-      : error.toString();
+      : rawFailureMessage(error);
   text = text
       .replaceAll(_diagnosticAddress, '[地址]')
       .replaceAll(_diagnosticSecret, '[已隐藏]')

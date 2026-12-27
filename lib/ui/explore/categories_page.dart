@@ -220,9 +220,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
   }
 
   String _label(CatalogCategory category) {
-    final name = category.id == CatalogCategory.all.id
-        ? tr(category.name)
-        : category.name;
+    final name = category.label;
     if (!contentTranslation.active.value) return name;
     final english = contentTranslation.lookup(name);
     return english == null ? name : '$name · $english';

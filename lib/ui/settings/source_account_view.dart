@@ -15,6 +15,11 @@ import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/motion/motion_widgets.dart';
 
+bool _isVerificationError(Object failure) {
+  final raw = rawFailureMessage(failure);
+  return raw.contains('安全验证') || raw.contains('验证码');
+}
+
 String _resolveSourceName(String source, String? sourceName) {
   final given = sourceName?.trim() ?? '';
   if (given.isNotEmpty) return given;
@@ -288,7 +293,7 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
     } catch (failure) {
       if (!mounted) return;
       final message = '$failure';
-      final retryable = message.contains('安全验证') || message.contains('验证码');
+      final retryable = _isVerificationError(failure);
       if (retryable && attempt < _autoSolveAttempts) {
         await _autoSolve(payload, attempt + 1);
         return;
@@ -360,8 +365,7 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
     } catch (failure) {
       if (!mounted) return;
       final message = '$failure';
-      final captchaFailure =
-          message.contains('安全验证') || message.contains('验证码');
+      final captchaFailure = _isVerificationError(failure);
       setState(() {
         _busy = false;
         _error = message;

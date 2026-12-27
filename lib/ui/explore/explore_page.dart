@@ -156,18 +156,13 @@ class ExplorePageState extends State<ExplorePage> {
   void _open(Drama drama, {bool autoplay = false}) =>
       openDramaDetail(context, widget.store, drama, autoplay: autoplay);
 
-  String _tabName(CatalogCategory tab) =>
-      tab.id == CatalogCategory.all.id || tab.id == recommendTab.id
-      ? tr(tab.name)
-      : tab.name;
-
   String? _tabTranslation(CatalogCategory tab) =>
       contentTranslation.active.value
-      ? contentTranslation.lookup(_tabName(tab))
+      ? contentTranslation.lookup(tab.label)
       : null;
 
   String _tabLabel(CatalogCategory tab) {
-    final name = _tabName(tab);
+    final name = tab.label;
     final english = _tabTranslation(tab);
     return english == null ? name : '$name · $english';
   }
@@ -181,8 +176,8 @@ class ExplorePageState extends State<ExplorePage> {
         for (final tab in explore.tabs)
           ChoiceOption(
             tab.id,
-            _tabName(tab),
-            translate: contentTranslation.active.value ? _tabName(tab) : null,
+            tab.label,
+            translate: contentTranslation.active.value ? tab.label : null,
           ),
       ],
       selected: explore.tab.id,
@@ -507,7 +502,7 @@ class ExplorePageState extends State<ExplorePage> {
                                             child: Semantics(
                                               header: true,
                                               child: Text(
-                                                _tabName(primaryTab),
+                                                primaryTab.label,
                                                 style: const TextStyle(
                                                   fontSize: 18,
                                                   fontWeight: FontWeight.w700,

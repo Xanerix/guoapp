@@ -335,7 +335,7 @@ class LocalStore extends ChangeNotifier {
       throw FormatException(tr('已有用户配置缺失'));
     }
     final profiles = rawProfiles == null
-        ? [LocalProfile(id: 'default', name: tr('管理员'), admin: true)]
+        ? [const LocalProfile.defaultAdmin()]
         : _readProfiles(jsonDecode(rawProfiles));
     final contents = <String, Object?>{
       _settingsFile: {
@@ -1826,6 +1826,7 @@ class LocalStore extends ChangeNotifier {
     final updated = LocalProfile(
       id: targetId,
       name: cleanName,
+      useDefaultName: old?.useDefaultName == true && old?.name == cleanName,
       admin: targetId == 'default',
       sources: sources.toSet().toList(),
       download: download,

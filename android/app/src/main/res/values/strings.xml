@@ -1,0 +1,26 @@
+<resources>
+    <string name="playback_channel">后台播放</string>
+    <string name="playback_channel_description">后台播放时的播放控制</string>
+    <string name="previous_episode">上一集</string>
+    <string name="next_episode">下一集</string>
+    <string name="pause_playback">暂停</string>
+    <string name="start_playback">播放</string>
+    <string name="missing_playback_url">缺少播放地址</string>
+    <string name="missing_player">播放器实例不存在</string>
+    <string name="missing_tv_mode">缺少电视模式状态</string>
+    <string name="missing_rendering_mode">缺少兼容渲染模式状态</string>
+    <string name="rendering_mode_not_saved">兼容渲染模式未能保存</string>
+    <string name="missing_brightness">缺少亮度数值</string>
+    <string name="missing_volume">缺少音量数值</string>
+    <string name="default_video_title">短剧</string>
+    <string name="no_external_player">未找到外部播放器: %1$s</string>
+    <string name="empty_playback_url">播放地址为空</string>
+    <string name="cannot_create_document">无法创建文件</string>
+    <string name="no_document_picker">系统没有可用的文件保存界面</string>
+    <string name="storage_permission_pending">正在申请存储权限</string>
+    <string name="invalid_export">导出参数无效</string>
+    <string name="export_failed">导出失败：%1$s</string>
+    <string name="cannot_create_movies_folder">无法创建 Movies/%1$s</string>
+    <string name="cannot_create_movies_file">无法在 Movies 中创建文件</string>
+    <string name="cannot_write_movies">无法写入 Movies</string>
+</resources>

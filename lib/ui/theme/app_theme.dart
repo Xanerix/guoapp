@@ -107,22 +107,21 @@ class SmoothInputBorder extends InputBorder {
 }
 
 abstract final class AppTheme {
-  static List<String> get cjkFontFallback {
-    if (Platform.isWindows) {
-      return const ['Microsoft YaHei'];
-    }
-    if (Platform.isIOS || Platform.isMacOS) {
-      return const ['PingFang SC', 'Hiragino Sans GB'];
-    }
-    if (Platform.isLinux) {
-      return const [
-        'Noto Sans CJK SC',
-        'Source Han Sans SC',
-        'WenQuanYi Micro Hei',
-      ];
-    }
-    return const ['Noto Sans CJK SC', 'Noto Sans SC'];
-  }
+  static final cjkTextStyle = switch (Platform.operatingSystem) {
+    'windows' => const TextStyle(fontFamily: 'Microsoft YaHei'),
+    'ios' || 'macos' => const TextStyle(
+      fontFamily: 'PingFang SC',
+      fontFamilyFallback: ['Hiragino Sans GB'],
+    ),
+    'linux' => const TextStyle(
+      fontFamily: 'Noto Sans CJK SC',
+      fontFamilyFallback: ['Source Han Sans SC', 'WenQuanYi Micro Hei'],
+    ),
+    _ => const TextStyle(
+      fontFamily: 'Noto Sans CJK SC',
+      fontFamilyFallback: ['Noto Sans SC', 'sans-serif'],
+    ),
+  };
 
   static ThemeMode mode(String preference) => switch (preference) {
     'light' => ThemeMode.light,
@@ -234,8 +233,7 @@ abstract final class AppTheme {
     final hover = dark ? const Color(0xFF37383C) : const Color(0xFFE9ECF0);
     final disabled = dark ? const Color(0xFF6E727A) : const Color(0xFFA7B1BE);
     TextStyle text(double size, FontWeight weight, Color color, {double? h}) =>
-        TextStyle(
-          fontFamilyFallback: cjkFontFallback,
+        cjkTextStyle.copyWith(
           fontSize: size,
           fontWeight: weight,
           color: color,
@@ -268,7 +266,8 @@ abstract final class AppTheme {
       useMaterial3: true,
       colorScheme: scheme,
       brightness: brightness,
-      fontFamilyFallback: cjkFontFallback,
+      fontFamily: cjkTextStyle.fontFamily,
+      fontFamilyFallback: cjkTextStyle.fontFamilyFallback,
       textTheme: textTheme,
       scaffoldBackgroundColor: scheme.surface,
       canvasColor: scheme.surfaceContainer,
