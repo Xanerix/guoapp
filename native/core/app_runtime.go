@@ -300,6 +300,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	router.record = d.recordDiagnostic
 	transport := newCoreTransport(router.proxy, cfg.InsecureTLS)
 	cdn := newCDNTransport(transport, newDNSResolver(transport))
+	cdn.record = d.recordDiagnostic
 	d.client = &http.Client{Transport: newHuangguoBrowserTransport(cdn, d), Timeout: 45 * time.Second,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {

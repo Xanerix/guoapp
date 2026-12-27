@@ -105,16 +105,28 @@ class SystemProxyMonitor with WidgetsBindingObserver {
   final Future<Map<String, dynamic>?> Function() _readProxy;
   static SystemProxyMonitor? _current;
   Timer? _timer;
+  static const _changes = MethodChannel('duanju/system_proxy');
+  static const _initialWait = Duration(seconds: 1);
+  late final Future<void> _initialRefresh;
   bool _reading = false;
+  bool _pending = false;
 
   static Future<Map<String, dynamic>?> _defaultReadProxy() =>
       const MethodChannel(
         'duanju/device',
       ).invokeMapMethod<String, dynamic>('systemProxy');
 
-  static void start(Future<void> Function(Map<String, dynamic>) update) {
+  static Future<void> start(
+    Future<void> Function(Map<String, dynamic>) update,
+  ) async {
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;
-    _start(update);
+    final monitor = _start(update);
+    if (Platform.isAndroid) {
+      _changes.setMethodCallHandler((call) async {
+        if (call.method == 'changed') await monitor.refresh();
+      });
+      await monitor._initialRefresh.timeout(_initialWait, onTimeout: () {});
+    }
   }
 
   @visibleForTesting
@@ -141,7 +153,7 @@ class SystemProxyMonitor with WidgetsBindingObserver {
     if (state == null || state == AppLifecycleState.resumed) {
       monitor._startTimer();
     }
-    unawaited(monitor.refresh());
+    monitor._initialRefresh = monitor.refresh();
     return monitor;
   }
 
@@ -149,6 +161,7 @@ class SystemProxyMonitor with WidgetsBindingObserver {
     final current = _current;
     if (current == null) return;
     _current = null;
+    if (Platform.isAndroid) _changes.setMethodCallHandler(null);
     current._stopTimer();
     WidgetsBinding.instance.removeObserver(current);
   }
@@ -166,12 +179,21 @@ class SystemProxyMonitor with WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
-    if (_reading) return;
+    if (_current != this) return;
+    if (_reading) {
+      _pending = true;
+      return;
+    }
     _reading = true;
     try {
-      final result = await _readProxy();
-      if (result != null) await update(result);
-    } catch (_) {
+      do {
+        _pending = false;
+        try {
+          final result = await _readProxy().timeout(const Duration(seconds: 3));
+          if (_current != this) return;
+          if (!_pending && result != null) await update(result);
+        } catch (_) {}
+      } while (_pending && _current == this);
     } finally {
       _reading = false;
     }

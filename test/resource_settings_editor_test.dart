@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:duanju_app/core_bridge.dart';
@@ -68,6 +69,39 @@ void main() {
     final disabled = legacy.copyWith(filterHlsAds: false);
     final roundTripped = ResourceSettings.fromJson(disabled.toJson());
     expect(roundTripped.filterHlsAds, isFalse);
+  });
+
+  test('proxy changes during a read trigger one follow-up read', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final first = Completer<Map<String, dynamic>>();
+    var reads = 0;
+    final updates = <int>[];
+    final monitor = SystemProxyMonitor.startForTesting(
+      (value) async => updates.add(value['seq'] as int),
+      readProxy: () async => ++reads == 1 ? first.future : {'seq': reads},
+    );
+    addTearDown(SystemProxyMonitor.stop);
+    unawaited(monitor.refresh());
+    unawaited(monitor.refresh());
+    expect(reads, 1);
+    first.complete({'seq': 1});
+    await pumpEventQueue();
+    expect(reads, 2);
+    expect(updates.last, 2);
+  });
+
+  test('a stopped monitor cannot publish a late system proxy', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final pending = Completer<Map<String, dynamic>>();
+    final updates = <Map<String, dynamic>>[];
+    SystemProxyMonitor.startForTesting(
+      (value) async => updates.add(value),
+      readProxy: () => pending.future,
+    );
+    SystemProxyMonitor.stop();
+    pending.complete({'http': 'http://old.test:8080'});
+    await pumpEventQueue();
+    expect(updates, isEmpty);
   });
 
   test(

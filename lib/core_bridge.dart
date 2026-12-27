@@ -1326,10 +1326,10 @@ class NativeRepository extends AppRepository {
     _initialized = true;
     _installSources(build['sources']);
     if (!background) {
-      unawaited(BackgroundDownloads.prepare());
-      SystemProxyMonitor.start((value) async {
+      await SystemProxyMonitor.start((value) async {
         await _call({'action': 'updateSystemProxy', 'systemProxy': value});
       });
+      unawaited(BackgroundDownloads.prepare());
     }
   }
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -114,7 +115,12 @@ func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
 		return nil
 	}
 	router.system, router.systemOverride = proxy, true
+	mode := router.mode
 	router.mu.Unlock()
 	engine.resetNetwork()
+	engine.downloader.recordDiagnostic(diagnosticEvent{
+		Event: "proxy.system_updated", Level: "info",
+		Message: fmt.Sprintf("系统代理已同步 mode=%s static=%t pac=%t", mode, proxy.HTTP != "" || proxy.HTTPS != "", proxy.PAC),
+	})
 	return nil
 }
