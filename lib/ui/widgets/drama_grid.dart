@@ -18,7 +18,7 @@ import 'motion/motion_widgets.dart';
 (int, double, double) desktopGridMetrics(
   double width, {
   bool progress = false,
-  double columnStride = 164.0,
+  required double columnStride,
 }) {
   const gap = 18.0;
   final columns = math.max(2, ((width + gap) / columnStride).floor());
@@ -31,28 +31,32 @@ import 'motion/motion_widgets.dart';
   return (columns, gap, progress ? 20.0 : 22.0);
 }
 
-(int, double, double) _gridLayoutFor(FormFactor form, double width) =>
-    switch (form) {
-      FormFactor.phone => (3, 10.0, 22.0),
-      FormFactor.television => (
-        ((width + 20) / 140).floor().clamp(3, 7),
-        20.0,
-        24.0,
-      ),
-      FormFactor.window => desktopGridMetrics(width),
-      FormFactor.pad => _padGridMetrics(width),
-    };
-
-(int, double, double) _posterGridLayoutFor(FormFactor form, double width) =>
-    switch (form) {
-      FormFactor.phone => (3, 10.0, 20.0),
-      FormFactor.television => (6, 20.0, 24.0),
-      FormFactor.window => desktopGridMetrics(width, progress: true),
-      FormFactor.pad => _padGridMetrics(width, progress: true),
-    };
+(int, double, double) _gridLayoutFor(
+  FormFactor form,
+  double width, {
+  required double desktopColumnStride,
+  bool progress = false,
+}) => switch (form) {
+  FormFactor.phone => (3, 10.0, progress ? 20.0 : 22.0),
+  FormFactor.television => (
+    progress ? 6 : ((width + 20) / 140).floor().clamp(3, 7),
+    20.0,
+    24.0,
+  ),
+  FormFactor.window => desktopGridMetrics(
+    width,
+    columnStride: desktopColumnStride,
+    progress: progress,
+  ),
+  FormFactor.pad => _padGridMetrics(width, progress: progress),
+};
 
 (int, double, double) _gridLayout(BuildContext context, double width) =>
-    _gridLayoutFor(AppScope.formFactorOf(context), width);
+    _gridLayoutFor(
+      AppScope.formFactorOf(context),
+      width,
+      desktopColumnStride: AppScope.of(context).desktopCardSize.columnStride,
+    );
 
 double dramaTileWidth(BuildContext context, double width) {
   final (columns, spacing, _) = _gridLayout(context, width);
@@ -84,6 +88,7 @@ class GridColumnsRef {
 class AdaptivePosterGridDelegate extends SliverGridDelegate {
   AdaptivePosterGridDelegate({
     required this.formFactor,
+    required this.desktopColumnStride,
     required this.textScaler,
     required this.television,
     this.dramaTile = false,
@@ -95,6 +100,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
     GridColumnsRef? columnsRef,
   }) => AdaptivePosterGridDelegate(
     formFactor: AppScope.formFactorOf(context),
+    desktopColumnStride: AppScope.of(context).desktopCardSize.columnStride,
     textScaler: MediaQuery.textScalerOf(context),
     television: AppScope.of(context).television,
     dramaTile: true,
@@ -106,6 +112,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
     GridColumnsRef? columnsRef,
   }) => AdaptivePosterGridDelegate(
     formFactor: AppScope.formFactorOf(context),
+    desktopColumnStride: AppScope.of(context).desktopCardSize.columnStride,
     textScaler: MediaQuery.textScalerOf(context),
     television: AppScope.of(context).television,
     dramaTile: false,
@@ -113,6 +120,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
   );
 
   final FormFactor formFactor;
+  final double desktopColumnStride;
   final TextScaler textScaler;
   final bool television;
   final bool dramaTile;
@@ -121,9 +129,12 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
     final width = constraints.crossAxisExtent;
-    final (columns, spacing, runSpacing) = dramaTile
-        ? _gridLayoutFor(formFactor, width)
-        : _posterGridLayoutFor(formFactor, width);
+    final (columns, spacing, runSpacing) = _gridLayoutFor(
+      formFactor,
+      width,
+      desktopColumnStride: desktopColumnStride,
+      progress: !dramaTile,
+    );
     columnsRef?.value = columns;
     final usableWidth = math.max(0.0, width - spacing * (columns - 1));
     final tileWidth = usableWidth / columns;
@@ -164,6 +175,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
   @override
   bool shouldRelayout(covariant AdaptivePosterGridDelegate oldDelegate) =>
       oldDelegate.formFactor != formFactor ||
+      oldDelegate.desktopColumnStride != desktopColumnStride ||
       oldDelegate.textScaler != textScaler ||
       oldDelegate.television != television ||
       oldDelegate.dramaTile != dramaTile;

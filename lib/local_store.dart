@@ -22,6 +22,16 @@ import 'webdav_sync_data.dart';
 
 enum SyncChange { deferred, progress, edit }
 
+enum DesktopCardSize {
+  small(140),
+  standard(164),
+  large(196),
+  extraLarge(228);
+
+  const DesktopCardSize(this.columnStride);
+  final double columnStride;
+}
+
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
@@ -256,6 +266,7 @@ class LocalStore extends ChangeNotifier {
     incognitoBrowse,
     canBrowse,
     historyTab,
+    desktopCardSize,
     sideBarExpanded,
     dockPreferences,
     headerPreferences,
@@ -772,6 +783,10 @@ class LocalStore extends ChangeNotifier {
   bool get followSystemColor => _backupFlag('followSystemColor');
   ThemeColor get themeColor =>
       ThemeColor.byName(_settings['themeColor']) ?? ThemeColor.orange;
+  DesktopCardSize get desktopCardSize => DesktopCardSize.values.firstWhere(
+    (size) => size.name == _settings['desktopCardSize'],
+    orElse: () => DesktopCardSize.standard,
+  );
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
   bool get playerWide => preferences.getBool('playerWide') ?? false;
   double get playerVolume => preferences.getDouble('playerVolume') ?? 100;
@@ -1166,6 +1181,8 @@ class LocalStore extends ChangeNotifier {
   );
   Future<void> setTelevisionKeyboard(bool value) =>
       _setting('televisionKeyboard', value);
+  Future<void> setDesktopCardSize(DesktopCardSize size) =>
+      _setting('desktopCardSize', size.name);
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setExploreBanner(bool value) => _setting('exploreBanner', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);

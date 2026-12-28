@@ -485,6 +485,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
               webDavSync: _webDavSync,
               backgroundPlayback: _backgroundPlayback,
               formFactor: formFactor,
+              desktopCardSize:
+                  store?.desktopCardSize ?? DesktopCardSize.standard,
               systemColorAvailable: _systemColor != null,
               version: widget.version,
               child: CoverBlurScope(

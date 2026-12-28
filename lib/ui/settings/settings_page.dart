@@ -825,6 +825,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     ),
     (
       group: SettingsGroup.appearance,
+      title: tr('视频卡片大小'),
+      keywords: tr('海报 封面 尺寸 网格 列数 密度 页面内容'),
+    ),
+    (
+      group: SettingsGroup.appearance,
       title: tr('发现页横幅'),
       keywords: tr('继续观看 今日推荐 页面内容'),
     ),

@@ -13,6 +13,7 @@ import '../app_scope.dart';
 import '../shell/navigation_dock.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/desktop_page_header.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/frosted_header.dart';
 import '../widgets/group_card.dart';
@@ -382,6 +383,22 @@ class AppearanceSettings extends StatelessWidget {
       SettingsGroupHeader(tr('页面内容')),
       SettingsCard(
         children: [
+          SettingsTile(
+            title: tr('视频卡片大小'),
+            trailing: DesktopSegmentedControl.segments<DesktopCardSize>(
+              context,
+              keyPrefix: 'desktop-card-size',
+              options: {
+                DesktopCardSize.small: tr('小'),
+                DesktopCardSize.standard: tr('默认'),
+                DesktopCardSize.large: tr('大'),
+                DesktopCardSize.extraLarge: tr('特大'),
+              },
+              selected: store.desktopCardSize,
+              onSelected: (size) =>
+                  saveSetting(context, () => store.setDesktopCardSize(size)),
+            ),
+          ),
           SwitchTile(
             title: tr('发现页横幅'),
             subtitle: tr('显示继续观看与今日推荐'),

@@ -847,6 +847,12 @@ const englishTexts = <String, String>{
   '预设色板': 'Preset palette',
   '需先关闭跟随系统取色': 'Turn off "Use system colors" first',
   '选择主题主色': 'Pick a primary theme color',
+  '视频卡片大小': 'Video card size',
+  '海报 封面 尺寸 网格 列数 密度 页面内容':
+      'Poster cover size grid columns density page content',
+  '小': 'Small',
+  '大': 'Large',
+  '特大': 'XL',
   '发现页横幅': 'Discover banner',
   '显示继续观看与今日推荐': 'Show Continue watching and Today\'s pick',
   '底栏显示历史': 'Show History in bottom bar',

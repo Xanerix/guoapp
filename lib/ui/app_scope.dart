@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../background_playback.dart';
 import '../core_bridge.dart';
+import '../local_store.dart' show DesktopCardSize;
 import '../webdav_sync.dart';
 import 'theme/app_tokens.dart';
 
@@ -108,6 +109,7 @@ class AppScope extends InheritedWidget {
     this.webDavSync,
     this.backgroundPlayback,
     this.formFactor,
+    this.desktopCardSize = DesktopCardSize.standard,
     this.systemColorAvailable = false,
     this.version = '',
     required super.child,
@@ -116,6 +118,7 @@ class AppScope extends InheritedWidget {
   final WebDavSyncController? webDavSync;
   final BackgroundPlaybackController? backgroundPlayback;
   final FormFactor? formFactor;
+  final DesktopCardSize desktopCardSize;
   final bool systemColorAvailable;
   final String version;
 
@@ -169,6 +172,7 @@ class AppScope extends InheritedWidget {
       webDavSync != oldWidget.webDavSync ||
       backgroundPlayback != oldWidget.backgroundPlayback ||
       formFactor != oldWidget.formFactor ||
+      desktopCardSize != oldWidget.desktopCardSize ||
       systemColorAvailable != oldWidget.systemColorAvailable ||
       version != oldWidget.version;
 }
