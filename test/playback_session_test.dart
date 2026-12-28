@@ -39,6 +39,7 @@ class _PlaybackRepository extends FakeRepository {
   var fallbacks = 0;
   var resolveFailure = '';
   AppFailure? preloadFailure;
+  Completer<PlaybackPlan?>? pendingPreload;
   var _sessions = 0;
 
   PlaybackPlan _plan({int episode = 0, int route = 0}) {
@@ -85,6 +86,7 @@ class _PlaybackRepository extends FakeRepository {
     preloaded.add(episode.number);
     if (queueManaged) queueManagedPreloads.add(episode.number);
     if (preloadFailure case final failure?) throw failure;
+    if (pendingPreload case final pending?) return pending.future;
     return _plan(episode: episode.number);
   }
 
@@ -1409,6 +1411,174 @@ void main() {
       expect(platform.queued, hasLength(1));
     },
   );
+
+  group('ExoPlayer next episode', () {
+    late _PlaybackRepository repository;
+    late FakeSeamlessPlatform platform;
+    late _BufferPlayer player;
+    late PlaybackSession session;
+
+    Future<void> start({bool pending = false, bool expiring = false}) async {
+      repository = _PlaybackRepository(
+        planBuilder: expiring
+            ? (episode, id, route) => PlaybackPlan(
+                url: 'https://media.test/$id.mp4',
+                session: 'session-$id',
+                expiresAt: id == 2
+                    ? DateTime.now().millisecondsSinceEpoch + 5300
+                    : 0,
+              )
+            : null,
+      );
+      if (pending) repository.pendingPreload = Completer<PlaybackPlan?>();
+      platform = FakeSeamlessPlatform();
+      player = _BufferPlayer()..platform = platform;
+      session = PlaybackSession(
+        repository: repository,
+        store: await openStore(),
+        detail: dramaDetail(_show, count: 3),
+        player: player,
+        nativeFallback: () => FakePlayer(),
+        index: 0,
+      );
+      addTearDown(() {
+        if (_closed.add(session)) session.dispose();
+      });
+      await pumpEventQueue();
+      player.progress(_seconds(1.5), duration: _seconds(3));
+      player.emitBuffer(_seconds(3));
+      await pumpEventQueue();
+      expect(repository.preloaded, [2]);
+      player.state = player.state.copyWith(
+        position: Duration.zero,
+        duration: Duration.zero,
+        buffer: Duration.zero,
+        playing: false,
+      );
+    }
+
+    const warm = PlaybackPlan(
+      url: 'https://media.test/warm.mp4',
+      session: 'warm',
+    );
+
+    test('takes an in-flight preload without a second resolve', () async {
+      await start(pending: true);
+      final switching = session.next();
+      await pumpEventQueue();
+      player.buffer(false);
+      repository.pendingPreload!.complete(warm);
+      await switching;
+      expect(player.opened.last.uri, warm.url);
+      expect(repository.resolved, hasLength(1));
+      expect(repository.released, isNot(contains('warm')));
+      expect(platform.queued, isEmpty);
+    });
+
+    test('a failed handoff resolves the next episode normally', () async {
+      await start(pending: true);
+      final switching = session.next();
+      await pumpEventQueue();
+      repository.pendingPreload!.completeError(AppFailure('preload failed'));
+      await switching;
+      expect(repository.resolved.map((r) => r.episode), [1, 2]);
+      expect(session.ready, isTrue);
+      expect(platform.queued, isEmpty);
+    });
+
+    test('disposal releases the incoming plan without reopening', () async {
+      await start(pending: true);
+      final switching = session.next();
+      await pumpEventQueue();
+      _close(session);
+      repository.pendingPreload!.complete(warm);
+      await switching;
+      await pumpEventQueue();
+      expect(repository.released.where((id) => id == 'warm'), hasLength(1));
+      expect(repository.resolved, hasLength(1));
+      expect(player.opened, hasLength(1));
+    });
+
+    test('times out then releases a late preload once', () async {
+      await start(pending: true);
+      await session.next().timeout(_seconds(2));
+      repository.pendingPreload!.complete(warm);
+      await pumpEventQueue();
+      expect(repository.resolved.map((r) => r.episode), [1, 2]);
+      expect(repository.released.where((id) => id == 'warm'), hasLength(1));
+      expect(platform.queued, isEmpty);
+    });
+
+    test('a later selection supersedes a handoff', () async {
+      await start(pending: true);
+      final switching = session.next();
+      await pumpEventQueue();
+      await session.play(2);
+      repository.pendingPreload!.complete(warm);
+      await switching;
+      await pumpEventQueue();
+      expect(session.index, 2);
+      expect(repository.resolved.map((r) => r.episode), [1, 3]);
+      expect(repository.released.where((id) => id == 'warm'), hasLength(1));
+    });
+
+    for (final auto in [false, true]) {
+      test('refreshes expired queue before advance auto=$auto', () async {
+        await start(expiring: true);
+        final tag = platform.queued.single.tag;
+        await Future<void>.delayed(_seconds(.4));
+        if (auto) {
+          platform.emitTransition(tag);
+        } else {
+          await session.next();
+        }
+        platform.emitTransition(tag);
+        await pumpEventQueue();
+        expect(session.index, 1);
+        expect(platform.advanceCalls, 0);
+        expect(repository.resolved.map((r) => r.episode), [1, 2]);
+        expect(
+          repository.released.where((id) => id == 'session-2'),
+          hasLength(1),
+        );
+      });
+    }
+
+    test(
+      'a silent transition refreshes once before decoder fallback',
+      () async {
+        await start();
+        platform.emitTransition(platform.queued.single.tag);
+        await Future<void>.delayed(_seconds(6.3));
+        expect(session.player, same(player));
+        expect(repository.resolved.map((r) => r.episode), [1, 2]);
+        expect(repository.fallbacks, 0);
+      },
+    );
+
+    test(
+      'growth defers a buffering timeout and pause cancels monitoring',
+      () async {
+        final now = DateTime.utc(2026);
+        final guard = QueueStartup(now);
+        bool stalled(int seconds, int buffered) => guard.timedOut(
+          now: now.add(_seconds(seconds)),
+          buffer: _seconds(buffered),
+          playing: false,
+          buffering: true,
+        );
+        expect(stalled(7, 0), isFalse);
+        expect(stalled(8, 1), isFalse);
+        expect(stalled(15, 1), isFalse);
+        expect(stalled(16, 1), isTrue);
+        await start();
+        platform.emitTransition(platform.queued.single.tag);
+        session.setPlaying(false);
+        expect(session.paused, isTrue);
+        expect(session.healthTimerActive, isFalse);
+      },
+    );
+  });
 
   test(
     'a fully buffered short episode queues without a three second lead',

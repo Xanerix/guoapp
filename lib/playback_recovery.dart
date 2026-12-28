@@ -31,6 +31,29 @@ class PlaybackRecovery {
   }
 }
 
+class QueueStartup {
+  QueueStartup(this._lastGrowth);
+
+  DateTime _lastGrowth;
+  Duration _buffer = Duration.zero;
+
+  bool timedOut({
+    required DateTime now,
+    required Duration buffer,
+    required bool playing,
+    required bool buffering,
+  }) {
+    if (buffer > _buffer) {
+      _buffer = buffer;
+      _lastGrowth = now;
+    }
+    final idle = now.difference(_lastGrowth);
+    return buffering
+        ? idle >= const Duration(seconds: 8)
+        : !playing && idle >= const Duration(seconds: 5);
+  }
+}
+
 class PlaybackHealth {
   static const stallTimeout = Duration(seconds: 20);
   Duration? _position;

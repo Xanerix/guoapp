@@ -21,6 +21,8 @@ class PlaybackPreloader extends ChangeNotifier {
   PlaybackPlan? _ready;
   _PreloadKey? _identity;
   Timer? _delay;
+  Completer<void>? _handoff;
+  bool get handingOff => _handoff != null;
   DateTime _expires = DateTime(2000), _retryAt = DateTime(2000);
   int _generation = 0;
   bool _closed = false, loading = false;
@@ -141,11 +143,35 @@ class PlaybackPreloader extends ChangeNotifier {
       } finally {
         if (!_closed && ticket == _generation) {
           loading = false;
-          notifyListeners();
+          if (_handoff case final handoff?) {
+            handoff.complete();
+          } else {
+            notifyListeners();
+          }
         }
       }
     });
     notifyListeners();
+  }
+
+  Future<void>? beginHandoff(
+    Drama drama,
+    Episode episode, {
+    required int quality,
+    required bool online,
+  }) {
+    if (!loading ||
+        handingOff ||
+        _identity != _key(drama, episode, quality, online)) {
+      return null;
+    }
+    final handoff = _handoff = Completer<void>();
+    return handoff.future.timeout(
+      const Duration(milliseconds: 500),
+      onTimeout: () {
+        if (identical(_handoff, handoff)) clear();
+      },
+    );
   }
 
   PlaybackPlan? take(
@@ -173,6 +199,9 @@ class PlaybackPreloader extends ChangeNotifier {
 
   void _cancelPending() {
     _generation++;
+    final handoff = _handoff;
+    _handoff = null;
+    if (handoff != null && !handoff.isCompleted) handoff.complete();
     _delay?.cancel();
     _delay = null;
     if (loading) {
