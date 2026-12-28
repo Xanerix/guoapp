@@ -8,8 +8,8 @@ import 'picture_in_picture.dart';
 import 'playback_preferences.dart';
 
 double wideTargetAspect(double videoAspect, VideoFit fit) => switch (fit) {
-  VideoFit.ratio4x3 => 4 / 3,
-  VideoFit.ratio16x9 => 16 / 9,
+  VideoFit.ratio4x3 => videoAspect < 1 ? 3 / 4 : 4 / 3,
+  VideoFit.ratio16x9 => videoAspect < 1 ? 9 / 16 : 16 / 9,
   _ => videoAspect,
 };
 
@@ -55,6 +55,39 @@ Size? computeWideWindowSize({
   return target;
 }
 
+const _portraitMinimum = Size(380, 480);
+
+Size? computePortraitWindowSize({
+  required Size outerSize,
+  required Size clientSize,
+  required double aspectRatio,
+  Size? displaySize,
+}) {
+  if (!aspectRatio.isFinite ||
+      aspectRatio <= 0 ||
+      aspectRatio >= 1 ||
+      !outerSize.isFinite ||
+      outerSize.isEmpty ||
+      !clientSize.isFinite ||
+      clientSize.isEmpty) {
+    return null;
+  }
+  final border = math.max(0.0, outerSize.width - clientSize.width);
+  final title = math.max(0.0, outerSize.height - clientSize.height);
+  var height = math.max(
+    clientSize.height,
+    (_portraitMinimum.width - border) / aspectRatio,
+  );
+  if (displaySize != null && displaySize.isFinite && !displaySize.isEmpty) {
+    height = math.min(height, displaySize.height - 48 - title);
+  }
+  height = math.max(height, _portraitMinimum.height - title);
+  return Size(
+    math.max(_portraitMinimum.width, height * aspectRatio + border),
+    height + title,
+  );
+}
+
 class WideWindow {
   WideWindow(
     this._window, {
@@ -73,9 +106,12 @@ class WideWindow {
   final Future<void> Function(Size size) _setMinimumSize;
   Future<void> _pending = Future.value();
   Size? _restoreSize;
+  Size? _beforePortraitFit;
+  bool _portrait = false;
   bool _relaxedMinimumSize = false;
 
-  bool get active => _restoreSize != null;
+  bool get portrait => _portrait;
+  bool get active => _restoreSize != null || portrait;
   Future<void> get settled => _pending;
   bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
   Future<bool> get _suspended async =>
@@ -92,6 +128,40 @@ class WideWindow {
     double align(double value) => ((value * dpr).round() + 0.25) / dpr;
     return Size(align(size.width), align(size.height));
   }
+
+  Future<void> portraitMode({
+    required double? aspectRatio,
+    required Size clientSize,
+    required double devicePixelRatio,
+    required Size displaySize,
+  }) => transition(() async {
+    if (!_windows || _inMiniWindow()) return;
+    _portrait = true;
+    _relaxedMinimumSize = true;
+    await setDesktopMinimumSize(_portraitMinimum, portraitAspect: aspectRatio);
+    if (await _suspended) return;
+    final outer = await _window.getSize();
+    _restoreSize ??= outer;
+    if (aspectRatio == null) {
+      if (_beforePortraitFit case final original?) {
+        await _window.setSize(_windowsSize(original, devicePixelRatio));
+        _beforePortraitFit = null;
+      }
+      return;
+    }
+    final target = computePortraitWindowSize(
+      outerSize: outer,
+      clientSize: clientSize,
+      aspectRatio: aspectRatio,
+      displaySize: displaySize,
+    );
+    if (target == null) return;
+    _beforePortraitFit ??= outer;
+    if ((outer.width - target.width).abs() >= 1 ||
+        (outer.height - target.height).abs() >= 1) {
+      await _window.setSize(_windowsSize(target, devicePixelRatio));
+    }
+  });
 
   Future<void> sync({
     required double aspectRatio,
@@ -127,11 +197,13 @@ class WideWindow {
 
   Future<void> restore() => transition(() async {
     final size = _restoreSize;
-    if (size == null) return;
+    if (!active) return;
     final mini = _inMiniWindow();
-    if (!mini &&
+    if (size != null &&
+        !mini &&
         !await _window.isMaximized() &&
-        !await _window.isFullScreen()) {
+        !await _window.isFullScreen() &&
+        (!portrait || await _window.getSize() != size)) {
       await _window.setSize(
         _windows ? _windowsSize(size, _window.getDevicePixelRatio()) : size,
       );
@@ -140,6 +212,8 @@ class WideWindow {
       if (!mini) await _setMinimumSize(desktopMinimumSize);
       _relaxedMinimumSize = false;
     }
+    _beforePortraitFit = null;
+    _portrait = false;
     _restoreSize = null;
   });
 }

@@ -80,6 +80,24 @@ void main() {
     }
   });
 
+  test('portrait fit preserves the client height and explicit orientation', () {
+    expect(wideTargetAspect(9 / 16, VideoFit.ratio4x3), 3 / 4);
+    expect(wideTargetAspect(3 / 4, VideoFit.ratio16x9), 9 / 16);
+    Size? fit(double ratio, {Size? display}) => computePortraitWindowSize(
+      outerSize: _outer,
+      clientSize: _client,
+      aspectRatio: ratio,
+      displaySize: display,
+    );
+    expect(fit(9 / 16), const Size(466, 840));
+    expect(fit(3 / 4), const Size(616, 840));
+    expect(fit(9 / 16, display: const Size(1366, 768)), const Size(398.5, 720));
+    expect(fit(9 / 21, display: const Size(1280, 720)), const Size(380, 672));
+    for (final ratio in [0.0, 1.0, 16 / 9, double.nan, double.infinity]) {
+      expect(fit(ratio), isNull);
+    }
+  });
+
   group('computeWideWindowSize', () {
     Size? fit(
       double aspect, {

@@ -459,7 +459,14 @@ class _PlaybackPageState extends State<PlaybackPage> {
     }
     if (desktopPlatform) {
       final size = MediaQuery.sizeOf(context);
-      return switch (form) {
+      final keepDesktop =
+          Platform.isWindows &&
+          (AppScope.of(context).formFactor == null ||
+              form == FormFactor.window) &&
+          (WideWindow.instance.portrait ||
+              _windowFullscreen ||
+              !_padFullscreen.value && _session.aspectKnown && !_wideVideo);
+      return switch (keepDesktop ? FormFactor.window : form) {
         FormFactor.phone when _padFullscreen.value => _padPage(context, mini),
         FormFactor.phone
             when _wideVideo &&
@@ -478,7 +485,8 @@ class _PlaybackPageState extends State<PlaybackPage> {
         ),
         FormFactor.pad => _padPage(context, mini),
         FormFactor.window
-            when !_windowFullscreen &&
+            when !keepDesktop &&
+                !_windowFullscreen &&
                 (_padFullscreen.value || size.width <= size.height) =>
           _padPage(context, mini),
         FormFactor.window => PlayerPage(

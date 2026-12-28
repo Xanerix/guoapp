@@ -30,11 +30,12 @@ typedef IOSPictureInPicturePlayback = ({
 
 const desktopMinimumSize = Size(960, 640);
 
-Future<void> setDesktopMinimumSize(Size size) {
+Future<void> setDesktopMinimumSize(Size size, {double? portraitAspect}) {
   if (defaultTargetPlatform == TargetPlatform.windows) {
     return AppDevice.channel.invokeMethod<void>('setMinimumSize', {
       'width': size.width,
       'height': size.height,
+      'portraitAspect': ?portraitAspect,
     });
   }
   return windowManager.setMinimumSize(size);

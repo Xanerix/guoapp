@@ -890,9 +890,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final playing = state.playing;
     final ready = _session.ready;
     final sleeping = _session.sleepAt != null || _session.sleepAtEpisodeEnd;
-    final clockSample = state.duration.inSeconds >= 3600
-        ? '0:00:00 / ${formatClock(state.duration)}'
-        : '00:00 / ${formatClock(state.duration)}';
+    final elapsedSample = formatClock(state.duration);
+    final clockSample = '$elapsedSample / $elapsedSample';
     final clockStyle = TextStyle(
       fontSize: 13,
       color: Colors.white.withValues(alpha: .86),
@@ -919,7 +918,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
         (hasBackground ? _iconSlot : 0) +
         (castSupported ? _iconSlot : 0);
     final more = desktop && width < baseWidth + clockWidth + extrasWidth;
-    var room = width - baseWidth - clockWidth - (more ? _iconSlot : 0);
+    final clockRoom = width - baseWidth - (more ? _iconSlot : 0);
+    var room = clockRoom - clockWidth;
     bool fits(double slot) {
       if (room < slot) {
         room = 0;
@@ -947,7 +947,10 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final backgroundLabel = _session.backgroundPlayback
         ? tr('关闭后台播放')
         : tr('开启后台播放');
-    final wideLabel = widget.wide ? tr('退出宽屏') : tr('宽屏');
+    final portrait = _session.aspectRatio < 1;
+    final wideLabel = portrait
+        ? (widget.wide ? tr('退出竖屏适配') : tr('适配竖屏'))
+        : (widget.wide ? tr('退出宽屏') : tr('宽屏'));
     final fitLabel = tr('画面比例 · {0}', [_session.videoFit.label]);
     final skipLabel = tr('跳过片头片尾 · {0}', [
       skipRangeSummary(_session.skipRange),
@@ -986,14 +989,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
           _session.hasNext ? () => unawaited(_session.next()) : null,
         ),
         const SizedBox(width: 8),
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: (width - baseWidth - (more ? _iconSlot : 0)).clamp(
-              0.0,
-              double.infinity,
-            ),
-          ),
-          child: PlaybackProgressBuilder(
+        if (clockRoom >= _textWidth(elapsedSample, clockStyle))
+          PlaybackProgressBuilder(
             player: _session.player,
             active: visible,
             preview: _seek,
@@ -1001,14 +998,16 @@ class PlayerSurfaceState extends State<PlayerSurface> {
             builder: (context) {
               final current = _session.player.state;
               final position = _seek.position ?? current.position;
+              final elapsed = formatClock(position);
+              final full = '$elapsed / ${formatClock(current.duration)}';
               return Text(
-                '${formatClock(position)} / ${formatClock(current.duration)}',
+                clockRoom >= clockWidth ? full : elapsed,
+                semanticsLabel: full,
                 maxLines: 1,
                 style: clockStyle,
               );
             },
           ),
-        ),
         if (showDanmaku) ...[
           const SizedBox(width: 4),
           _icon(
@@ -1143,7 +1142,9 @@ class PlayerSurfaceState extends State<PlayerSurface> {
           ]),
         if (showWide)
           _icon(
-            Icons.width_wide_rounded,
+            portrait
+                ? Icons.stay_current_portrait_rounded
+                : Icons.width_wide_rounded,
             wideLabel,
             widget.onWide,
             color: widget.wide ? colors.primary : null,

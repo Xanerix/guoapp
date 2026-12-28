@@ -796,6 +796,8 @@ const englishTexts = <String, String>{
   '已开启后台播放': 'Background playback on',
   '已关闭后台播放': 'Background playback off',
   '画中画': 'Picture-in-picture',
+  '退出竖屏适配': 'Exit portrait fit',
+  '适配竖屏': 'Fit portrait video',
   '退出宽屏': 'Exit wide mode',
   '宽屏': 'Wide mode',
   '倍速播放中': 'Speeding up',

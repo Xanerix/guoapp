@@ -258,6 +258,7 @@ bool FlutterWindow::OnCreate() {
           }
           minimum_width_ = *width;
           minimum_height_ = *height;
+          portrait_aspect_ = DoubleArgument(*args, "portraitAspect").value_or(0);
           result->Success();
           return;
         }
@@ -852,20 +853,39 @@ void FlutterWindow::ToggleHidden() {
   }
 }
 
-void FlutterWindow::KeepMiniAspect(WPARAM edge, RECT* frame) {
-  double width = frame->right - frame->left;
-  double height = frame->bottom - frame->top;
-  if (edge == WMSZ_TOP || edge == WMSZ_BOTTOM) {
-    width = height * mini_aspect_;
+void FlutterWindow::KeepVideoAspect(WPARAM edge, RECT* frame) {
+  HWND window = GetHandle();
+  const double scale = WindowScale(window);
+  const double aspect = mini_ ? mini_aspect_ : portrait_aspect_;
+  double border = 0;
+  double title = 0;
+  if (!mini_) {
+    RECT outer{}, client{};
+    if (!GetWindowRect(window, &outer) || !GetClientRect(window, &client)) return;
+    border = outer.right - outer.left - client.right;
+    title = outer.bottom - outer.top - client.bottom;
+  }
+  const bool vertical = edge == WMSZ_TOP || edge == WMSZ_BOTTOM;
+  double height = vertical ? frame->bottom - frame->top - title
+                           : (frame->right - frame->left - border) / aspect;
+  if (mini_) {
+    height = std::max(height, kMiniMinExtent * scale / std::max(1.0, aspect));
   } else {
-    height = width / mini_aspect_;
+    height = std::max({height, minimum_height_ * scale - title,
+                       (minimum_width_ * scale - border) / aspect});
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                       &monitor)) {
+      const RECT& work = monitor.rcWork;
+      height = std::min(height, work.bottom - work.top - title);
+    }
   }
-  const double minimum = kMiniMinExtent * WindowScale(GetHandle());
-  const double extent = std::max(width, height);
-  if (extent < minimum) {
-    width *= minimum / extent;
-    height *= minimum / extent;
+  double width = height * aspect + border;
+  if (!mini_) {
+    width = std::max(width, minimum_width_ * scale);
   }
+  height += title;
   if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT) {
     frame->left = frame->right - std::lround(width);
   } else {
@@ -1000,8 +1020,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       return 0;
     case WM_SIZING:
-      if (mini_) {
-        KeepMiniAspect(wparam, reinterpret_cast<RECT*>(lparam));
+      if (mini_ || (!fullscreen_ && portrait_aspect_ > 0 && portrait_aspect_ < 1)) {
+        KeepVideoAspect(wparam, reinterpret_cast<RECT*>(lparam));
         return TRUE;
       }
       break;

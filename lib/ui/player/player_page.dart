@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../app_language.dart';
 import '../../local_store.dart';
@@ -49,7 +51,10 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with
+        WidgetsBindingObserver,
+        SingleTickerProviderStateMixin,
+        WindowListener {
   static const _panelCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
   late final _panelController = AnimationController(vsync: this);
@@ -61,6 +66,7 @@ class _PlayerPageState extends State<PlayerPage>
   final _selected = <int>{};
   Timer? _hintTimer;
   late bool _wide = widget.store.playerWide;
+  bool _portraitFit = false;
   final _pip = PictureInPicture.instance;
   late ({double? aspect, bool mini}) _lastWideInputs;
   bool _wideSyncScheduled = false;
@@ -86,8 +92,10 @@ class _PlayerPageState extends State<PlayerPage>
       !_touch &&
       !_playback.audio &&
       _playback.aspectKnown &&
-      _playback.aspectRatio >= 1;
-  bool get _wideEffective => _wide && _wideAllowed;
+      (_playback.aspectRatio >= 1 ||
+          defaultTargetPlatform == TargetPlatform.windows);
+  bool get _portrait => _wideAllowed && _playback.aspectRatio < 1;
+  bool get _wideEffective => _portrait ? _portraitFit : _wide && _wideAllowed;
   bool get _filled => _fullscreen || _wideEffective && !_selecting;
   bool get _widePaused => !_desktopWindow || _fullscreen || _pip.window;
   ({double? aspect, bool mini}) get _wideInputs => (
@@ -102,10 +110,13 @@ class _PlayerPageState extends State<PlayerPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_key);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      windowManager.addListener(this);
+    }
     _lastWideInputs = _wideInputs;
     _playback.addListener(_wideChanged);
     _pip.addListener(_wideChanged);
-    if (_wideEffective) unawaited(_syncWideWindow());
+    if (_wideEffective || _portrait) unawaited(_syncWideWindow());
   }
 
   @override
@@ -125,20 +136,27 @@ class _PlayerPageState extends State<PlayerPage>
     _wideChanged();
   }
 
+  @override
+  void onWindowUnmaximize() {
+    if (_portrait && !_widePaused) unawaited(_syncWideWindow());
+  }
+
   void _wideChanged() {
     final next = _wideInputs;
     if (next == _lastWideInputs) return;
-    final allowedChanged =
-        (next.aspect == null) != (_lastWideInputs.aspect == null);
+    final aspectChanged = next.aspect != _lastWideInputs.aspect;
     _lastWideInputs = next;
-    if (allowedChanged) setState(() {});
+    if (aspectChanged) setState(() {});
     unawaited(_syncWideWindow());
   }
 
   Future<void> _syncWideWindow() async {
     if (_widePaused) return;
     final window = WideWindow.instance;
-    if (!_wideEffective || _selecting) return window.restore();
+    if (_selecting || (!_portrait && !_wideEffective)) return window.restore();
+    if (window.active && window.portrait != _portrait) {
+      unawaited(window.restore());
+    }
     if (_wideSyncScheduled) return;
     _wideSyncScheduled = true;
     Future<void> pending;
@@ -148,8 +166,17 @@ class _PlayerPageState extends State<PlayerPage>
       await WidgetsBinding.instance.endOfFrame;
     } while (mounted && !_widePaused && pending != window.settled);
     _wideSyncScheduled = false;
-    if (!mounted || _widePaused || !_wideEffective || _selecting) return;
+    if (!mounted || _widePaused || _selecting) return;
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (_portrait) {
+      return window.portraitMode(
+        aspectRatio: _portraitFit ? _lastWideInputs.aspect : null,
+        clientSize: MediaQuery.sizeOf(context),
+        devicePixelRatio: dpr,
+        displaySize: View.of(context).display.size / dpr,
+      );
+    }
+    if (!_wideEffective) return;
     return window.sync(
       aspectRatio: _lastWideInputs.aspect!,
       clientSize: MediaQuery.sizeOf(context),
@@ -195,6 +222,9 @@ class _PlayerPageState extends State<PlayerPage>
     _playback.removeListener(_wideChanged);
     _pip.removeListener(_wideChanged);
     HardwareKeyboard.instance.removeHandler(_key);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      windowManager.removeListener(this);
+    }
     _cancelSeekBoost();
     WidgetsBinding.instance.removeObserver(this);
     _hintTimer?.cancel();
@@ -260,10 +290,14 @@ class _PlayerPageState extends State<PlayerPage>
 
   void _toggleWide() {
     if (!_wideAllowed) return;
-    setState(() => _wide = !_wide);
+    if (_portrait) {
+      setState(() => _portraitFit = !_portraitFit);
+    } else {
+      setState(() => _wide = !_wide);
+      unawaited(widget.store.setPlayerWide(_wide).catchError((Object _) {}));
+    }
     _focus.requestFocus();
     unawaited(_syncWideWindow());
-    unawaited(widget.store.setPlayerWide(_wide).catchError((Object _) {}));
   }
 
   void _back() {
@@ -535,6 +569,7 @@ class _PlayerPageState extends State<PlayerPage>
     final colors = Theme.of(context).colorScheme;
     final desktop = _desktopWindow;
     final compact = !_roomy || MediaQuery.textScalerOf(context).scale(14) > 19;
+    final narrow = desktop && MediaQuery.sizeOf(context).width < 540;
     final toggle = _showPanel ? tr('收起选集') : tr('展开选集');
     final transition = PlaybackTransitionScope.maybeOf(context);
     final routeAnim = transition != null && !transition.instant
@@ -636,14 +671,32 @@ class _PlayerPageState extends State<PlayerPage>
                       label: Text(tr('下载')),
                     ),
                   ] else ...[
-                    FollowPill(
-                      store: widget.store,
-                      drama: _drama,
-                      desktopToolbar: desktop,
-                      height: desktop ? DesktopTokens.controlHeight : 40,
-                      radius: desktop ? DesktopTokens.controlRadius : 10,
-                      onToggled: _focus.requestFocus,
-                    ),
+                    if (narrow)
+                      ListenableBuilder(
+                        listenable: widget.store,
+                        builder: (context, _) => Tooltip(
+                          message: widget.store.isFavorite(_drama.id)
+                              ? tr('已追剧，轻点取消')
+                              : tr('追剧'),
+                          child: FollowIcon(
+                            store: widget.store,
+                            drama: _drama,
+                            color: colors.onSurface,
+                            activeColor: colors.primary,
+                            size: 20,
+                            extent: DesktopTokens.controlHeight,
+                          ),
+                        ),
+                      )
+                    else
+                      FollowPill(
+                        store: widget.store,
+                        drama: _drama,
+                        desktopToolbar: desktop,
+                        height: desktop ? DesktopTokens.controlHeight : 40,
+                        radius: desktop ? DesktopTokens.controlRadius : 10,
+                        onToggled: _focus.requestFocus,
+                      ),
                     if (desktop) ...[
                       Tooltip(
                         message: tr('下载选集'),
@@ -672,7 +725,7 @@ class _PlayerPageState extends State<PlayerPage>
                                   size: 18,
                                 ),
                               ),
-                              Text(compact ? tr('选集') : toggle),
+                              if (!narrow) Text(compact ? tr('选集') : toggle),
                             ],
                           ),
                         ),
