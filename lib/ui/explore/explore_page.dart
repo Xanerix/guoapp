@@ -54,7 +54,7 @@ class ExplorePageState extends State<ExplorePage> {
   String? _pagerSource;
   bool _paged = false;
   bool _dragging = false;
-  String _shown = '';
+  PageStorageBucket _categoryOffsets = PageStorageBucket();
   String? _revealedSource;
   final _revealedTabs = <String>{};
   final _pendingTabReplays = <String>{};
@@ -94,10 +94,10 @@ class ExplorePageState extends State<ExplorePage> {
   }
 
   ScrollController? get _activeScroll =>
-      _paged ? _pages[_explore?.tab.id]?.scroll : _scroll;
+      _paged ? _pages[_explore?.selection.id]?.scroll : _scroll;
 
   GlobalKey<PullRefreshState>? get _activeRefresh =>
-      _paged ? _pages[_explore?.tab.id]?.refresh : _refreshKey;
+      _paged ? _pages[_explore?.selection.id]?.refresh : _refreshKey;
 
   Future<void> refresh() async {
     final scroll = _activeScroll;
@@ -198,14 +198,27 @@ class ExplorePageState extends State<ExplorePage> {
     openSearch(context, widget.store, source, query: query);
   }
 
-  void _resetScroll(ExploreFeed explore, {required bool deferred}) {
-    final source = '${explore.source?.id}|';
-    final shown = '$source${explore.tab.id}';
-    if (shown == _shown) return;
-    final switched = _shown.startsWith(source);
-    _shown = shown;
-    if (deferred && switched) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _toTop());
+  Future<void> _pickChild(BuildContext anchor) async {
+    final explore = _explore!;
+    final parent = explore.tab;
+    final source = explore.source;
+    final id = await showChoicePanel<String>(
+      context: anchor,
+      title: _tabLabel(parent),
+      options: [
+        ChoiceOption(parent.id, tr('全部')),
+        for (final child in parent.children)
+          ChoiceOption(child.id, _tabLabel(child)),
+      ],
+      selected: explore.selection.id,
+      grid: ChoiceGrid.categories,
+    );
+    if (mounted &&
+        id != null &&
+        explore.source == source &&
+        explore.tab.id == parent.id) {
+      explore.selectChild(id);
+    }
   }
 
   @override
@@ -216,6 +229,7 @@ class ExplorePageState extends State<ExplorePage> {
       final source = explore.source;
       if (source?.id != _revealedSource) {
         _revealedSource = source?.id;
+        _categoryOffsets = PageStorageBucket();
         _revealedTabs.clear();
         _pendingTabReplays.clear();
         _tabEpochs.clear();
@@ -224,7 +238,6 @@ class ExplorePageState extends State<ExplorePage> {
       final television = form == FormFactor.television;
       final desktop = form == FormFactor.window;
       _paged = !television && !desktop;
-      if (!_paged && !desktop) _resetScroll(explore, deferred: false);
       if (source == null) {
         return Scaffold(
           body: SafeArea(
@@ -263,6 +276,10 @@ class ExplorePageState extends State<ExplorePage> {
         FormFactor.pad || FormFactor.window => 32.0,
         FormFactor.television => televisionInset,
       };
+      final parent = explore.tab;
+      final hasChildren = parent.children.isNotEmpty;
+      final scrollTabs =
+          television && !explore.tabs.any((tab) => tab.children.isNotEmpty);
       final tabs = ListenableBuilder(
         listenable: _translationListenable,
         builder: (context, _) => Padding(
@@ -270,17 +287,36 @@ class ExplorePageState extends State<ExplorePage> {
             left: television ? inset : 0,
             right: form == FormFactor.phone || desktop ? 0 : inset,
           ),
-          child: CategoryTabs<String>(
-            key: _tabsKey,
-            startInset: television || desktop ? 0 : inset,
-            options: [
-              for (final tab in explore.tabs)
-                ChoiceOption(tab.id, _tabLabel(tab)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CategoryTabs<String>(
+                key: _tabsKey,
+                startInset: television || desktop ? 0 : inset,
+                options: [
+                  for (final tab in explore.tabs)
+                    ChoiceOption(tab.id, _tabLabel(tab)),
+                ],
+                selected: explore.tab.id,
+                pager: _swipes(form) ? _pagerFor(explore) : null,
+                onSelected: _selectTab,
+                onShowAll: _pickCategory,
+              ),
+              if (hasChildren)
+                CategoryTabs<String>(
+                  key: ValueKey((source.id, parent.id)),
+                  secondary: true,
+                  startInset: television ? 0 : inset,
+                  options: [
+                    ChoiceOption(parent.id, tr('全部')),
+                    for (final item in parent.children)
+                      ChoiceOption(item.id, _tabLabel(item)),
+                  ],
+                  selected: explore.selection.id,
+                  onSelected: explore.selectChild,
+                  onShowAll: _pickChild,
+                ),
             ],
-            selected: explore.tab.id,
-            pager: _swipes(form) ? _pagerFor(explore) : null,
-            onSelected: _selectTab,
-            onShowAll: _pickCategory,
           ),
         ),
       );
@@ -328,10 +364,10 @@ class ExplorePageState extends State<ExplorePage> {
                 fit: StackFit.expand,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(
-                      top: CategoryTabs.phoneHeight,
+                    padding: EdgeInsets.only(
+                      top: CategoryTabs.phoneHeight * (hasChildren ? 2 : 1),
                     ),
-                    child: _pagerView(explore, inset, tabs),
+                    child: _pagerView(explore, inset),
                   ),
                   Positioned(
                     top: 0,
@@ -362,8 +398,9 @@ class ExplorePageState extends State<ExplorePage> {
           child: Column(
             children: [
               if (!television) sourceBar,
-              if (!television && !desktop) tabs,
-              if (television)
+              if (!scrollTabs)
+                tabs
+              else
                 ListenableBuilder(
                   listenable: explore.feed!,
                   builder: (context, _) => explore.feed!.items.isEmpty
@@ -372,18 +409,18 @@ class ExplorePageState extends State<ExplorePage> {
                 ),
               Expanded(
                 child: _paged
-                    ? _pagerView(explore, inset, tabs)
+                    ? _pagerView(explore, inset)
                     : ListenableBuilder(
                         listenable: explore.feed!,
                         builder: (context, _) => _content(
                           explore,
-                          explore.tab,
+                          explore.selection,
                           explore.feed!,
                           inset,
                           television,
-                          tabs,
                           _scroll,
                           _refreshKey,
+                          scrollingTabs: scrollTabs ? tabs : null,
                         ),
                       ),
               ),
@@ -657,12 +694,7 @@ class ExplorePageState extends State<ExplorePage> {
     return _pager = PageController(initialPage: math.max(index, 0));
   }
 
-  Widget _categoryPage(
-    ExploreFeed explore,
-    CatalogCategory tab,
-    double inset,
-    Widget tabs,
-  ) {
+  Widget _categoryPage(ExploreFeed explore, CatalogCategory tab, double inset) {
     return _CategoryPage(
       key: ValueKey(tab.id),
       id: tab.id,
@@ -677,7 +709,6 @@ class ExplorePageState extends State<ExplorePage> {
             feed,
             inset,
             false,
-            tabs,
             page.scroll,
             page.refresh,
             page: page,
@@ -687,7 +718,7 @@ class ExplorePageState extends State<ExplorePage> {
     );
   }
 
-  Widget _pagerView(ExploreFeed explore, double inset, Widget tabs) {
+  Widget _pagerView(ExploreFeed explore, double inset) {
     final pager = _pagerFor(explore);
     final pages = explore.tabs;
     final index = pages.indexWhere((tab) => tab.id == explore.tab.id);
@@ -703,8 +734,8 @@ class ExplorePageState extends State<ExplorePage> {
         allowImplicitScrolling: true,
         itemCount: pages.length,
         itemBuilder: (context, index) {
-          final tab = pages[index];
-          return _categoryPage(explore, tab, inset, tabs);
+          final tab = explore.selectionFor(pages[index]);
+          return _categoryPage(explore, tab, inset);
         },
       ),
     );
@@ -738,20 +769,16 @@ class ExplorePageState extends State<ExplorePage> {
     pager.jumpToPage(index);
   }
 
-  void _toTop() {
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-  }
-
   Widget _content(
     ExploreFeed explore,
     CatalogCategory tab,
     DramaFeed feed,
     double inset,
     bool television,
-    Widget tabs,
     ScrollController scroll,
     GlobalKey<PullRefreshState> refreshKey, {
     _CategoryPageState? page,
+    Widget? scrollingTabs,
   }) {
     final hero = _hero(explore, tab);
     final items = explore.itemsIn(tab);
@@ -768,7 +795,7 @@ class ExplorePageState extends State<ExplorePage> {
             : status,
       );
     }
-    final activeTab = tab.id == explore.tab.id;
+    final activeTab = tab.id == explore.selection.id;
     final staggerInitial =
         page?.resolveStagger(_revealedTabs, _pendingTabReplays) ??
         (_pendingTabReplays.remove(tab.id) || _revealedTabs.add(tab.id));
@@ -783,11 +810,11 @@ class ExplorePageState extends State<ExplorePage> {
         items,
         inset,
         television,
-        tabs,
         phone,
         desktop,
         scroll,
         refreshKey,
+        scrollingTabs: scrollingTabs,
         staggerInitial: staggerInitial,
         entranceEpoch: epoch,
       ),
@@ -830,11 +857,11 @@ class ExplorePageState extends State<ExplorePage> {
     List<Drama> items,
     double inset,
     bool television,
-    Widget tabs,
     bool phone,
     bool desktop,
     ScrollController controller,
     GlobalKey<PullRefreshState> refreshKey, {
+    Widget? scrollingTabs,
     required bool staggerInitial,
     required int entranceEpoch,
   }) {
@@ -855,6 +882,7 @@ class ExplorePageState extends State<ExplorePage> {
             child: hero,
           );
     final scroll = CustomScrollView(
+      key: PageStorageKey((explore.source?.id, tab.id)),
       controller: controller,
       dragStartBehavior: AppScope.dragStartOf(context),
       physics: const AlwaysScrollableScrollPhysics(),
@@ -863,10 +891,10 @@ class ExplorePageState extends State<ExplorePage> {
           const SliverToBoxAdapter(
             child: SizedBox(height: PageHeader.phoneHeight),
           ),
-        if (television)
+        if (scrollingTabs != null)
           SliverPadding(
             padding: const EdgeInsets.only(top: 2),
-            sliver: SliverToBoxAdapter(child: tabs),
+            sliver: SliverToBoxAdapter(child: scrollingTabs),
           ),
         SliverToBoxAdapter(
           child: StaggeredEntrance(
@@ -927,14 +955,17 @@ class ExplorePageState extends State<ExplorePage> {
       children: [
         AutoLoadMore(
           feed: feed,
-          child: television
-              ? scroll
-              : PullRefresh(
-                  key: refreshKey,
-                  edgeOffset: phone ? PageHeader.phoneHeight : 0,
-                  onRefresh: explore.refresh,
-                  child: scroll,
-                ),
+          child: PageStorage(
+            bucket: _categoryOffsets,
+            child: television
+                ? scroll
+                : PullRefresh(
+                    key: refreshKey,
+                    edgeOffset: phone ? PageHeader.phoneHeight : 0,
+                    onRefresh: explore.refresh,
+                    child: scroll,
+                  ),
+          ),
         ),
         Positioned(
           left: 0,

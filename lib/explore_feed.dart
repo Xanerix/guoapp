@@ -32,6 +32,7 @@ class ExploreFeed extends ChangeNotifier {
   CatalogCategory _tab = CatalogCategory.all;
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
+  final _childIds = <String, String>{};
   final _rankings = <String, Map<String, int>>{};
   Object? _storeSignature;
   List<CatalogCategory>? _tabsCache;
@@ -48,6 +49,12 @@ class ExploreFeed extends ChangeNotifier {
   SourceSite? get source => _catalog?.source;
   DramaFeed? get feed => _feed;
   CatalogCategory get tab => _tab;
+  CatalogCategory get selection => selectionFor(_tab);
+  CatalogCategory selectionFor(CatalogCategory parent) {
+    final child = _childIds[parent.id];
+    return child == null ? parent : parent.child(child) ?? parent;
+  }
+
   bool get recommending => _tab.id == recommendTab.id;
 
   Object _captureStoreSignature() {
@@ -91,10 +98,10 @@ class ExploreFeed extends ChangeNotifier {
     ];
   }
 
-  int? rankOf(Drama drama) => rankIn(_tab, drama);
+  int? rankOf(Drama drama) => rankIn(selection, drama);
   WatchEntry? get resume => resumeIn(_tab);
   Drama? get featured => featuredIn(_tab);
-  List<Drama> get items => itemsIn(_tab);
+  List<Drama> get items => itemsIn(selection);
 
   DramaFeed feedOf(CatalogCategory tab) => _feeds[tab.id] ?? _create(tab);
 
@@ -139,6 +146,18 @@ class ExploreFeed extends ChangeNotifier {
     if (tab != null) _select(tab);
   }
 
+  void selectChild(String id) {
+    if (selection.id == id) return;
+    if (id == _tab.id) {
+      _childIds.remove(_tab.id);
+    } else if (_tab.child(id) != null) {
+      _childIds[_tab.id] = id;
+    } else {
+      return;
+    }
+    _select(_tab);
+  }
+
   Future<void> refresh() async {
     final catalog = _catalog;
     if (catalog == null) return;
@@ -178,14 +197,19 @@ class ExploreFeed extends ChangeNotifier {
     } catch (_) {}
     if (_disposed || catalog != _catalog) return;
     _tabsCache = null;
+    final current = tabs.where((item) => item.id == _tab.id).firstOrNull;
+    if (current == null || selectionFor(current).id != selection.id) {
+      _select(current ?? tabs.first);
+      return;
+    }
+    _tab = current;
     _prefetch();
     _notify(structural: true);
   }
 
   void _select(CatalogCategory tab) {
     _tab = tab;
-    final kept = _feeds[tab.id];
-    final feed = _feed = kept ?? _create(tab);
+    final feed = _feed = feedOf(selection);
     if (feed.items.isEmpty && !feed.loading) unawaited(feed.reload());
     _prefetch();
     _notify(structural: true);
@@ -239,7 +263,7 @@ class ExploreFeed extends ChangeNotifier {
     if (index < 0) return;
     for (final neighbor in [index - 1, index + 1]) {
       if (neighbor < 0 || neighbor >= tabs.length) continue;
-      final tab = tabs[neighbor];
+      final tab = selectionFor(tabs[neighbor]);
       if (_feeds.containsKey(tab.id)) continue;
       _create(tab);
     }
@@ -298,6 +322,7 @@ class ExploreFeed extends ChangeNotifier {
       feed.dispose();
     }
     _feeds.clear();
+    _childIds.clear();
     _rankings.clear();
     _feed = null;
   }

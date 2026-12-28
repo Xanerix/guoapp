@@ -1,10 +1,21 @@
 import 'package:duanju_app/explore_feed.dart';
 import 'package:duanju_app/local_store.dart';
+import 'package:duanju_app/models.dart';
 import 'package:duanju_app/ranking_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 import 'support/source_fixture.dart';
+
+class _CategoryRepository extends FakeRepository {
+  @override
+  CatalogPage pageFor(String source, String category, String query, int page) =>
+      CatalogPage(
+        [drama('$category-$page', source: source, title: '$category:$page')],
+        hasMore: page < 3,
+        page: page,
+      );
+}
 
 class _TrackingRepository extends FakeRepository {
   int recommendationCancels = 0;
@@ -33,6 +44,71 @@ List<String> _titles(ExploreFeed explore) => [
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'children keep independent feeds, parent selection and page cursors',
+    () async {
+      final repository = _CategoryRepository()
+        ..categoryList = const [
+          CatalogCategory(
+            'film',
+            '电影',
+            children: [
+              CatalogCategory('film_action', '动作'),
+              CatalogCategory('film_comedy', '喜剧'),
+            ],
+          ),
+          CatalogCategory(
+            'series',
+            '剧集',
+            children: [CatalogCategory('series_action', '动作')],
+          ),
+          CatalogCategory('sport', '体育'),
+        ];
+      final explore = await _open(repository);
+      expect(explore.tabs.map((t) => t.id), isNot(contains('film_action')));
+      explore.select('film');
+      final parent = explore.feed;
+      explore.selectChild('film_action');
+      await pumpEventQueue();
+      expect(explore.tab.id, 'film');
+      expect(explore.selection.id, 'film_action');
+      final first = explore.feed!;
+      await first.loadMore();
+      expect(_titles(explore), ['film_action:1', 'film_action:2']);
+      explore.selectChild('series_action');
+      expect(explore.feed, same(first));
+      explore.select('series');
+      explore.selectChild('series_action');
+      await pumpEventQueue();
+      expect(_titles(explore), ['series_action:1']);
+      explore.select('sport');
+      expect(explore.selection.id, 'sport');
+      explore.select('film');
+      expect(explore.feed, same(first));
+      await explore.feed!.loadMore();
+      expect(_titles(explore).last, 'film_action:3');
+      expect(
+        repository.catalogRequests
+            .where((r) => r.contains('|film_action|'))
+            .length,
+        3,
+      );
+      explore.selectChild('film');
+      expect(explore.feed, same(parent));
+      expect(_titles(explore), ['film:1']);
+      explore.selectChild('film_comedy');
+      await explore.refresh();
+      expect(repository.catalogRequests, contains('hongguo|film_comedy||1!'));
+      if (allSourcesEnabled) {
+        await explore.store.setSource('hanxiaoquan');
+        await pumpEventQueue();
+        explore.select('film');
+        expect(explore.selection.id, 'film');
+        expect(explore.feed, isNot(same(parent)));
+      }
+    },
+  );
 
   test('hongguo opens on picks with the first one featured', () async {
     final explore = await _open(FakeRepository());

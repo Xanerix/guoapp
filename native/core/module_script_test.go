@@ -52,6 +52,57 @@ func writeTestModule(t *testing.T, manifest, code string) string {
 	return directory
 }
 
+func TestCategoryChildrenDispatchAndDiskCache(t *testing.T) {
+	directory := writeTestModule(t, `{"id":"childcatalog","name":"二级分类","runtime":"js","api":2,"version":"1.0.0","adult":false}`, `
+module.exports = {
+ categories(force) {
+   const items=[
+     {id:"movie",name:"电影",children:[{id:"movie_action",name:" 动作 ",children:[{id:"deep",name:"三级"}]},{id:"series",name:"冲突"},{id:"bad|id",name:"非法"},{id:"local:x",name:"本地"},{id:"app:recommend",name:"推荐"},{id:"blank",name:" "}]},
+     {id:"series",name:"剧集",children:[{id:"show_action",name:"动作"},{id:"movie_action",name:"重复"}]},
+     {id:"plain",name:"单级"}
+   ];
+   return force ? {items:items,incomplete:true} : items;
+ },
+ validCategory(id){return ["movie","series","movie_action","show_action","plain"].includes(id);},
+ catalogPage(page,id){return {items:[{id:host.dramaId(id+page),title:id+page}],hasMore:page<3};},
+ detail(){return {drama:{id:host.dramaId("x"),title:"x"},chapters:[]};},
+ resolveMedia(){return {url:"https://example.invalid/a.mp4"};}
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := module.provider(&moduleTestHost{})
+	descriptor := module.descriptor()
+	Register(descriptor, func(Host) Provider { return provider })
+	t.Cleanup(func() { Unregister(descriptor.ID) })
+	d := &Downloader{providers: map[string]Provider{descriptor.ID: provider}}
+	cache := t.TempDir()
+	engine := &nativeEngine{downloader: d, cacheDirectory: cache, directory: directory}
+	defer engine.cancelPendingCatalogFlush()
+	check := func(items []Category, err error) {
+		t.Helper()
+		if err != nil || len(items) != 4 || len(items[1].Children) != 1 || len(items[2].Children) != 1 || items[1].Children[0] != (CategoryChild{ID: "movie_action", Name: "动作"}) || items[2].Children[0].ID != "show_action" || len(items[3].Children) != 0 {
+			t.Fatalf("categories=%+v err=%v", items, err)
+		}
+	}
+	check(engine.nativeCategories(t.Context(), descriptor.ID, true))
+	if len(engine.categoryOptions) != 0 {
+		t.Fatal("partial results cached")
+	}
+	check(engine.nativeCategories(t.Context(), descriptor.ID, false))
+	engine.cancelPendingCatalogFlush()
+	if err := engine.writeCatalogDiskLocked(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := &nativeEngine{downloader: d, cacheDirectory: cache, directory: directory}
+	reloaded.loadCatalogCache()
+	check(reloaded.categoryOptions[descriptor.ID], nil)
+	if !ValidNativeCategory(descriptor.ID, "movie_action") || ValidNativeSearchCategory(descriptor.ID, "movie_action") || ValidNativeCategory(descriptor.ID, "deep") {
+		t.Fatal("category validation changed")
+	}
+}
+
 func TestExampleModuleServesCatalog(t *testing.T) {
 	module, err := readModule(filepath.Join("..", "module_example", "jsexample"))
 	if err != nil {
@@ -63,6 +114,13 @@ func TestExampleModuleServesCatalog(t *testing.T) {
 	categories, err := p.Categories(ctx, false)
 	if err != nil || len(categories) != 2 || categories[0].ID != "romance" {
 		t.Fatalf("categories = %v, %v", categories, err)
+	}
+	if len(categories[0].Children) != 2 || !module.validCategory("romance_modern") {
+		t.Fatalf("example children: %+v", categories)
+	}
+	children, more, err := p.CatalogPage(ctx, 2, categories[0].Children[0].ID)
+	if err != nil || !more || len(children) != 12 || children[0].ID != "jsexample:romance_modern-13" {
+		t.Fatalf("child catalog: %+v %v", children, err)
 	}
 	dramas, more, err := p.CatalogPage(ctx, 1, "suspense")
 	if err != nil || !more || len(dramas) != 12 || dramas[0].ID != "jsexample:suspense-1" || dramas[0].Source != "jsexample" {

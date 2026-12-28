@@ -65,11 +65,27 @@ class SourceCatalog {
     if (cached != null) return cached;
     final names = <String>{};
     final remote = <CatalogCategory>[];
+    final parentIds = <String>{};
+    final ids = {for (final category in _remote) category.id};
+    final childNames = <String>{};
     for (final category in _remote) {
-      if (category.id.isEmpty) continue;
+      if (category.id.isEmpty || !parentIds.add(category.id)) continue;
       final name = categoryName(category.name);
-      if (names.add(name)) remote.add(CatalogCategory(category.id, name));
+      if (!names.add(name) && category.children.isEmpty) continue;
+      final children = <CatalogCategory>[];
+      for (final child in category.children) {
+        if (child.id.isEmpty ||
+            child.name.trim().isEmpty ||
+            !ids.add(child.id)) {
+          continue;
+        }
+        final label = categoryName(child.name);
+        childNames.add(label);
+        children.add(CatalogCategory(child.id, label));
+      }
+      remote.add(CatalogCategory(category.id, name, children: children));
     }
+    names.addAll(childNames);
     final topics = remote.any(
       (category) => category.id.startsWith(topicPrefix),
     );

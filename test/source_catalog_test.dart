@@ -34,6 +34,59 @@ class _EarlyFailureRepository extends FakeRepository {
 }
 
 void main() {
+  test(
+    'two-level catalog keeps sibling names separate and reserves root ids',
+    () async {
+      final movie = CatalogCategory.fromJson({
+        'id': 'movie',
+        'name': '电影',
+        'children': [
+          {
+            'id': 'modern',
+            'name': ' 都市 ',
+            'children': [
+              {'id': 'third', 'name': '三级'},
+            ],
+          },
+          {'id': 'show', 'name': '冲突'},
+          {'id': '', 'name': '全部'},
+          {'id': 'empty', 'name': ' '},
+        ],
+      });
+      final repository = FakeRepository()
+        ..categoryList = [
+          movie,
+          const CatalogCategory(
+            'show',
+            '剧集',
+            children: [
+              CatalogCategory('modern', '重复'),
+              CatalogCategory('show_modern', '都市'),
+            ],
+          ),
+        ]
+        ..cachedPages['hongguo|'] = CatalogPage([
+          drama('1', category: '都市'),
+          drama('2', category: '成长'),
+        ]);
+      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+      await catalog.loadCategories();
+      expect(catalog.categories.map((item) => item.id), [
+        '',
+        'movie',
+        'show',
+        'local:成长',
+      ]);
+      expect(catalog.categories[1].children.single.name, '都市');
+      expect(catalog.categories[1].children.single.children, isEmpty);
+      expect(catalog.categories[2].children.single.id, 'show_modern');
+      expect(
+        CatalogCategory.fromJson({'id': 'plain', 'name': '单级'}).children,
+        isEmpty,
+      );
+    },
+  );
+
   test('categories normalize remote names and add cached topics', () async {
     final repository = FakeRepository()
       ..categoryList = const [

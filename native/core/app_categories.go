@@ -6,9 +6,15 @@ import (
 	"strings"
 )
 
-type Category struct {
+type CategoryChild struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+type Category struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Children []CategoryChild `json:"children,omitempty"`
 }
 
 func nativeCatalogKey(source, category string) string {
@@ -19,11 +25,38 @@ func nativeCatalogKey(source, category string) string {
 	return source
 }
 
+func validCategoryID(id string) bool {
+	return id != "" && len(id) <= 128 && !strings.ContainsAny(id, "|/\\\x00\r\n")
+}
+
+func normalizeCategoryChildren(categories []Category) {
+	ids := make(map[string]bool, len(categories))
+	for _, parent := range categories {
+		ids[parent.ID] = true
+	}
+	for i, parent := range categories {
+		if len(parent.Children) == 0 {
+			continue
+		}
+		children := make([]CategoryChild, 0, len(parent.Children))
+		for _, child := range parent.Children {
+			child.Name = strings.TrimSpace(child.Name)
+			if child.Name == "" || !validCategoryID(child.ID) || strings.TrimSpace(child.ID) != child.ID ||
+				ids[child.ID] || strings.HasPrefix(child.ID, "app:") || strings.HasPrefix(child.ID, "local:") {
+				continue
+			}
+			ids[child.ID] = true
+			children = append(children, child)
+		}
+		categories[i].Children = children
+	}
+}
+
 func ValidNativeCategory(source, category string) bool {
 	if category == "" {
 		return true
 	}
-	if len(category) > 128 || strings.ContainsAny(category, "|/\\\x00\r\n") {
+	if !validCategoryID(category) {
 		return false
 	}
 	if descriptor, ok := registeredDescriptor(source); ok {
@@ -36,7 +69,7 @@ func ValidNativeSearchCategory(source, category string) bool {
 	if category == "" {
 		return true
 	}
-	if len(category) > 128 || strings.ContainsAny(category, "|/\\\x00\r\n") {
+	if !validCategoryID(category) {
 		return false
 	}
 	if descriptor, ok := registeredDescriptor(source); ok {
@@ -66,6 +99,7 @@ func (engine *nativeEngine) nativeCategories(ctx context.Context, source string,
 	}
 	categories, err := p.Categories(ctx, force)
 	all = append(all, categories...)
+	normalizeCategoryChildren(all)
 	if errors.Is(err, ErrCategoriesIncomplete) {
 		return all, nil
 	}

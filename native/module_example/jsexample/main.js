@@ -1,5 +1,12 @@
 const categories = [
-  { id: "romance", name: "言情" },
+  {
+    id: "romance",
+    name: "言情",
+    children: [
+      { id: "romance_modern", name: "现代" },
+      { id: "romance_period", name: "古装" },
+    ],
+  },
   { id: "suspense", name: "悬疑" },
 ];
 const dramasPerPage = 12;
@@ -7,7 +14,9 @@ const pages = 3;
 const episodes = 8;
 
 function validCategory(category) {
-  return category === "" || categories.some((entry) => entry.id === category);
+  return category === "" || categories.some((entry) =>
+    entry.id === category || (entry.children || []).some((child) => child.id === category)
+  );
 }
 
 function drama(sourceId) {

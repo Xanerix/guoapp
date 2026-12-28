@@ -16,12 +16,14 @@ class CategoryTabs<T extends Object> extends StatefulWidget {
     required this.selected,
     required this.onSelected,
     this.startInset = 0,
+    this.secondary = false,
     this.onShowAll,
     this.pager,
   });
   static const phoneHeight = 48.0;
   final List<ChoiceOption<T>> options;
   final double startInset;
+  final bool secondary;
   final T selected;
   final PageController? pager;
   final ValueChanged<T> onSelected;
@@ -42,6 +44,10 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
   void initState() {
     super.initState();
     widget.pager?.addListener(_followPage);
+    if (widget.secondary &&
+        widget.options.firstOrNull?.value != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
   }
 
   @override
@@ -178,14 +184,16 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
                           )
                         : CustomPaint(
                             key: _row,
-                            foregroundPainter: _TabUnderline(
-                              pager: widget.pager,
-                              row: _row,
-                              tabs: tabKeys,
-                              index: selected.toDouble(),
-                              padding: padding,
-                              color: colors.primary,
-                            ),
+                            foregroundPainter: widget.secondary
+                                ? null
+                                : _TabUnderline(
+                                    pager: widget.pager,
+                                    row: _row,
+                                    tabs: tabKeys,
+                                    index: selected.toDouble(),
+                                    padding: padding,
+                                    color: colors.primary,
+                                  ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -198,6 +206,7 @@ class _CategoryTabsState<T extends Object> extends State<CategoryTabs<T>> {
                                       index: index,
                                       label: option.label,
                                       selected: option.value == widget.selected,
+                                      secondary: widget.secondary,
                                       fontSize: fontSize,
                                       padding: padding,
                                       onTap: () =>
@@ -263,12 +272,14 @@ class _Tab extends StatelessWidget {
     required this.index,
     required this.label,
     required this.selected,
+    required this.secondary,
     required this.fontSize,
     required this.padding,
     required this.onTap,
   });
   final String label;
   final bool selected;
+  final bool secondary;
   final double fontSize;
   final double padding;
   final VoidCallback onTap;
@@ -285,13 +296,39 @@ class _Tab extends StatelessWidget {
         label,
         maxLines: 1,
         style: TextStyle(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w600,
+          fontSize: secondary ? fontSize - 1 : fontSize,
+          fontWeight: !secondary || selected
+              ? FontWeight.w600
+              : FontWeight.w500,
           color: Color.lerp(colors.onSurfaceVariant, colors.primary, weight),
         ),
       );
     }
 
+    Widget content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: secondary ? padding - 3 : padding,
+      ),
+      child: Center(
+        child: pager == null
+            ? title(context, null)
+            : ListenableBuilder(listenable: pager!, builder: title),
+      ),
+    );
+    if (secondary) {
+      content = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            shape: smoothShape(9),
+            color: selected
+                ? colors.accentOn(colors.surface)
+                : Colors.transparent,
+          ),
+          child: content,
+        ),
+      );
+    }
     return Semantics(
       selected: selected,
       child: FocusRing(
@@ -301,14 +338,7 @@ class _Tab extends StatelessWidget {
           onTap: onTap,
           focusColor: Colors.transparent,
           customBorder: smoothShape(8),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: padding),
-            child: Center(
-              child: pager == null
-                  ? title(context, null)
-                  : ListenableBuilder(listenable: pager!, builder: title),
-            ),
-          ),
+          child: content,
         ),
       ),
     );

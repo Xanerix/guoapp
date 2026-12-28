@@ -41,10 +41,14 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
   AppRepository? _repository;
   SourceCatalog? _catalog;
+  CatalogCategory _parent = CatalogCategory.all;
   CatalogCategory _selected = CatalogCategory.all;
+  final _childIds = <String, String>{};
+  PageStorageBucket _offsets = PageStorageBucket();
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
   bool _expanded = false;
+  bool _childrenExpanded = false;
   bool _active = false;
   bool _loadingCategories = false;
   bool _disposed = false;
@@ -117,13 +121,16 @@ class _CategoriesPageState extends State<CategoriesPage> {
     if (_catalog != null) {
       _dropFeeds();
       _catalog = null;
-      _selected = CatalogCategory.all;
+      _parent = _selected = CatalogCategory.all;
+      _childIds.clear();
+      _offsets = PageStorageBucket();
+      _childrenExpanded = false;
       _expanded = false;
       _loadingCategories = false;
     }
     if (!_active || id.isEmpty) return;
     final catalog = _catalog = SourceCatalog(repository, SourceSite.byId(id));
-    _select(CatalogCategory.all, resetScroll: true);
+    _select(CatalogCategory.all);
     unawaited(_loadCategories(catalog));
   }
 
@@ -138,16 +145,21 @@ class _CategoriesPageState extends State<CategoriesPage> {
     } catch (_) {}
     if (_disposed || catalog != _catalog) return;
     _loadingCategories = false;
-    final categories = catalog.categories;
-    if (!categories.any((item) => item.id == _selected.id)) {
-      _select(CatalogCategory.all, resetScroll: true);
-      return;
+    final current = catalog.categories
+        .where((item) => item.id == _parent.id)
+        .firstOrNull;
+    if (current != null &&
+        (current.id == _selected.id || current.child(_selected.id) != null)) {
+      setState(() => _parent = current);
+    } else {
+      _select(current ?? CatalogCategory.all);
     }
-    if (mounted) setState(() {});
   }
 
-  void _select(CatalogCategory category, {bool resetScroll = false}) {
-    if (category.id == _selected.id && _feed != null && !resetScroll) {
+  void _select(CatalogCategory parent) {
+    final id = _childIds[parent.id];
+    final category = id == null ? parent : parent.child(id) ?? parent;
+    if (category.id == _selected.id && _feed != null) {
       if (_scroll.hasClients && _scroll.offset > 0) {
         unawaited(
           _scroll.position.moveTo(
@@ -159,6 +171,8 @@ class _CategoriesPageState extends State<CategoriesPage> {
       }
       return;
     }
+    if (_parent.id != parent.id) _childrenExpanded = false;
+    _parent = parent;
     _selected = category;
     _replayingPage = false;
     _gridEpoch++;
@@ -166,19 +180,19 @@ class _CategoriesPageState extends State<CategoriesPage> {
     if (feed.items.isEmpty && !feed.loading) {
       unawaited(feed.reload());
     }
-    if (_scroll.hasClients) _scroll.jumpTo(0);
     if (mounted) setState(() {});
   }
 
   DramaFeed _createFeed(CatalogCategory category) {
     final catalog = _catalog!;
+    final lane = 'categories-${_feeds.length}';
     return _feeds[category.id] = DramaFeed(
       cached: () => catalog.cached(category),
       load: (page, force) async {
         final result = await catalog.fetch(
           category,
           page: page,
-          lane: 'categories',
+          lane: lane,
           force: force,
         );
         if (!_disposed && catalog == _catalog) {
@@ -290,45 +304,55 @@ class _CategoriesPageState extends State<CategoriesPage> {
                       listenable: feed,
                       builder: (context, _) => AutoLoadMore(
                         feed: feed,
-                        child: CustomScrollView(
-                          controller: _scroll,
-                          dragStartBehavior: AppScope.dragStartOf(context),
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          slivers: [
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                inset,
-                                desktop
-                                    ? DesktopPageHeader.contentGap(
-                                        hasFilters: false,
-                                      )
-                                    : 8,
-                                inset,
-                                0,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: StaggeredEntrance(
-                                  trigger: _entranceEpoch,
-                                  offsetY: 14,
-                                  child: AnimatedSize(
-                                    duration: Motion.of(context, Motion.medium),
-                                    curve: Motion.enter,
-                                    alignment: Alignment.topLeft,
-                                    child: ListenableBuilder(
-                                      listenable: _translationListenable,
-                                      builder: (context, _) =>
-                                          _buildTags(catalog.categories),
+                        child: PageStorage(
+                          bucket: _offsets,
+                          child: CustomScrollView(
+                            key: PageStorageKey((
+                              catalog.source.id,
+                              _selected.id,
+                            )),
+                            controller: _scroll,
+                            dragStartBehavior: AppScope.dragStartOf(context),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            slivers: [
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  inset,
+                                  desktop
+                                      ? DesktopPageHeader.contentGap(
+                                          hasFilters: false,
+                                        )
+                                      : 8,
+                                  inset,
+                                  0,
+                                ),
+                                sliver: SliverToBoxAdapter(
+                                  child: StaggeredEntrance(
+                                    trigger: _entranceEpoch,
+                                    offsetY: 14,
+                                    child: AnimatedSize(
+                                      duration: Motion.of(
+                                        context,
+                                        Motion.medium,
+                                      ),
+                                      curve: Motion.enter,
+                                      alignment: Alignment.topLeft,
+                                      child: ListenableBuilder(
+                                        listenable: _translationListenable,
+                                        builder: (context, _) =>
+                                            _buildTags(catalog.categories),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                            ..._buildContentSlivers(
-                              feed,
-                              inset,
-                              catalog.source.id,
-                            ),
-                          ],
+                              ..._buildContentSlivers(
+                                feed,
+                                inset,
+                                catalog.source.id,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -350,17 +374,32 @@ class _CategoriesPageState extends State<CategoriesPage> {
       }
     }
 
-    Widget chip(CatalogCategory category) => _CategoryChip(
-      key: ValueKey('category-${category.id}'),
-      label: _label(category),
-      selected: category.id == _selected.id,
-      onTap: () => _select(category),
-    );
+    Widget chip(CatalogCategory category, {bool child = false}) =>
+        _CategoryChip(
+          key: child
+              ? ValueKey('subcategory-${category.id}')
+              : ValueKey('category-${category.id}'),
+          label: child && category.id == _parent.id
+              ? tr('全部')
+              : _label(category),
+          selected: category.id == (child ? _selected.id : _parent.id),
+          onTap: () {
+            if (!child) return _select(category);
+            if (category.id == _parent.id) {
+              _childIds.remove(_parent.id);
+            } else {
+              _childIds[_parent.id] = category.id;
+            }
+            _select(_parent);
+          },
+        );
 
-    Widget collapsibleWrap(List<CatalogCategory> items) {
-      final selectedIndex = items.indexWhere((c) => c.id == _selected.id);
+    Widget collapsibleWrap(List<CatalogCategory> items, {bool child = false}) {
+      final selectedIndex = items.indexWhere(
+        (c) => c.id == (child ? _selected.id : _parent.id),
+      );
       final canCollapse = items.length > _collapsedLimit + 2;
-      final expanded = _expanded || !canCollapse;
+      final expanded = (child ? _childrenExpanded : _expanded) || !canCollapse;
       final shown = expanded
           ? items
           : selectedIndex >= _collapsedLimit
@@ -370,30 +409,38 @@ class _CategoriesPageState extends State<CategoriesPage> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final item in shown) chip(item),
+          for (final item in shown) chip(item, child: child),
           if (canCollapse)
             _ExpandChip(
               expanded: expanded,
-              onTap: () => setState(() => _expanded = !_expanded),
+              onTap: () => setState(() {
+                if (child) {
+                  _childrenExpanded = !_childrenExpanded;
+                } else {
+                  _expanded = !_expanded;
+                }
+              }),
             ),
         ],
       );
-    }
-
-    if (topics.isEmpty) {
-      return collapsibleWrap(channels);
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [for (final item in channels) chip(item)],
-        ),
-        collapsibleWrap(topics),
+        if (topics.isEmpty)
+          collapsibleWrap(channels)
+        else ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final item in channels) chip(item)],
+          ),
+          collapsibleWrap(topics),
+        ],
+        if (_parent.children.isNotEmpty)
+          collapsibleWrap([_parent, ..._parent.children], child: true),
       ],
     );
   }
