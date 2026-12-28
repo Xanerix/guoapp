@@ -11,6 +11,7 @@ configure_file("app_branding.h.in" "${CMAKE_CURRENT_BINARY_DIR}/app_branding.h" 
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "diagnostics.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "media_controls.cpp"

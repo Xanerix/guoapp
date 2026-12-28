@@ -63,7 +63,7 @@ func (stream *nativeStreamServer) serveTransformedHLS(ctx context.Context, write
 			if sent > 0 && (session.segmentSamples.Add(1) <= 3 || time.Since(started) >= 2*time.Second) {
 				stream.downloader.recordDiagnostic(diagnosticEvent{
 					Event: "stream.segment", Level: "info", Source: info.source, HTTPStatus: response.StatusCode, Protocol: response.Proto,
-					Message: fmt.Sprintf("session=%s reused=%t ttfb_ms=%d elapsed_ms=%d bytes=%d", info.session, reused.Load(), firstByte.Load(), time.Since(started).Milliseconds(), sent),
+					Message: fmt.Sprintf("trace=%s reused=%t ttfb_ms=%d elapsed_ms=%d bytes=%d", info.session, reused.Load(), firstByte.Load(), time.Since(started).Milliseconds(), sent),
 				})
 			}
 		}()

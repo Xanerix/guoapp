@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_device.dart';
+import 'runtime_diagnostics.dart';
 import 'picture_in_picture.dart';
 import 'webdav_sync.dart';
 import 'wide_window.dart';
@@ -132,6 +133,7 @@ class WindowFrameKeeper with WindowListener {
     _closing = true;
     try {
       await Future.wait([WebDavSyncController.prepareForExit(), _queueSave()]);
+      await RuntimeDiagnostics.instance.close();
       await windowManager.setPreventClose(false);
       windowManager.removeListener(this);
       await windowManager.close();

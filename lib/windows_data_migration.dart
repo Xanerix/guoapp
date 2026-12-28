@@ -15,9 +15,9 @@ Future<void> migrateWindowsData() async {
   final legacy = Directory(path.join(legacyParent.path, legacyDataFolder));
   try {
     if (!await moveLegacyData(legacy, target)) return;
-    DiaryService.add('[App] 已迁移旧数据目录: ${legacy.path} -> ${target.path}');
+    DiaryService.add('[App] 已迁移旧数据目录');
   } catch (failure) {
-    DiaryService.add('[App] 旧数据目录迁移失败: $failure');
+    DiaryService.add('[App] 旧数据目录迁移失败: ${failure.runtimeType}');
     return;
   }
   try {

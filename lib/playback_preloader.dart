@@ -131,7 +131,7 @@ class PlaybackPreloader extends ChangeNotifier {
         error = failure.toString();
         _record(
           drama.source,
-          'preload failed episode=${episode.number} error=${rawFailureMessage(failure)}',
+          'preload failed episode=${episode.number} error=${failure.runtimeType}',
         );
         final retryAt = failure is AppFailure ? failure.retryAt : null;
         final now = _now();

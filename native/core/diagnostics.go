@@ -1,12 +1,15 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,6 +22,8 @@ type diagnosticEvent struct {
 	CFRay        string    `json:"cfRay,omitempty"`
 	ResponseType string    `json:"responseType,omitempty"`
 	Time         time.Time `json:"time"`
+	Run          string    `json:"run,omitempty"`
+	ID           string    `json:"id,omitempty"`
 	Level        string    `json:"level"`
 	Event        string    `json:"event"`
 	Source       string    `json:"source,omitempty"`
@@ -27,43 +32,105 @@ type diagnosticEvent struct {
 	Message      string    `json:"message"`
 }
 
+var diagnosticEpoch atomic.Uint64
+
 type diagnosticLog struct {
-	mu          sync.Mutex
-	path        string
-	limit       int64
-	dirReady    bool
-	warningOnce sync.Once
+	mu           sync.Mutex
+	path         string
+	limit        int64
+	privacyEpoch uint64
+	warningOnce  sync.Once
 }
 
 func newDiagnosticLog(directory string) *diagnosticLog {
 	log := &diagnosticLog{path: filepath.Join(directory, "logs", "app.log"), limit: diagnosticLogBytes}
-	// Older versions kept a second backup.
-	if err := os.Remove(log.path + ".2"); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(os.Stderr, "旧诊断日志清理失败：%v\n", PublicError(err))
+	if _, err := os.Stat(log.path + ".2"); err == nil {
+		log.warn(log.locked(func() error { return removeDiagnosticFile(log.path + ".2") }))
 	}
 	return log
 }
 
-func (log *diagnosticLog) write(event diagnosticEvent) error {
-	event.Time = time.Now()
-	if event.Level == "" {
-		event.Level = "error"
-	}
-	data, err := json.Marshal(event)
+func (log *diagnosticLog) warn(err error) {
 	if err != nil {
-		return err
+		log.warningOnce.Do(func() { fmt.Fprintln(os.Stderr, "诊断日志保存失败") })
 	}
-	data = append(data, '\n')
+}
+
+func (log *diagnosticLog) locked(work func() error) error {
 	log.mu.Lock()
 	defer log.mu.Unlock()
-	if int64(len(data)) > log.limit {
-		return errors.New("单条诊断日志过大")
+	dir := filepath.Dir(log.path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
 	}
-	if !log.dirReady {
-		if err := os.MkdirAll(filepath.Dir(log.path), 0700); err != nil {
+	return withDiagnosticLock(dir, work)
+}
+
+func removeDiagnosticFile(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (log *diagnosticLog) clear() error {
+	return log.locked(func() error {
+		stamp := strconv.FormatInt(time.Now().UnixMicro(), 10)
+		return errors.Join(
+			writeNativeCacheFile(filepath.Join(filepath.Dir(log.path), ".cleared"), []byte(stamp)),
+			removeDiagnosticFile(log.path), removeDiagnosticFile(log.path+".1"), removeDiagnosticFile(log.path+".2"),
+		)
+	})
+}
+
+func (log *diagnosticLog) clearedAt() (int64, error) {
+	data, err := readNativeCacheFile(filepath.Join(filepath.Dir(log.path), ".cleared"), 32)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(string(data), 10, 64)
+}
+
+func (log *diagnosticLog) write(event diagnosticEvent) error {
+	return log.append(time.Now(), diagnosticEpoch.Load(), []diagnosticEvent{event})
+}
+
+func (log *diagnosticLog) append(started time.Time, epoch uint64, events []diagnosticEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	return log.locked(func() error {
+		cutoff, err := log.clearedAt()
+		if err != nil || started.UnixMicro() <= cutoff || epoch < log.privacyEpoch {
 			return err
 		}
-		log.dirReady = true
+		var batch bytes.Buffer
+		encoder := json.NewEncoder(&batch)
+		for _, event := range events {
+			if event.Time.IsZero() {
+				event.Time = started
+			}
+			if event.Time.UnixMicro() <= cutoff {
+				continue
+			}
+			if err := encoder.Encode(sanitizeDiagnostic(event)); err != nil {
+				return err
+			}
+		}
+		if batch.Len() == 0 {
+			return nil
+		}
+		return log.appendLocked(batch.Bytes())
+	})
+}
+
+func (log *diagnosticLog) appendLocked(data []byte) error {
+	if int64(len(data)) > log.limit {
+		return errors.New("诊断日志批次过大")
 	}
 	info, err := os.Stat(log.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -71,7 +138,7 @@ func (log *diagnosticLog) write(event diagnosticEvent) error {
 	}
 	if info != nil && info.Size()+int64(len(data)) > log.limit {
 		backup := log.path + ".1"
-		if err := os.Remove(backup); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeDiagnosticFile(backup); err != nil {
 			return err
 		}
 		if err := os.Rename(log.path, backup); err != nil {
@@ -86,19 +153,50 @@ func (log *diagnosticLog) write(event diagnosticEvent) error {
 	return errors.Join(writeErr, file.Close())
 }
 
-func (downloader *Downloader) recordDiagnostic(event diagnosticEvent) {
-	if downloader == nil || downloader.diagnostics == nil {
+func (d *Downloader) handleDiagnostics(input nativeInput) error {
+	if d == nil || d.diagnostics == nil {
+		return errors.New("诊断日志不可用")
+	}
+	if input.Action == "clearDiagnostics" {
+		if err := d.diagnostics.clear(); err != nil {
+			return errors.New("诊断日志清空失败")
+		}
+		return nil
+	}
+	events := input.Diagnostics
+	if input.Action == "recordVideoDiagnostic" {
+		events = []diagnosticEvent{{Event: "video.decoder", Level: "info", Source: input.Source, Message: input.Message}}
+	} else if events == nil {
+		return errors.New("诊断日志格式无效")
+	}
+	mode := d.diagnosticMode(input.Incognito)
+	if !d.allowDiagnosticInput(mode, input) {
+		return nil
+	}
+	accepted := events[:0]
+	for _, event := range events {
+		if !d.allowDiagnostic(mode, event) {
+			continue
+		}
+		if input.Action == "recordDiagnostics" && !validDiagnosticRecord(event) {
+			return errors.New("诊断日志格式无效")
+		}
+		accepted = append(accepted, diagnosticEvent{Time: event.Time, Run: event.Run, ID: event.ID,
+			Event: event.Event, Level: event.Level, Message: event.Message, Source: event.Source})
+	}
+	if err := d.diagnostics.append(input.started, input.privacyEpoch, accepted); err != nil {
+		return errors.New("诊断日志保存失败")
+	}
+	return nil
+}
+
+func (d *Downloader) recordDiagnostic(event diagnosticEvent) {
+	if d == nil || d.diagnostics == nil {
 		return
 	}
-	if downloader.incognitoMode() == "all" ||
-		(event.Source != "" && downloader.isIncognito(event.Source)) ||
-		(event.DramaID != "" && downloader.isIncognito(nativeDramaSource(event.DramaID))) {
-		return
-	}
-	event.Message = Truncate(redactErrorString(event.Message), 4096)
-	if err := downloader.diagnostics.write(event); err != nil {
-		downloader.diagnostics.warningOnce.Do(func() {
-			fmt.Fprintf(os.Stderr, "诊断日志保存失败：%v\n", PublicError(err))
-		})
+	epoch := diagnosticEpoch.Load()
+	started := time.Now()
+	if d.allowDiagnostic(d.diagnosticMode(""), event) {
+		d.diagnostics.warn(d.diagnostics.append(started, epoch, []diagnosticEvent{event}))
 	}
 }

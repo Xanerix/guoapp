@@ -951,8 +951,8 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     ),
     (
       group: SettingsGroup.about,
-      title: tr('播放调试日记'),
-      keywords: tr('日志 调试 关于 GitHub Telegram'),
+      title: tr('应用日志'),
+      keywords: tr('播放调试日记 日志 调试 诊断 闪退 导出 关于 GitHub Telegram'),
     ),
   ];
 

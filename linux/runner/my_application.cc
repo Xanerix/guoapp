@@ -5,6 +5,7 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include "diagnostics.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -83,6 +84,7 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  register_diagnostics(fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

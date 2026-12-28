@@ -160,9 +160,7 @@ class MergeQueue extends ChangeNotifier {
         task
           ..state = MergeState.failed
           ..message = '$error';
-        DiaryService.add(
-          '[下载] 合并「${task.fileName}」失败：${rawFailureMessage(error)}',
-        );
+        DiaryService.add('[下载] 合并失败：${error.runtimeType}');
       }
     } finally {
       merge

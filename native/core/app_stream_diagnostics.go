@@ -27,20 +27,6 @@ func nativeStreamID(value string) string {
 	return hex.EncodeToString(digest[:6])
 }
 
-func nativeStreamTarget(address string) (string, string) {
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return "", "invalid"
-	}
-	parts := strings.Split(parsed.EscapedPath(), "/")
-	for i, part := range parts {
-		if len(part) > 48 {
-			parts[i] = "[redacted-" + nativeStreamID(part) + "]"
-		}
-	}
-	return parsed.Hostname(), Truncate(strings.Join(parts, "/"), 512)
-}
-
 func nativeStreamError(err error) string {
 	if err == nil {
 		return "none"
@@ -74,11 +60,14 @@ func nativeStreamError(err error) string {
 }
 
 func (stream *nativeStreamServer) nativeLog(info nativeStreamDiagnostic, event, address, detail string, status int, contentType string) {
-	host, target := nativeStreamTarget(address)
+	var host string
+	if parsed, err := url.Parse(address); err == nil {
+		host = parsed.Hostname()
+	}
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	stream.downloader.recordDiagnostic(diagnosticEvent{
 		Event: "stream." + event, Level: "warning", Source: info.source, Host: host, HTTPStatus: status, ResponseType: mediaType,
-		Message: strings.TrimSpace(fmt.Sprintf("session=%s asset=%s path=%s %s", info.session, info.asset, target, detail)),
+		Message: strings.TrimSpace(fmt.Sprintf("trace=%s asset=%s %s", info.session, info.asset, detail)),
 	})
 }
 

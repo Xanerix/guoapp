@@ -267,7 +267,9 @@ class LocalStore extends ChangeNotifier {
     try {
       await _load();
     } on FileSystemException catch (error) {
-      DiaryService.add('[存储] 读写本地记录失败，原有记录已保留：$error');
+      DiaryService.add(
+        '[存储] 读写本地记录失败，原有记录已保留：${error.runtimeType} errno=${error.osError?.errorCode}',
+      );
       _block(_unreadable);
     }
     _invalidateCaches();
@@ -398,7 +400,7 @@ class LocalStore extends ChangeNotifier {
     try {
       return await files.read(name, decode: decode);
     } on FormatException {
-      DiaryService.add('[存储] $name 内容无法解析，已改名保留，按空记录继续');
+      DiaryService.add('[存储] 文件内容无法解析，已改名保留，按空记录继续');
       await files.quarantine(name).catchError((Object _) {});
       return null;
     }
@@ -1631,8 +1633,7 @@ class LocalStore extends ChangeNotifier {
           if (!sameDrama(merged, favorite)) {
             (favorites ??= Map.of(_favorites))[drama.id] = merged;
           }
-          final previousState =
-              states?[drama.id] ?? _followStates[drama.id]!;
+          final previousState = states?[drama.id] ?? _followStates[drama.id]!;
           final nextState = previousState.observe(merged);
           if (!_sameFollowState(nextState, previousState)) {
             (states ??= Map.of(_followStates))[drama.id] = nextState;
@@ -1777,7 +1778,9 @@ class LocalStore extends ChangeNotifier {
     try {
       await _loadUser();
     } on FileSystemException catch (error) {
-      DiaryService.add('[存储] 读写本地记录失败，原有记录已保留：$error');
+      DiaryService.add(
+        '[存储] 读写本地记录失败，原有记录已保留：${error.runtimeType} errno=${error.osError?.errorCode}',
+      );
       _block(_unreadable);
     }
     _epoch++;

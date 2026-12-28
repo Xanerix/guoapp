@@ -61,7 +61,11 @@ Size _miniSize(double ratio, double extent) =>
 class PictureInPicture extends ChangeNotifier {
   PictureInPicture._() {
     if (!_system) return;
-    _channel.setMethodCallHandler(_handle);
+    if (_ios) {
+      _iosChannel.setMethodCallHandler(_handle);
+    } else {
+      AppDevice.installHandler(_handle);
+    }
     AppLifecycleListener(onStateChange: _lifecycleChanged);
     unawaited(_status());
   }

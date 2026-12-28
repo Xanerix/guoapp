@@ -17,6 +17,20 @@ class AppDevice {
   final String version;
   final bool usesCompatibleRendering;
   static const channel = MethodChannel('duanju/device');
+  static Future<Object?> Function(MethodCall)? _platformHandler;
+  static void Function(Object?)? onDiagnosticEvent;
+
+  static void installHandler([Future<Object?> Function(MethodCall)? handler]) {
+    if (handler != null) _platformHandler = handler;
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'diagnosticEvent') {
+        onDiagnosticEvent?.call(call.arguments);
+        return null;
+      }
+      return _platformHandler?.call(call);
+    });
+  }
+
   static final windowsDisableAnimations = ValueNotifier(false);
   static int _animationRevision = 0;
 

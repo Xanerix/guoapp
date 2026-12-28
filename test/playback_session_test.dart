@@ -683,8 +683,12 @@ void main() {
     addTearDown(preview.dispose);
     preview.begin(1000);
     preview.finish(15000);
-    player.pending.completeError(StateError('seek failed'));
+    player.pending.completeError(StateError('seek failed: private payload'));
     await pumpEventQueue();
+    final failure = DiaryService.records.lastWhere(
+      (e) => e.event == 'play.seek_failed',
+    );
+    expect(failure.message, isNot(contains('private payload')));
     expect(preview.value, isNull);
     player.progress(_seconds(15));
     expect(settled, 1);
@@ -1157,11 +1161,61 @@ void main() {
     expect(store.watched(_show.id)!.episode, 1);
   });
 
+  testWidgets('playback diagnostics sample active playback every 30 seconds', (
+    tester,
+  ) async {
+    final store = await openStore();
+    final player = FakePlayer()..platform = FakeSeamlessPlatform();
+    final before = DiaryService.records.length;
+    final session = PlaybackSession(
+      repository: _PlaybackRepository(),
+      store: store,
+      detail: dramaDetail(_show, count: 1),
+      player: player,
+      index: 0,
+      autoplay: false,
+    );
+    try {
+      await tester.pump();
+      records() => DiaryService.records.skip(before);
+      expect(records().where((e) => e.event == 'play.start'), isEmpty);
+      session.start(0);
+      player.state = player.state.copyWith(buffer: _seconds(35));
+      for (var i = 1; i <= 250; i++) {
+        player.progress(_seconds(i / 10), duration: _seconds(90));
+      }
+      await tester.pump(_seconds(29));
+      expect(records().where((e) => e.event == 'play.start'), hasLength(1));
+      expect(records().where((e) => e.event == 'play.progress'), isEmpty);
+      await tester.pump(_seconds(1));
+      final sample = records().singleWhere((e) => e.event == 'play.progress');
+      expect(sample.source, _show.source);
+      expect(sample.message, contains('position_ms=25000'));
+      expect(sample.message, contains('ahead_ms=10000'));
+      expect(
+        records().map((e) => e.message).join(),
+        isNot(matches('测试剧|media.test|session-1')),
+      );
+      session.pause();
+      await tester.pump(_seconds(30));
+      expect(records().where((e) => e.event == 'play.progress'), hasLength(1));
+      await store.setIncognitoBrowse('all');
+      final count = records().length;
+      session.setPlaying(true);
+      await tester.pump(_seconds(30));
+      expect(records(), hasLength(count));
+    } finally {
+      session.dispose();
+      await tester.pump();
+    }
+  });
+
   test('only buffering that lasts counts as stalled', () async {
     final repository = _PlaybackRepository();
     final store = await openStore();
     final (session, player) = await _open(repository, store);
 
+    final before = DiaryService.records.length;
     player.buffer(true);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     player.buffer(false);
@@ -1173,6 +1227,10 @@ void main() {
     expect(session.stalled, isTrue);
     player.buffer(false);
     expect(session.stalled, isFalse);
+    expect(DiaryService.records.skip(before).map((e) => e.event), [
+      'play.buffering',
+      'play.buffered',
+    ]);
   });
 
   test(
@@ -1597,6 +1655,7 @@ void main() {
     final repository = _PlaybackRepository(
       planBuilder: (_, _, _) => const PlaybackPlan(
         url: 'http://127.0.0.1:63054/private?token=hidden',
+        session: 'private-session',
         decryptionKey: 'secret-key',
         headers: {'X-Auth': 'secret-header'},
       ),
@@ -1604,7 +1663,7 @@ void main() {
     final player = FakePlayer()
       ..openError = StateError(
         'loadlist failed http://127.0.0.1:63054/private?token=hidden '
-        'secret-key secret-header\nAuthorization: Bearer private-token',
+        '测试剧 private-session secret-key secret-header\nAuthorization: Bearer private-token',
       );
     final before = DiaryService.entries.length;
     final session = PlaybackSession(
@@ -1627,7 +1686,7 @@ void main() {
     expect(log, contains('stage=player.open target=loopback port=63054'));
     expect(log, contains('StateError: Bad state: loadlist failed'));
     expect(log, contains('FakePlayer.open'));
-    expect(log, isNot(matches('private|hidden|secret|127.0.0.1')));
+    expect(log, isNot(matches('测试剧|private|hidden|secret|127.0.0.1')));
   });
 
   test('open failure omits file paths and respects incognito mode', () async {

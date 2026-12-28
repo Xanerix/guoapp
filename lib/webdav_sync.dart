@@ -320,7 +320,7 @@ class WebDavSyncController extends ChangeNotifier {
     final etag = await _clientFor(config).upload(fileName, snapshot.encode());
     if (!_current(config, epoch)) throw StateError(tr('当前用户已变更，请重试'));
     await _recordSuccess(startSeq, etag, snapshot);
-    DiaryService.add('[WebDAV] 已用本机记录覆盖云端（$fileName）');
+    DiaryService.add('[WebDAV] 已用本机记录覆盖云端');
   });
 
   Future<void> pullOverwrite() => _runExclusive(() async {
@@ -344,7 +344,7 @@ class WebDavSyncController extends ChangeNotifier {
       throw StateError(tr('当前用户已变更，请重试'));
     }
     await _recordSuccess(startSeq, downloaded.etag, remote);
-    DiaryService.add('[WebDAV] 已用云端记录覆盖本机（$fileName）');
+    DiaryService.add('[WebDAV] 已用云端记录覆盖本机');
   });
 
   Future<void> _autoSync() async {
@@ -387,7 +387,12 @@ class WebDavSyncController extends ChangeNotifier {
         await store.preferences.remove(_cacheKey);
       }
       _lastError = '$failure';
-      DiaryService.add('[WebDAV] 同步失败：$failure');
+      final status = failure is WebDavException ? failure.statusCode : null;
+      DiaryService.add(
+        '[WebDAV] 同步失败：${failure.runtimeType}${status == null ? '' : ' HTTP $status'}',
+        event: 'webdav.failure',
+        level: 'error',
+      );
       rethrow;
     } finally {
       _syncing = false;
@@ -484,9 +489,7 @@ class WebDavSyncController extends ChangeNotifier {
       }
       await _recordSuccess(seq, etag, uploaded ? merged.merged : remote);
       if (downloaded || uploaded) {
-        DiaryService.add(
-          '[WebDAV] 同步完成（$fileName，拉取：$downloaded，上传：$uploaded）',
-        );
+        DiaryService.add('[WebDAV] 同步完成（拉取：$downloaded，上传：$uploaded）');
       }
       return WebDavSyncResult(downloaded: downloaded, uploaded: uploaded);
     }

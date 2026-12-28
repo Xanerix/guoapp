@@ -11,6 +11,7 @@ import 'app_build.dart';
 
 @pragma('vm:entry-point')
 void downloadServiceEntry() {
+  DiaryService.installErrorHandlers();
   FlutterForegroundTask.setTaskHandler(DownloadTaskHandler());
 }
 
@@ -74,7 +75,7 @@ class BackgroundDownloads {
       callback: downloadServiceEntry,
     );
     if (result is ServiceRequestFailure) {
-      DiaryService.add('[Download] 后台下载服务启动失败：${result.error}');
+      DiaryService.add('[Download] 后台下载服务启动失败：${result.error.runtimeType}');
       throw AppFailure(tr('后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。'));
     }
   }
@@ -92,6 +93,11 @@ class DownloadTaskHandler extends TaskHandler {
     );
     applyLanguage(language ?? 'zh');
     await repository.initialize();
+    repository.attachDiagnostics(clearRun: () async {});
+    DiaryService.add(
+      '[Download] Background service started',
+      event: 'download.start',
+    );
     await _update();
   }
 
@@ -139,7 +145,8 @@ class DownloadTaskHandler extends TaskHandler {
             ? tr('正在合并或迁移本地视频')
             : tr('下载已完成或暂停'),
       );
-    } catch (_) {
+    } catch (error) {
+      DiaryService.add('[Download] Poll failed: ${error.runtimeType}');
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
         notificationButtons: _downloadButtons,
@@ -162,6 +169,7 @@ class DownloadTaskHandler extends TaskHandler {
 
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
+    await DiaryService.prepareForExit();
     if (isTimeout) {
       await repository.controlDownloads('pauseAll');
       await FFmpegKit.cancel();

@@ -13,6 +13,7 @@
 #include "app_branding.h"
 #include "flutter/generated_plugin_registrant.h"
 
+#include "diagnostics.h"
 #include "mini_edge_snap.h"
 #include "resource.h"
 
@@ -176,6 +177,30 @@ bool FlutterWindow::OnCreate() {
   device_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "diagnosticPing") {
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (call.method_name() == "configureDiagnostics") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          const bool configured = args && diagnostics::Configure(
+              Utf16FromUtf8(StringArgument(*args, "directory").value_or("")),
+              StringArgument(*args, "run").value_or(""),
+              BoolArgument(*args, "enabled"), BoolArgument(*args, "clear"),
+              BoolArgument(*args, "allowDump"));
+          result->Success(flutter::EncodableValue(configured));
+          return;
+        }
+        if (call.method_name() == "getDiagnosticEnvironment" ||
+            call.method_name() == "getDiagnosticResources") {
+          Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+          flutter_controller_->engine()->GetGraphicsAdapter(&adapter);
+          result->Success(flutter::EncodableValue(
+              call.method_name() == "getDiagnosticEnvironment"
+                  ? diagnostics::Environment(adapter.Get())
+                  : diagnostics::Resources(adapter.Get())));
+          return;
+        }
         if (call.method_name() == "getDisableAnimations") {
           if (const auto disabled = SystemAnimationsDisabled()) {
             result->Success(flutter::EncodableValue(*disabled));

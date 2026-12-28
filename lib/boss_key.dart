@@ -113,7 +113,10 @@ Future<void> _handle(MethodCall call) async {
 }
 
 Future<void> restoreBossKey() async {
-  AppDevice.channel.setMethodCallHandler(_handle);
+  AppDevice.installHandler((call) async {
+    await _handle(call);
+    return null;
+  });
   final preferences = await SharedPreferences.getInstance();
   final value = BossKey.parse(preferences.getString(_preferenceKey));
   final enabled = preferences.getBool(_enabledPreferenceKey) ?? value != null;

@@ -14,9 +14,11 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ComponentCallbacks2
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -277,6 +279,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun lastProcessExit(): Map<String, Any>? {
+        val manager = getSystemService(ActivityManager::class.java) ?: return null
+        val uptime = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+        val startedAt = System.currentTimeMillis() - uptime
+        val exits = manager.getHistoricalProcessExitReasons(packageName, 0, 0).asSequence().map {
+            ProcessExit(it.packageUid, it.processName, it.timestamp, it.reason, it.status, it.pss, it.rss, it.pid) {
+                it.diagnosticDetail()
+            }
+        }
+        return lastMainProcessExit(exits, applicationInfo.uid, applicationInfo.processName, startedAt)
+    }
+
     private fun battery(): Map<String, Any>? {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
         val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -368,6 +383,25 @@ class MainActivity : FlutterActivity() {
             registerReceiver(receiver, filter)
         }
         pictureInPictureReceiver = receiver
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!DiagnosticCapture.enabled) return
+        val pressure = when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> "running_moderate"
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "running_low"
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "running_critical"
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "background"
+            ComponentCallbacks2.TRIM_MEMORY_MODERATE -> "moderate"
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "complete"
+            else -> return
+        }
+        deviceChannel?.invokeMethod(
+            "diagnosticEvent",
+            mapOf("kind" to "android.memory", "time" to System.currentTimeMillis(), "detail" to pressure),
+        )
     }
 
     override fun onDestroy() {
@@ -498,6 +532,35 @@ class MainActivity : FlutterActivity() {
                         "setPlayerOrientation" -> {
                             setPlayerOrientation(call.argument<String>("mode") ?: "auto")
                             result.success(null)
+                        }
+                        "diagnosticPing" -> result.success(true)
+                        "configureDiagnostics" -> result.success(runCatching {
+                            DiagnosticCapture.configure(dataDir, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+                        }.getOrDefault(false))
+                        "getDiagnosticEnvironment", "getDiagnosticResources" -> {
+                            val environment = call.method == "getDiagnosticEnvironment"
+                            Thread {
+                                val data = runCatching {
+                                    when {
+                                        !DiagnosticCapture.enabled -> emptyMap()
+                                        environment -> diagnosticEnvironment(compatibleRendering())
+                                        else -> diagnosticResources()
+                                    }
+                                }.getOrDefault(emptyMap())
+                                runOnUiThread {
+                                    result.success(if (DiagnosticCapture.enabled) data else emptyMap<String, Any>())
+                                }
+                            }.start()
+                        }
+                        "getLastProcessExit" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                Thread {
+                                    val exit = runCatching { lastProcessExit() }.getOrNull()
+                                    runOnUiThread { result.success(exit) }
+                                }.start()
+                            } else {
+                                result.success(null)
+                            }
                         }
                         "battery" -> result.success(runCatching { battery() }.getOrNull())
                         "playbackPower" -> result.success(runCatching { playbackPower() }.getOrNull())

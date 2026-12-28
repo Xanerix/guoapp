@@ -71,6 +71,9 @@ type LibraryDrama struct {
 }
 
 type nativeInput struct {
+	started         time.Time
+	privacyEpoch    uint64
+	Diagnostics     []diagnosticEvent       `json:"diagnostics"`
 	Message         string                  `json:"message"`
 	SystemProxy     nativeSystemProxy       `json:"systemProxy"`
 	Settings        nativeResourceSettings  `json:"settings"`
@@ -338,12 +341,14 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 }
 
 func NativeRequest(raw string) (result string) {
+	input := nativeInput{privacyEpoch: diagnosticEpoch.Load(), started: time.Now()}
 	defer func() {
 		if recover() != nil {
 			result = `{"ok":false,"error":"本地核心处理失败，请重试"}`
+			recordNativePanic(input)
 		}
 	}()
-	input := nativeInput{Settings: defaultResourceSettings()}
+	input.Settings = defaultResourceSettings()
 	if len(raw) > 1<<20 || json.Unmarshal([]byte(raw), &input) != nil {
 		return `{"ok":false,"error":"请求格式无效"}`
 	}
@@ -376,28 +381,39 @@ func NativeRequest(raw string) (result string) {
 	return string(body)
 }
 
+func nativeRequestEngine(input nativeInput) (*nativeEngine, error) {
+	nativeState.Lock()
+	defer nativeState.Unlock()
+	if input.Action == "initialize" && nativeState.engine == nil {
+		engine, err := newNativeEngine(input.Directory, input.Cache, input.Downloads)
+		if err != nil {
+			return nil, err
+		}
+		nativeState.engine = engine
+	}
+	if nativeState.engine == nil {
+		return nil, errors.New("应用核心尚未就绪，请重新打开应用")
+	}
+	return nativeState.engine, nil
+}
+
 func nativeDispatch(input nativeInput) (any, error) {
+	if input.started.IsZero() {
+		input.privacyEpoch = diagnosticEpoch.Load()
+		input.started = time.Now()
+	}
 	if err := nativeAuthorizeInput(input); err != nil {
 		return nil, err
 	}
-	nativeState.Lock()
-	if input.Action == "initialize" {
-		if nativeState.engine == nil {
-			engine, err := newNativeEngine(input.Directory, input.Cache, input.Downloads)
-			if err != nil {
-				nativeState.Unlock()
-				return nil, err
-			}
-			nativeState.engine = engine
-		}
-		engine := nativeState.engine
-		nativeState.Unlock()
-		return map[string]any{"version": "0.2.17", "standalone": true, "sources": engine.sourceList()}, nil
+	engine, err := nativeRequestEngine(input)
+	if err != nil {
+		return nil, err
 	}
-	engine := nativeState.engine
-	nativeState.Unlock()
-	if engine == nil {
-		return nil, errors.New("应用核心尚未就绪，请重新打开应用")
+	switch input.Action {
+	case "initialize":
+		return map[string]any{"version": "0.2.17", "standalone": true, "sources": engine.sourceList()}, nil
+	case "recordVideoDiagnostic", "recordDiagnostics", "clearDiagnostics":
+		return true, engine.downloader.handleDiagnostics(input)
 	}
 	if validIncognitoMode(input.Incognito) {
 		engine.syncIncognito(input.Incognito, input.Action == "setIncognito" && input.Clear)
@@ -429,16 +445,6 @@ func nativeDispatch(input nativeInput) (any, error) {
 		ctx = work
 	}
 	switch input.Action {
-	case "recordVideoDiagnostic":
-		if engine.downloader == nil || engine.downloader.diagnostics == nil ||
-			engine.downloader.incognitoMode() == "all" ||
-			(input.Source != "" && engine.downloader.isIncognito(input.Source)) {
-			return true, nil
-		}
-		message := Truncate(redactErrorString(input.Message), 4096)
-		return true, engine.downloader.diagnostics.write(diagnosticEvent{
-			Event: "video.decoder", Level: "info", Source: input.Source, Message: message,
-		})
 	case "updateSystemProxy":
 		return true, engine.updateSystemProxy(input.SystemProxy)
 	case "resetNetwork":

@@ -1123,9 +1123,9 @@ class SettingsSection extends StatelessWidget {
       SettingsCard(
         children: [
           SettingsTile(
-            title: tr('播放调试日记'),
-            subtitle: tr('查看并复制运行与播放日志'),
-            onTap: () => open(tr('播放调试日记'), (_) => const DiaryView()),
+            title: tr('应用日志'),
+            subtitle: tr('查看、筛选和导出运行与播放日志'),
+            onTap: () => open(tr('应用日志'), (_) => const DiaryView()),
           ),
         ],
       ),

@@ -221,6 +221,7 @@ func TestHLSTransformHostAndDiagnostics(t *testing.T) {
 	}))
 	defer srv.Close()
 	d := &Downloader{client: srv.Client(), diagnostics: newDiagnosticLog(t.TempDir())}
+	d.setIncognitoMode("off")
 	module, err := readModule(writeTestModule(t, `{"id":"wraptest","name":"test","runtime":"js","api":1,"adult":false,"hosts":["cdn.example"]}`, `
 module.exports={resolveMedia(){const media={url:"`+srv.URL+`/index.png",mediaTransform:{playlist:"pngChunk:roUd",segment:"pngPrefix"}};
 const result=host.fetchPlaylist(media);const prepared=host.prepareWebMedia(media,"test");if(result.playlist!==prepared.playlist) throw Error("playlist mismatch");return prepared;}};`))

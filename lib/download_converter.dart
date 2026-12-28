@@ -121,7 +121,8 @@ class DownloadConverter extends ChangeNotifier {
         result = 'cancel';
       } else if (result == 'failed') {
         DiaryService.add(
-          '[下载] ${job.drama.title} 第 ${job.episode.number} 集转换失败：${rawFailureMessage(error)}',
+          '[下载] 第 ${job.episode.number} 集转换失败：${error.runtimeType}',
+          source: job.drama.source,
         );
       }
     } finally {
@@ -155,8 +156,7 @@ class DownloadConverter extends ChangeNotifier {
   }
 
   void _enqueueDanmakuCache(DownloadJob job, int durationMs) {
-    if (_disposed ||
-        _danmakuQueue.any((entry) => entry.job.id == job.id)) {
+    if (_disposed || _danmakuQueue.any((entry) => entry.job.id == job.id)) {
       return;
     }
     _danmakuQueue.add((job: job, durationMs: durationMs));
@@ -177,7 +177,8 @@ class DownloadConverter extends ChangeNotifier {
           updated = true;
         } catch (error) {
           DiaryService.add(
-            '[下载] ${entry.job.drama.title} 第 ${entry.job.episode.number} 集弹幕缓存失败：${rawFailureMessage(error)}',
+            '[下载] 第 ${entry.job.episode.number} 集弹幕缓存失败：${error.runtimeType}',
+            source: entry.job.drama.source,
           );
         }
       }
@@ -197,7 +198,8 @@ class DownloadConverter extends ChangeNotifier {
       );
     } catch (error) {
       DiaryService.add(
-        '[下载] ${job.drama.title} 第 ${job.episode.number} 集导出失败：${rawFailureMessage(error)}',
+        '[下载] 第 ${job.episode.number} 集导出失败：${error.runtimeType}',
+        source: job.drama.source,
       );
     }
     if (!_disposed) await downloads.refresh();

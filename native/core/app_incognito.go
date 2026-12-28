@@ -36,9 +36,17 @@ func (d *Downloader) setIncognitoMode(mode string) string {
 	if d == nil || !validIncognitoMode(mode) {
 		return "off"
 	}
+	if d.incognito.Load() == mode {
+		return mode
+	}
+	if log := d.diagnostics; log != nil {
+		log.mu.Lock()
+		defer log.mu.Unlock()
+	}
 	previous := d.incognitoMode()
-	if previous != mode {
-		d.incognito.Store(mode)
+	d.incognito.Store(mode)
+	if previous != mode && d.diagnostics != nil {
+		d.diagnostics.privacyEpoch = diagnosticEpoch.Add(1)
 	}
 	return previous
 }
