@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,7 +70,7 @@ func TestCoreTransportsConfigureTimeoutsAndHTTP2HealthChecks(t *testing.T) {
 	}
 	assertCoreTransportConfigured(t, "dns", dnsTransport)
 
-	pinned := cdn.pinnedTransport("media.example", nil, "media.example", "1.1.1.1")
+	pinned := cdn.pinnedTransport("media.example", nil, "media.example", "1.1.1.1", cdn.resolver.generation.Load())
 	assertCoreTransportConfigured(t, "cdnPinned", pinned)
 
 	direct := engine.downloader.directClient()
@@ -161,11 +163,16 @@ func TestResetNetworkClosesIdleConnectionsAndClearsCaches(t *testing.T) {
 		nativeState.Unlock()
 	})
 
-	data, err := nativeDispatch(nativeInput{Action: "resetNetwork"})
+	engine.downloader.incognito.Store("off")
+	data, err := nativeDispatch(nativeInput{Action: "resetNetwork", Reason: "hidden"})
 	if err != nil || data != true {
 		t.Fatalf("resetNetwork = %v, %v", data, err)
 	}
 
+	log, err := os.ReadFile(engine.downloader.diagnostics.path)
+	if err != nil || !strings.Contains(string(log), "reason=manual") || strings.Contains(string(log), "hidden") {
+		t.Fatalf("unexpected reset log: %s %v", log, err)
+	}
 	if fakeBrowser.closed.Load() != 1 {
 		t.Fatalf("browser client CloseIdleConnections count = %d, want 1", fakeBrowser.closed.Load())
 	}
@@ -194,8 +201,11 @@ func TestResetNetworkClosesIdleConnectionsAndClearsCaches(t *testing.T) {
 		t.Fatalf("resetNetwork did not close both main and direct idle connections: newConns = %d, want 4", got)
 	}
 
-	if err := engine.updateSystemProxy(nativeSystemProxy{Bypass: []string{"127.0.0.1"}}); err != nil {
-		t.Fatal(err)
+	for _, expected := range []bool{true, false} {
+		data, err := nativeDispatch(nativeInput{Action: "updateSystemProxy", SystemProxy: nativeSystemProxy{Bypass: []string{"127.0.0.1"}}})
+		if err != nil || data.(map[string]bool)["changed"] != expected {
+			t.Fatalf("updateSystemProxy: %v, %v", data, err)
+		}
 	}
 	fetchOnce(true)
 	if got := newConns.Load(); got != 5 {

@@ -767,9 +767,11 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<void> resetNetwork() async {
+  Future<void> resetNetwork() => _resetNetwork(null);
+
+  Future<void> _resetNetwork(String? reason) async {
     if (!_initialized) return;
-    await _call({'action': 'resetNetwork'});
+    await _call({'action': 'resetNetwork', 'reason': ?reason});
   }
 
   @override
@@ -1374,8 +1376,12 @@ class NativeRepository extends AppRepository {
     _installSources(build['sources']);
     if (!background) {
       await SystemProxyMonitor.start((value) async {
-        await _call({'action': 'updateSystemProxy', 'systemProxy': value});
-      });
+        final result = await _call({
+          'action': 'updateSystemProxy',
+          'systemProxy': value,
+        });
+        return result['changed'] == true;
+      }, resetNetwork: _resetNetwork);
       unawaited(BackgroundDownloads.prepare());
     }
   }

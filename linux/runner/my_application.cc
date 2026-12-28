@@ -20,9 +20,19 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static constexpr char kNetworkChannel[] = "duanju/network_changes";
+
+static void network_changed_cb(FlView* view, gboolean, GNetworkMonitor*) {
+  FlMethodChannel* channel = FL_METHOD_CHANNEL(
+      g_object_get_data(G_OBJECT(view), kNetworkChannel));
+  fl_method_channel_invoke_method(channel, "changed", nullptr, nullptr, nullptr,
+                                  nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  GNetworkMonitor* monitor = g_network_monitor_get_default();
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -84,7 +94,17 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
-  register_diagnostics(fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  FlBinaryMessenger* messenger =
+      fl_engine_get_binary_messenger(fl_view_get_engine(view));
+  register_diagnostics(messenger);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  FlMethodChannel* network_channel =
+      fl_method_channel_new(messenger, kNetworkChannel, FL_METHOD_CODEC(codec));
+  g_object_set_data_full(G_OBJECT(view), kNetworkChannel, network_channel,
+                         g_object_unref);
+  g_signal_connect_object(monitor, "network-changed",
+                          G_CALLBACK(network_changed_cb), view,
+                          G_CONNECT_SWAPPED);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

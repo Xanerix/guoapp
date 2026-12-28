@@ -168,6 +168,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  network_changes_ = std::make_unique<NetworkChanges>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   media_controls_ = std::make_unique<MediaControls>(
       GetHandle(), flutter_controller_->engine()->messenger());
   device_channel_ =
@@ -883,6 +885,7 @@ void FlutterWindow::OnDestroy() {
   CancelResizeRecovery();
   UnregisterHotKey(GetHandle(), kBossKeyId);
   RemoveTrayIcon();
+  network_changes_.reset();
   media_controls_.reset();
   device_channel_.reset();
   taskbar_.Reset();
@@ -897,6 +900,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == NetworkChanges::kChangeMessage) {
+    if (network_changes_) network_changes_->HandleChange();
+    return 0;
+  }
   if (message == WM_SETTINGCHANGE && device_channel_) {
     if (const auto disabled = SystemAnimationsDisabled()) {
       device_channel_->InvokeMethod(

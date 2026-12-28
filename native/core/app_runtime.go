@@ -75,6 +75,7 @@ type nativeInput struct {
 	privacyEpoch    uint64
 	Diagnostics     []diagnosticEvent       `json:"diagnostics"`
 	Message         string                  `json:"message"`
+	Reason          string                  `json:"reason"`
 	SystemProxy     nativeSystemProxy       `json:"systemProxy"`
 	Settings        nativeResourceSettings  `json:"settings"`
 	JobIDs          []string                `json:"jobIds"`
@@ -191,15 +192,15 @@ type nativeEngine struct {
 	catalogFlushTimer     *time.Timer
 	searchCacheMu         sync.RWMutex
 	searchCache           map[string]nativeSearchEntry
-	covers              *nativeCoverCache
-	stream              *nativeStreamServer
-	cast                nativeCast
-	playbacks           map[string]nativePlaybackChoice
-	playbackMu          sync.Mutex
-	playbackSequence    int64
-	playbackCancel      context.CancelFunc
-	sourceCatalogMu     sync.Mutex
-	sourceCatalogs      map[string]chan struct{}
+	covers                *nativeCoverCache
+	stream                *nativeStreamServer
+	cast                  nativeCast
+	playbacks             map[string]nativePlaybackChoice
+	playbackMu            sync.Mutex
+	playbackSequence      int64
+	playbackCancel        context.CancelFunc
+	sourceCatalogMu       sync.Mutex
+	sourceCatalogs        map[string]chan struct{}
 }
 
 var nativeState struct {
@@ -446,9 +447,15 @@ func nativeDispatch(input nativeInput) (any, error) {
 	}
 	switch input.Action {
 	case "updateSystemProxy":
-		return true, engine.updateSystemProxy(input.SystemProxy)
+		changed, err := engine.updateSystemProxy(input.SystemProxy)
+		return map[string]bool{"changed": changed}, err
 	case "resetNetwork":
 		engine.resetNetwork()
+		reason := input.Reason
+		if reason != "network_changed" && reason != "resumed" {
+			reason = "manual"
+		}
+		engine.downloader.recordDiagnostic(diagnosticEvent{Event: "network.reset", Level: "info", Message: "reason=" + reason})
 		return true, nil
 	case "resourceSettings":
 		return engine.resourceSettings(), nil

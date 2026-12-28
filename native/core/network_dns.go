@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,13 +22,21 @@ type dnsCacheEntry struct {
 	expires   time.Time
 }
 
+type dnsLookup struct {
+	canceled bool
+	done     chan struct{}
+	entry    dnsCacheEntry
+	err      error
+}
+
 type dnsResolver struct {
+	generation   atomic.Uint64
 	client       *http.Client
 	mu           sync.Mutex
 	cache        map[string]dnsCacheEntry
-	inFlight     map[string]chan struct{}
+	inFlight     map[string]*dnsLookup
 	endpoints    []string
-	preferredIdx atomic.Int32
+	preferredIdx int
 }
 
 func newDNSResolver(transport *http.Transport) *dnsResolver {
@@ -36,7 +45,7 @@ func newDNSResolver(transport *http.Transport) *dnsResolver {
 	lookupTransport.ResponseHeaderTimeout = 4 * time.Second
 	return &dnsResolver{
 		client: &http.Client{Transport: lookupTransport, Timeout: 4 * time.Second},
-		cache:  map[string]dnsCacheEntry{}, inFlight: map[string]chan struct{}{},
+		cache:  map[string]dnsCacheEntry{}, inFlight: map[string]*dnsLookup{},
 		endpoints: []string{
 			"https://dns.alidns.com/resolve",
 			"https://223.5.5.5/resolve",
@@ -54,50 +63,100 @@ func (resolver *dnsResolver) reset() {
 		resolver.client.CloseIdleConnections()
 	}
 	resolver.mu.Lock()
+	resolver.generation.Add(1)
 	resolver.cache = map[string]dnsCacheEntry{}
+	resolver.inFlight = map[string]*dnsLookup{}
+	resolver.preferredIdx = 0
 	resolver.mu.Unlock()
 }
 
-func (resolver *dnsResolver) lookupEntry(ctx context.Context, host, subnet string) (dnsCacheEntry, error) {
-	cacheKey := host + "|" + subnet
+func dnsCacheKey(ctx context.Context, host, subnet, kind string) string {
+	key := strings.ToLower(host) + "|" + subnet
+	if kind != "A" {
+		key += "|" + kind
+	}
+	if source, _ := ctx.Value(proxySourceKey{}).(string); source != "" {
+		key += "|source=" + source
+	}
+	return key
+}
+
+func (resolver *dnsResolver) lookup(ctx context.Context, host, subnet, kind string, generation uint64) (dnsCacheEntry, bool, error) {
+	key := dnsCacheKey(ctx, host, subnet, kind)
 	for {
-		resolver.mu.Lock()
-		if entry, found := resolver.cache[cacheKey]; found && time.Now().Before(entry.expires) {
-			resolver.mu.Unlock()
-			return entry, nil
+		if err := ctx.Err(); err != nil {
+			return dnsCacheEntry{}, false, err
 		}
-		if pending := resolver.inFlight[cacheKey]; pending != nil {
+		resolver.mu.Lock()
+		if generation != resolver.generation.Load() {
+			resolver.mu.Unlock()
+			return dnsCacheEntry{}, false, errNetworkChanged
+		}
+		if entry, ok := resolver.cache[key]; ok {
+			if time.Now().Before(entry.expires) {
+				resolver.mu.Unlock()
+				return entry, true, nil
+			}
+			delete(resolver.cache, key)
+		}
+		if pending := resolver.inFlight[key]; pending != nil {
 			resolver.mu.Unlock()
 			select {
-			case <-pending:
-				continue
+			case <-pending.done:
+				if ctx.Err() != nil {
+					return dnsCacheEntry{}, false, ctx.Err()
+				}
+				if pending.canceled {
+					continue
+				}
+				return pending.entry, false, pending.err
 			case <-ctx.Done():
-				return dnsCacheEntry{}, ctx.Err()
+				return dnsCacheEntry{}, false, ctx.Err()
 			}
 		}
-		resolver.inFlight[cacheKey] = make(chan struct{})
+		pending := &dnsLookup{done: make(chan struct{})}
+		resolver.inFlight[key] = pending
+		start := resolver.preferredIdx
 		resolver.mu.Unlock()
-		break
+		entry, idx, err := resolver.query(ctx, host, subnet, kind, start)
+		resolver.mu.Lock()
+		if resolver.inFlight[key] == pending {
+			delete(resolver.inFlight, key)
+			if err == nil && ctx.Err() == nil {
+				if len(resolver.cache) >= 256 {
+					for old := range resolver.cache {
+						delete(resolver.cache, old)
+						break
+					}
+				}
+				resolver.cache[key] = entry
+				resolver.preferredIdx = idx
+			}
+		}
+		pending.entry, pending.err, pending.canceled = entry, err, ctx.Err() != nil
+		close(pending.done)
+		resolver.mu.Unlock()
+		return entry, false, err
 	}
-	entry, err := resolver.query(ctx, host, subnet)
-	resolver.mu.Lock()
-	if err == nil {
-		resolver.cache[cacheKey] = entry
-	}
-	close(resolver.inFlight[cacheKey])
-	delete(resolver.inFlight, cacheKey)
-	resolver.mu.Unlock()
-	return entry, err
 }
 
-func (resolver *dnsResolver) queryEndpoint(ctx context.Context, endpoint, host, subnet string) (dnsCacheEntry, error) {
+func (resolver *dnsResolver) discard(ctx context.Context, host, subnet, kind string, entry dnsCacheEntry) {
+	key := dnsCacheKey(ctx, host, subnet, kind)
+	resolver.mu.Lock()
+	if cached, ok := resolver.cache[key]; ok && cached.expires == entry.expires {
+		delete(resolver.cache, key)
+	}
+	resolver.mu.Unlock()
+}
+
+func (resolver *dnsResolver) queryEndpoint(ctx context.Context, endpoint, host, subnet, kind string) (dnsCacheEntry, error) {
 	lookupURL, err := url.Parse(endpoint)
 	if err != nil {
 		return dnsCacheEntry{}, err
 	}
 	query := lookupURL.Query()
 	query.Set("name", host)
-	query.Set("type", "A")
+	query.Set("type", kind)
 	if subnet != "" {
 		query.Set("edns_client_subnet", subnet)
 	}
@@ -127,25 +186,27 @@ func (resolver *dnsResolver) queryEndpoint(ctx context.Context, endpoint, host, 
 	entry := dnsCacheEntry{}
 	ttl := 300
 	var addressErr error
+	recordType := 1
+	if kind == "AAAA" {
+		recordType = 28
+	}
 	for _, answer := range payload.Answer {
-		if answer.Type != 1 {
+		if answer.Type != recordType {
 			continue
 		}
 		address := net.ParseIP(answer.Data)
-		if address == nil || address.To4() == nil {
-			addressErr = errors.New("DoH 返回无效 IPv4 地址")
+		if address == nil || (address.To4() != nil) != (recordType == 1) {
+			addressErr = errors.New("DoH 返回无效地址")
 			break
 		}
 		entry.addresses = append(entry.addresses, address.String())
-		if answer.TTL < ttl {
-			ttl = answer.TTL
-		}
+		ttl = min(ttl, answer.TTL)
 	}
 	if addressErr == nil {
 		addressErr = validateCDNAddresses(entry.addresses)
 	}
 	if addressErr != nil {
-		return dnsCacheEntry{}, fmt.Errorf("DoH 未返回可用公网 IPv4 地址：%w", addressErr)
+		return dnsCacheEntry{}, fmt.Errorf("DoH 未返回可用公网地址：%w", addressErr)
 	}
 	if ttl < 1 {
 		ttl = 1
@@ -154,84 +215,64 @@ func (resolver *dnsResolver) queryEndpoint(ctx context.Context, endpoint, host, 
 	return entry, nil
 }
 
-func (resolver *dnsResolver) query(ctx context.Context, host, subnet string) (dnsCacheEntry, error) {
-	endpoints := resolver.endpoints
-	count := len(endpoints)
-	if count == 0 {
-		return dnsCacheEntry{}, errors.New("DoH 未返回公网 IPv4 地址")
-	}
+func (resolver *dnsResolver) query(ctx context.Context, host, subnet, kind string, startIdx int) (dnsCacheEntry, int, error) {
+	count := len(resolver.endpoints)
 	if count == 1 {
-		return resolver.queryEndpoint(ctx, endpoints[0], host, subnet)
+		entry, err := resolver.queryEndpoint(ctx, resolver.endpoints[0], host, subnet, kind)
+		return entry, 0, err
 	}
-	startIdx := int(resolver.preferredIdx.Load())
+	if count == 0 {
+		return dnsCacheEntry{}, 0, errors.New("DoH 未返回公网地址")
+	}
 	if startIdx < 0 || startIdx >= count {
 		startIdx = 0
 	}
-	type dohOutcome struct {
+	type outcome struct {
 		idx   int
 		entry dnsCacheEntry
 		err   error
 	}
-	raceCtx, cancel := context.WithCancel(ctx)
+	race, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan dohOutcome, count)
-	launch := func(idx int) {
-		endpoint := endpoints[idx]
-		go func() {
-			entry, err := resolver.queryEndpoint(raceCtx, endpoint, host, subnet)
-			results <- dohOutcome{idx: idx, entry: entry, err: err}
-		}()
-	}
-	launched := 0
-	completed := 0
-	lastErr := errors.New("DoH 未返回公网 IPv4 地址")
-	launch(startIdx)
-	launched = 1
-	timer := time.NewTimer(350 * time.Millisecond)
+	results := make(chan outcome, count)
+	launched, running := 0, 0
+	const stagger = 350 * time.Millisecond
+	timer := time.NewTimer(stagger)
 	defer timer.Stop()
-	for completed < count {
+	launch := func() {
+		idx := (startIdx + launched) % count
+		launched++
+		running++
+		go func() {
+			entry, err := resolver.queryEndpoint(race, resolver.endpoints[idx], host, subnet, kind)
+			results <- outcome{idx, entry, err}
+		}()
 		if launched < count {
-			select {
-			case out := <-results:
-				completed++
-				if out.err == nil {
-					resolver.preferredIdx.Store(int32(out.idx))
-					return out.entry, nil
-				}
-				lastErr = out.err
-				if completed == launched {
-					launch((startIdx + launched) % count)
-					launched++
-					if !timer.Stop() {
-						select {
-						case <-timer.C:
-						default:
-						}
-					}
-					timer.Reset(350 * time.Millisecond)
-				}
-			case <-timer.C:
-				launch((startIdx + launched) % count)
-				launched++
-				if launched < count {
-					timer.Reset(350 * time.Millisecond)
-				}
-			case <-ctx.Done():
-				return dnsCacheEntry{}, ctx.Err()
-			}
+			timer.Reset(stagger)
 		} else {
-			select {
-			case out := <-results:
-				completed++
-				if out.err == nil {
-					resolver.preferredIdx.Store(int32(out.idx))
-					return out.entry, nil
-				}
-				lastErr = out.err
-			case <-ctx.Done():
-				return dnsCacheEntry{}, ctx.Err()
-			}
+			timer.Stop()
 		}
 	}
-	return dnsCacheEntry{}, lastErr
+	launch()
+	for {
+		select {
+		case out := <-results:
+			running--
+			if out.err == nil {
+				return out.entry, out.idx, nil
+			}
+			if running == 0 {
+				if launched == count {
+					return dnsCacheEntry{}, 0, out.err
+				}
+				launch()
+			}
+		case <-timer.C:
+			if launched < count {
+				launch()
+			}
+		case <-ctx.Done():
+			return dnsCacheEntry{}, 0, ctx.Err()
+		}
+	}
 }

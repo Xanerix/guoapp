@@ -33,7 +33,6 @@ import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
-import android.net.Proxy
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -81,7 +80,7 @@ private data class PlayerPictureInPicture(
 class MainActivity : FlutterActivity() {
     private var pictureInPicture: PlayerPictureInPicture? = null
     private var pictureInPictureReceiver: BroadcastReceiver? = null
-    private var proxyReceiver: BroadcastReceiver? = null
+    private var networkChanges: NetworkChanges? = null
     private var documentResult: MethodChannel.Result? = null
     private var permissionResult: MethodChannel.Result? = null
     private var textInput: TextInputBridge? = null
@@ -460,28 +459,10 @@ class MainActivity : FlutterActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun listenForProxyChanges(flutterEngine: FlutterEngine) {
-        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/system_proxy")
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Proxy.PROXY_CHANGE_ACTION && !isInitialStickyBroadcast) {
-                    channel.invokeMethod("changed", null)
-                }
-            }
-        }
-        val filter = IntentFilter(Proxy.PROXY_CHANGE_ACTION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(receiver, filter)
-        }
-        proxyReceiver = receiver
-    }
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        listenForProxyChanges(flutterEngine)
+        networkChanges?.dispose()
+        networkChanges = NetworkChanges(this, flutterEngine.dartExecutor.binaryMessenger)
         textInput = TextInputBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         dockTilt = DockTilt(this, flutterEngine.dartExecutor.binaryMessenger)
         mediaControls = MediaControls(this, flutterEngine.dartExecutor.binaryMessenger, strings)
@@ -943,8 +924,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        proxyReceiver?.let { unregisterReceiver(it) }
-        proxyReceiver = null
+        networkChanges?.dispose()
+        networkChanges = null
         orientationListener?.disable()
         orientationListener = null
         dockTilt?.dispose()

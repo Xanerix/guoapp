@@ -87,6 +87,8 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    let networkRegistrar = flutterViewController.registrar(forPlugin: "NetworkChanges")
+    networkRegistrar.publish(NetworkChanges(messenger: networkRegistrar.messenger))
     mediaControls = MediaControls(messenger: flutterViewController.engine.binaryMessenger)
     let channel = FlutterMethodChannel(
       name: "duanju/device", binaryMessenger: flutterViewController.engine.binaryMessenger)

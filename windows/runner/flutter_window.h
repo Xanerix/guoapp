@@ -15,6 +15,7 @@
 
 #include "media_controls.h"
 #include "mini_edge_snap.h"
+#include "network_changes.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -60,6 +61,7 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> device_channel_;
+  std::unique_ptr<NetworkChanges> network_changes_;
   std::unique_ptr<MediaControls> media_controls_;
   Microsoft::WRL::ComPtr<ITaskbarList2> taskbar_;
   bool fullscreen_ = false;

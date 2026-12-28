@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -34,12 +33,21 @@ func newCDNTransport(base *http.Transport, resolver *dnsResolver) *cdnTransport 
 	return &cdnTransport{base: base, resolver: resolver, transports: map[string]*http.Transport{}, preferred: map[string]cdnRoute{}}
 }
 
-func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.Body != nil && request.Body != http.NoBody && request.GetBody == nil {
-		return transport.roundTripWithFallback(request)
+func cdnRouteKey(request *http.Request, proxy *url.URL) string {
+	key := request.URL.Host
+	if proxy != nil {
+		key += "|" + proxy.String()
 	}
-	if request.URL.Scheme != "https" || (!protectedCDNHost(request.URL.Hostname()) && request.Context().Value(nativeCoverNetworkKey{}) != true) || (request.Method != http.MethodGet && request.Method != http.MethodHead) {
-		return transport.roundTripWithFallback(request)
+	if source, _ := request.Context().Value(proxySourceKey{}).(string); source != "" {
+		key += "|source=" + source
+	}
+	return key
+}
+
+func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	generation := transport.resolver.generation.Load()
+	if request.URL.Scheme != "https" || (!protectedCDNHost(request.URL.Hostname()) && request.Context().Value(nativeCoverNetworkKey{}) != true) || !safeHostnameRetry(request) {
+		return transport.roundTripWithFallback(request, generation)
 	}
 	var proxyURL *url.URL
 	var err error
@@ -49,10 +57,7 @@ func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response,
 			return nil, err
 		}
 	}
-	routeKey := request.URL.Host
-	if proxyURL != nil {
-		routeKey += "|" + proxyURL.String()
-	}
+	routeKey := cdnRouteKey(request, proxyURL)
 	transport.mu.Lock()
 	preferred := transport.preferred[routeKey]
 	transport.mu.Unlock()
@@ -60,30 +65,46 @@ func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response,
 	var response *http.Response
 	if preferred.address != "" && time.Now().Before(preferred.expires) {
 		tried[preferred.address] = true
-		response, err = transport.roundTripAddress(request, proxyURL, routeKey, preferred.address)
+		limit := 4 * time.Second
+		if deadline, ok := request.Context().Deadline(); ok {
+			limit = min(limit, time.Until(deadline)/2)
+		}
+		response, err = boundedRoundTrip(request, limit, func(r *http.Request) (*http.Response, error) {
+			return transport.roundTripAddress(r, proxyURL, routeKey, preferred.address, generation)
+		})
 		if err == nil {
 			return response, nil
 		}
 		if shouldResetOnTransportError(request.Context(), err) {
-			transport.invalidateRoute(routeKey, preferred.address)
+			transport.invalidateRoute(routeKey, preferred.address, generation)
 		}
-	} else {
-		response, err = transport.base.RoundTrip(request)
-		if err == nil {
-			return response, nil
+		if request.Context().Err() != nil {
+			return nil, request.Context().Err()
 		}
-		if shouldResetOnTransportError(request.Context(), err) {
-			transport.base.CloseIdleConnections()
+		if transport.record != nil {
+			source, _ := request.Context().Value(proxySourceKey{}).(string)
+			transport.record(diagnosticEvent{Event: "network.preferred_failed", Source: source, Level: "warning", Message: "retry=hostname cause=" + nativeStreamError(err)})
 		}
+	}
+	response, err = transport.base.RoundTrip(request)
+	if err == nil {
+		return response, nil
+	}
+	if shouldResetOnTransportError(request.Context(), err) {
+		transport.base.CloseIdleConnections()
 	}
 	if request.Context().Err() != nil {
 		return nil, request.Context().Err()
 	}
-	return transport.roundTripResolved(request, proxyURL, routeKey, []string{dnsAlternateSubnet, ""}, tried, err)
+	return transport.roundTripResolved(request, proxyURL, routeKey, []string{dnsAlternateSubnet, ""}, tried, err, generation)
 }
 
-func (transport *cdnTransport) invalidateRoute(routeKey, address string) {
+func (transport *cdnTransport) invalidateRoute(routeKey, address string, generation uint64) {
 	transport.mu.Lock()
+	if generation != transport.resolver.generation.Load() {
+		transport.mu.Unlock()
+		return
+	}
 	if current, ok := transport.preferred[routeKey]; ok && current.address == address {
 		delete(transport.preferred, routeKey)
 	}
@@ -96,87 +117,20 @@ func (transport *cdnTransport) invalidateRoute(routeKey, address string) {
 	}
 }
 
-func (transport *cdnTransport) roundTripResolved(request *http.Request, proxyURL *url.URL, routeKey string, subnets []string, tried map[string]bool, lastErr error) (*http.Response, error) {
-	initialErr := lastErr
-	attempts := 0
-	hadLookupSuccess := false
-	var lastLookupErr error
-	for _, subnet := range subnets {
-		entry, lookupErr := transport.resolver.lookupEntry(request.Context(), request.URL.Hostname(), subnet)
-		if lookupErr != nil {
-			if request.Context().Err() != nil {
-				return nil, request.Context().Err()
-			}
-			lastLookupErr = lookupErr
-			continue
-		}
-		hadLookupSuccess = true
-		for _, address := range entry.addresses {
-			if tried[address] || attempts >= 4 {
-				continue
-			}
-			tried[address] = true
-			attempts++
-			response, err := transport.roundTripAddress(request, proxyURL, routeKey, address)
-			if err == nil {
-				transport.mu.Lock()
-				transport.preferred[routeKey] = cdnRoute{address: address, expires: entry.expires}
-				transport.mu.Unlock()
-				return response, nil
-			}
-			if shouldResetOnTransportError(request.Context(), err) {
-				transport.invalidateRoute(routeKey, address)
-			}
-			if request.Context().Err() != nil {
-				return nil, request.Context().Err()
-			}
-			lastErr = err
-		}
+func (transport *cdnTransport) roundTripAddress(request *http.Request, proxyURL *url.URL, routeKey, address string, generation uint64) (*http.Response, error) {
+	pinned := transport.pinnedTransport(request.URL.Hostname(), proxyURL, routeKey, address, generation)
+	if pinned == nil {
+		return nil, errNetworkChanged
 	}
-	if attempts == 0 {
-		if !hadLookupSuccess && lastLookupErr != nil {
-			return nil, fmt.Errorf("资源 %s 连接失败（备用 DNS 查询失败：%v）: %w", request.URL.Hostname(), PublicError(lastLookupErr), PublicError(lastErr))
-		}
-		return nil, fmt.Errorf("资源 %s 连接失败（备用 DNS 没有查到可再尝试的地址）: %w", request.URL.Hostname(), PublicError(lastErr))
-	}
-	if err := request.Context().Err(); err != nil {
-		return nil, err
-	}
-	if (request.Method == http.MethodGet || request.Method == http.MethodHead) &&
-		(request.Body == nil || request.Body == http.NoBody) && canFallbackToDoH(request) {
-		response, err := transport.base.RoundTrip(request)
-		if ctxErr := request.Context().Err(); err != nil && ctxErr != nil {
-			return nil, ctxErr
-		}
-		if transport.record != nil {
-			source, _ := request.Context().Value(proxySourceKey{}).(string)
-			level, result := "info", "已收到响应"
-			if err != nil {
-				level, result = "warning", "连接失败"
-			}
-			event := diagnosticEvent{Event: "network.hostname_retry", Level: level, Source: source,
-				Message: fmt.Sprintf("原始域名重试%s initial=%s attempts=%d fallback=%s retry=%s", result, nativeStreamError(initialErr), attempts, nativeStreamError(lastErr), nativeStreamError(err))}
-			if response != nil {
-				event.HTTPStatus = response.StatusCode
-			}
-			transport.record(event)
-		}
-		if err == nil {
-			return response, nil
-		}
-		return nil, fmt.Errorf("资源 %s 连接失败（已尝试备用 DNS 地址，原始域名重试失败）: %w", request.URL.Hostname(), PublicError(err))
-	}
-	return nil, fmt.Errorf("资源 %s 连接失败（已尝试备用 DNS 地址）: %w", request.URL.Hostname(), PublicError(lastErr))
-}
-
-func (transport *cdnTransport) roundTripAddress(request *http.Request, proxyURL *url.URL, routeKey, address string) (*http.Response, error) {
-	pinned := transport.pinnedTransport(request.URL.Hostname(), proxyURL, routeKey, address)
 	upstream := request.Clone(request.Context())
 	upstream.Host = request.Host
 	if upstream.Host == "" {
 		upstream.Host = request.URL.Host
 	}
 	upstream.URL.Host = address
+	if strings.Contains(address, ":") {
+		upstream.URL.Host = "[" + address + "]"
+	}
 	if request.Body != nil && request.Body != http.NoBody {
 		body, err := request.GetBody()
 		if err != nil {
@@ -194,9 +148,12 @@ func (transport *cdnTransport) roundTripAddress(request *http.Request, proxyURL 
 	return response, err
 }
 
-func (transport *cdnTransport) pinnedTransport(host string, proxyURL *url.URL, routeKey, address string) *http.Transport {
+func (transport *cdnTransport) pinnedTransport(host string, proxyURL *url.URL, routeKey, address string, generation uint64) *http.Transport {
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
+	if generation != transport.resolver.generation.Load() {
+		return nil
+	}
 	key := routeKey + "|" + address
 	if existing := transport.transports[key]; existing != nil {
 		return existing
@@ -264,11 +221,9 @@ func (transport *cdnTransport) closeIdleConnectionsOnly() {
 
 func (transport *cdnTransport) CloseIdleConnections() {
 	transport.base.CloseIdleConnections()
-	if transport.resolver != nil {
-		transport.resolver.reset()
-	}
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
+	transport.resolver.reset()
 	for key, pinned := range transport.transports {
 		pinned.CloseIdleConnections()
 		delete(transport.transports, key)
@@ -276,7 +231,7 @@ func (transport *cdnTransport) CloseIdleConnections() {
 	transport.preferred = map[string]cdnRoute{}
 }
 
-func (transport *cdnTransport) roundTripWithFallback(request *http.Request) (*http.Response, error) {
+func (transport *cdnTransport) roundTripWithFallback(request *http.Request, generation uint64) (*http.Response, error) {
 	if !canFallbackToDoH(request) {
 		response, err := transport.base.RoundTrip(request)
 		if err != nil && shouldResetOnTransportError(request.Context(), err) {
@@ -341,7 +296,7 @@ func (transport *cdnTransport) roundTripWithFallback(request *http.Request) (*ht
 	if ip := dialErrorIP(err); ip != "" {
 		tried[ip] = true
 	}
-	return transport.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, tried, err)
+	return transport.roundTripResolved(request, nil, cdnRouteKey(request, nil), []string{"", dnsAlternateSubnet}, tried, err, generation)
 }
 
 func (transport *cdnTransport) hasProxy(request *http.Request) bool {

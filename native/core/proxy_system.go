@@ -93,7 +93,7 @@ func (router *proxyRouter) resetCache() {
 	router.mu.Unlock()
 }
 
-func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
+func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) (bool, error) {
 	for _, address := range []string{proxy.HTTP, proxy.HTTPS} {
 		if address == "" {
 			continue
@@ -101,18 +101,18 @@ func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
 		settings := defaultResourceSettings()
 		settings.ProxyMode, settings.ProxyURL = "manual", address
 		if err := settings.validate(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if len(proxy.Bypass) > 1000 {
-		return errors.New("系统代理排除列表过长")
+		return false, errors.New("系统代理排除列表过长")
 	}
 	router := engine.downloader.proxyRouter
 	router.mu.Lock()
 	if router.systemOverride && router.system.HTTP == proxy.HTTP && router.system.HTTPS == proxy.HTTPS &&
 		router.system.PAC == proxy.PAC && slices.Equal(router.system.Bypass, proxy.Bypass) {
 		router.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	router.system, router.systemOverride = proxy, true
 	mode := router.mode
@@ -122,5 +122,5 @@ func (engine *nativeEngine) updateSystemProxy(proxy nativeSystemProxy) error {
 		Event: "proxy.system_updated", Level: "info",
 		Message: fmt.Sprintf("系统代理已同步 mode=%s static=%t pac=%t", mode, proxy.HTTP != "" || proxy.HTTPS != "", proxy.PAC),
 	})
-	return nil
+	return true, nil
 }

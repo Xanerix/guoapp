@@ -44,6 +44,7 @@ const _errorPrefixes = {
   '下载安装包失败': 'Could not download the package',
   '更新服务器请求失败': 'Update server request failed',
   '镜像测速失败': 'Mirror speed test failed',
+  'DoH 未返回可用公网地址': 'DoH returned no usable public address',
   'DoH 未返回可用公网 IPv4 地址': 'DoH returned no usable public IPv4 address',
   '浏览器指纹客户端初始化失败': 'Could not initialize the browser fingerprint client',
 };
@@ -137,6 +138,14 @@ final _patterns = <RegExp, String Function(RegExpMatch, String Function(String))
     r'^((?:Get|Post|Head|Put|Delete|Patch|Options) "[^"]+": )(.+)$',
   ): (m, nested) =>
       '${m[1]}${nested(m[2]!)}',
+  RegExp(r'^资源 (\S+) 连接失败: (.+)（备用 DNS 查询失败：(.+)）$'): (m, nested) =>
+      'Could not connect to ${m[1]}: ${nested(m[2]!)} (fallback DNS lookup failed: ${nested(m[3]!)})',
+  RegExp(r'^资源 (\S+) 连接失败: (.+)（备用 DNS 没有查到可再尝试的地址）$'): (m, nested) =>
+      'Could not connect to ${m[1]}: ${nested(m[2]!)} (fallback DNS returned no other addresses)',
+  RegExp(r'^资源 (\S+) 连接失败: (.+)（已尝试备用 DNS 地址，原始域名重试失败）$'): (m, nested) =>
+      'Could not connect to ${m[1]}: ${nested(m[2]!)} (tried fallback DNS addresses and retried the original host)',
+  RegExp(r'^资源 (\S+) 连接失败: (.+)（已尝试备用 DNS 地址）$'): (m, nested) =>
+      'Could not connect to ${m[1]}: ${nested(m[2]!)} (tried fallback DNS addresses)',
   RegExp(r'^资源 (\S+) 连接失败（备用 DNS 查询失败：(.+)）: (.+)$'): (m, nested) =>
       'Could not connect to ${m[1]} (fallback DNS lookup failed: ${nested(m[2]!)}): ${nested(m[3]!)}',
   RegExp(r'^资源 (\S+) 连接失败（备用 DNS 没有查到可再尝试的地址）: (.+)$'): (m, nested) =>

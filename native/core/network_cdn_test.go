@@ -295,9 +295,9 @@ func TestCDNTransportFallbackHandlesTLSHandshakeFailures(t *testing.T) {
 	}()
 
 	cases := []struct {
-		name        string
-		hijackAddr  string
-		tlsTimeout  time.Duration
+		name       string
+		hijackAddr string
+		tlsTimeout time.Duration
 	}{
 		{name: "wrong_certificate", hijackAddr: wrongCertServer.Listener.Addr().String()},
 		{name: "non_tls_record_header", hijackAddr: plainHTTPServer.Listener.Addr().String()},
@@ -631,7 +631,7 @@ func TestDNSResolverIncludesIPFallbackEndpointsAndRecoversFromSystemDNSFailure(t
 		dohServer.URL + "/resolve",
 	}
 
-	entry, err := testResolver.lookupEntry(context.Background(), "log.snssdk.com", "")
+	entry, _, err := testResolver.lookup(context.Background(), "log.snssdk.com", "", "A", testResolver.generation.Load())
 	if err != nil {
 		t.Fatalf("lookupEntry failed: %v", err)
 	}
@@ -674,7 +674,7 @@ func TestCDNTransportResolvedAttemptsBudgetIgnoresPreTriedIPs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, preTried, errors.New("initial failed"))
+	response, err := cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, preTried, errors.New("initial failed"), cdn.resolver.generation.Load())
 	if err != nil {
 		t.Fatalf("roundTripResolved failed: %v", err)
 	}
@@ -725,6 +725,14 @@ func TestCDNTransportHostnameRetryKeepsProxy(t *testing.T) {
 	if len(targets) != 3 || <-targets != host+":443" || <-targets != ip+":443" || <-targets != host+":443" {
 		t.Fatal("expected original host, fallback IP, original host via proxy")
 	}
+	cdn.preferred[cdnRouteKey(req, address)] = cdnRoute{address: ip, expires: time.Now().Add(time.Minute)}
+	if _, err := cdn.RoundTrip(req); err == nil {
+		t.Fatal("unexpected proxy success")
+	}
+	if len(targets) != 2 || <-targets != ip+":443" || <-targets != host+":443" {
+		t.Fatal("expected stale IP and original host through proxy")
+	}
+	cdn.CloseIdleConnections()
 }
 
 func TestCDNTransportRetriesOriginalHostAfterFailedAddresses(t *testing.T) {
@@ -769,13 +777,13 @@ func TestCDNTransportRetriesOriginalHostAfterFailedAddresses(t *testing.T) {
 			}
 			resolver := newDNSResolver(base)
 			resolver.endpoints = nil
+			ctx = withProxySource(ctx, "example")
 			for _, subnet := range []string{"", dnsAlternateSubnet} {
-				seedResolverCache(resolver, host, subnet, "192.0.2.4")
+				resolver.cache[dnsCacheKey(ctx, host, subnet, "A")] = dnsCacheEntry{addresses: []string{"192.0.2.4"}, expires: time.Now().Add(time.Minute)}
 			}
 			cdn := newCDNTransport(base, resolver)
 			var events []diagnosticEvent
 			cdn.record = func(event diagnosticEvent) { events = append(events, event) }
-			ctx = withProxySource(ctx, "example")
 			var body io.Reader
 			if tc.body {
 				body = strings.NewReader("data")
@@ -796,8 +804,12 @@ func TestCDNTransportRetriesOriginalHostAfterFailedAddresses(t *testing.T) {
 				if len(events) != 1 || events[0].Source != "example" || events[0].Event != "network.hostname_retry" || events[0].Host != "" || strings.Contains(events[0].Message, "hidden") {
 					t.Fatalf("unexpected retry diagnostics: %+v", events)
 				}
-			} else if len(events) > 0 {
-				t.Fatalf("retry logged without a retry: %+v", events)
+			} else if tc.cancel {
+				if len(events) != 0 {
+					t.Fatalf("unexpected events after cancellation: %+v", events)
+				}
+			} else if len(events) != 1 || events[0].Event != "network.fallback" || events[0].Source != "example" || strings.Contains(events[0].Message, "hidden") {
+				t.Fatalf("unexpected fallback diagnostics: %+v", events)
 			}
 			if tc.wantCalls == 2 && !tc.failFinal {
 				if err != nil || resp.StatusCode != http.StatusPartialContent {
@@ -826,7 +838,7 @@ func TestCDNTransportResolvedIncludesDoHFailureReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialErr := &net.DNSError{Err: "no such host", Name: targetHost, IsNotFound: true}
-	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{}, initialErr)
+	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{}, initialErr, cdn.resolver.generation.Load())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -848,7 +860,7 @@ func TestCDNTransportResolvedNoUntriedAddressesKeepsDistinctMessage(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{"117.33.188.99": true}, errors.New("dial failed"))
+	_, err = cdn.roundTripResolved(request, nil, request.URL.Host, []string{"", dnsAlternateSubnet}, map[string]bool{"117.33.188.99": true}, errors.New("dial failed"), cdn.resolver.generation.Load())
 	if err == nil {
 		t.Fatal("expected error")
 	}

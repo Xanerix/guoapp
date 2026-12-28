@@ -126,6 +126,21 @@ void main() {
     expect(localizeNativeMessage('已读取系统静态代理'), 'Static system proxy loaded');
   });
 
+  test('network failure keeps the connection error before DNS details', () {
+    expect(
+      localizeNativeMessage(
+        '资源 cdn.example.org 连接失败: dial tcp: timeout（备用 DNS 没有查到可再尝试的地址）',
+      ),
+      'Could not connect to cdn.example.org: dial tcp: timeout (fallback DNS returned no other addresses)',
+    );
+    expect(
+      localizeNativeMessage(
+        '资源 cdn.example.org 连接失败: connection refused（备用 DNS 查询失败：DoH 未返回可用公网地址：非公网地址：::1）',
+      ),
+      'Could not connect to cdn.example.org: connection refused (fallback DNS lookup failed: DoH returned no usable public address: Non-public address: ::1)',
+    );
+  });
+
   test('network failures translate nested Go errors without changing URLs', () {
     const url = 'https://cdn.example.org/测试?[redacted]';
     final text = localizeNativeMessage(
