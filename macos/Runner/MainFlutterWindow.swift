@@ -44,6 +44,7 @@ private func toggleHidden() {
   if NSApp.isHidden {
     NSApp.unhide(nil)
     NSApp.activate(ignoringOtherApps: true)
+    deviceChannel?.invokeMethod("bossKeyRestored", arguments: nil)
   } else {
     deviceChannel?.invokeMethod("bossKeyHidden", arguments: nil)
     NSApp.hide(nil)

@@ -1,6 +1,8 @@
 import 'package:duanju_app/app_device.dart';
 import 'package:duanju_app/boss_key.dart';
 import 'package:duanju_app/core_bridge.dart';
+import 'package:duanju_app/media_controls.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,6 +31,76 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(AppDevice.channel, null);
+  });
+
+  group('boss key playback', () {
+    final media = MediaControls.instance;
+    final commands = <MediaCommand>[];
+    final owner = Object();
+
+    Future<void> send(String method) async {
+      final channel = AppDevice.channel;
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(MethodCall(method)),
+            null,
+          );
+    }
+
+    void track(Object session, bool playing) {
+      media.track(session, playing, (command, _) {
+        commands.add(command);
+        track(session, command == MediaCommand.play);
+      });
+    }
+
+    setUp(() async {
+      commands.clear();
+      SharedPreferences.setMockInitialValues({'bossKey': 'ctrl+B'});
+      await restoreBossKey();
+      track(owner, true);
+    });
+
+    tearDown(() => media.release(owner));
+
+    test('pauses without resuming by default', () async {
+      expect(bossKeyResume.value, isFalse);
+      await send('bossKeyHidden');
+      await send('bossKeyRestored');
+      expect(commands, [MediaCommand.pause]);
+    });
+
+    test('saves the preference and resumes once per hide', () async {
+      await setBossKeyResume(true);
+      bossKeyResume.value = false;
+      await restoreBossKey();
+      expect(bossKeyResume.value, isTrue);
+      await send('bossKeyRestored');
+      await send('bossKeyHidden');
+      await send('bossKeyRestored');
+      await send('bossKeyRestored');
+      expect(commands, [MediaCommand.pause, MediaCommand.play]);
+    });
+
+    test('does not start previously paused playback', () async {
+      await setBossKeyResume(true);
+      track(owner, false);
+      await send('bossKeyHidden');
+      await send('bossKeyRestored');
+      expect(commands, isNot(contains(MediaCommand.play)));
+    });
+
+    test('does not resume a different session', () async {
+      await setBossKeyResume(true);
+      await send('bossKeyHidden');
+      media.release(owner);
+      final other = Object();
+      addTearDown(() => media.release(other));
+      track(other, false);
+      await send('bossKeyRestored');
+      expect(commands, [MediaCommand.pause]);
+    });
   });
 
   test('legacy saved boss key defaults to enabled on restore', () async {

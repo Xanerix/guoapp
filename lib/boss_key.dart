@@ -14,6 +14,7 @@ import 'picture_in_picture.dart';
 
 const _preferenceKey = 'bossKey';
 const _enabledPreferenceKey = 'bossKeyEnabled';
+const _resumePreferenceKey = 'bossKeyResume';
 final _keyPattern = RegExp(r'^([A-Z0-9]|F([1-9]|1[0-2]))$');
 
 @immutable
@@ -89,6 +90,8 @@ class BossKey {
 
 final bossKey = ValueNotifier<BossKey?>(null);
 final bossKeyEnabled = ValueNotifier<bool>(false);
+final bossKeyResume = ValueNotifier<bool>(false);
+VoidCallback? _resumePlayback;
 
 Future<bool> _register(BossKey? value) async {
   try {
@@ -103,7 +106,20 @@ Future<bool> _register(BossKey? value) async {
 }
 
 Future<void> _handle(MethodCall call) async {
-  if (call.method == 'bossKeyHidden') MediaControls.instance.pause();
+  if (call.method == 'bossKeyHidden') {
+    final media = MediaControls.instance;
+    _resumePlayback = bossKeyResume.value && bossKeyEnabled.value
+        ? media.captureResume()
+        : null;
+    media.pause();
+    return;
+  }
+  if (call.method == 'bossKeyRestored') {
+    final resume = _resumePlayback;
+    _resumePlayback = null;
+    if (bossKeyResume.value && bossKeyEnabled.value) resume?.call();
+    return;
+  }
   if (call.method == 'disableAnimationsChanged') {
     AppDevice.updateWindowsAnimations(call.arguments as bool);
     return;
@@ -120,8 +136,10 @@ Future<void> restoreBossKey() async {
   final preferences = await SharedPreferences.getInstance();
   final value = BossKey.parse(preferences.getString(_preferenceKey));
   final enabled = preferences.getBool(_enabledPreferenceKey) ?? value != null;
+  _resumePlayback = null;
   bossKey.value = value;
   bossKeyEnabled.value = value != null && enabled;
+  bossKeyResume.value = preferences.getBool(_resumePreferenceKey) ?? false;
   if (bossKeyEnabled.value && value != null && !await _register(value)) {
     DiaryService.add('[App] 老板键 ${value.label} 注册失败，可能已被其他程序占用');
   }
@@ -152,6 +170,13 @@ Future<void> setBossKey(BossKey? value) async {
     bossKey.value = value;
     bossKeyEnabled.value = shouldRegister;
   }
+}
+
+Future<void> setBossKeyResume(bool enabled) async {
+  final preferences = await SharedPreferences.getInstance();
+  await preferences.setBool(_resumePreferenceKey, enabled);
+  bossKeyResume.value = enabled;
+  if (!enabled) _resumePlayback = null;
 }
 
 Future<void> setBossKeyEnabled(bool enabled) async {

@@ -784,6 +784,7 @@ class SettingsSection extends StatelessWidget {
           children: [
             const BossKeySwitchTile(),
             const BossKeyTile(),
+            const BossKeyResumeTile(),
             if (Platform.isWindows)
               ValueListenableBuilder(
                 valueListenable: miniEdgeSnap,

@@ -152,6 +152,16 @@ class MediaControls {
 
   void pause() => _handler?.call(MediaCommand.pause, null);
 
+  VoidCallback? captureResume() {
+    final owner = _owner;
+    if (!playing || owner == null) return null;
+    final pausedOwner = WeakReference(owner);
+    return () {
+      final target = pausedOwner.target;
+      if (target != null && owns(target) && !playing) play();
+    };
+  }
+
   Future<void> _handle(MethodCall call) async {
     if (call.method != 'command') return;
     final arguments = call.arguments;

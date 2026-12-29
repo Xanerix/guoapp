@@ -843,14 +843,14 @@ void FlutterWindow::ToggleHidden() {
     if (mini_taskbar_hidden_ && taskbar_) {
       taskbar_->DeleteTab(window);
     }
-    AddTrayIcon();
-    return;
+  } else {
+    ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(window);
   }
-  ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
-  SetForegroundWindow(window);
   if (mini_) {
     AddTrayIcon();
   }
+  if (device_channel_) device_channel_->InvokeMethod("bossKeyRestored", nullptr);
 }
 
 void FlutterWindow::KeepVideoAspect(WPARAM edge, RECT* frame) {

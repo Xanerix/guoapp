@@ -85,7 +85,7 @@ class BossKeySwitchTile extends StatelessWidget {
         title: tr('老板键'),
         subtitle: value == null
             ? tr('先在下方设置快捷键')
-            : tr('按下 {0} 隐藏或恢复窗口并暂停', [value.label]),
+            : tr('按下 {0} 隐藏或恢复窗口', [value.label]),
         value: value != null && bossKeyEnabled.value,
         onChanged: value == null
             ? null
@@ -93,6 +93,25 @@ class BossKeySwitchTile extends StatelessWidget {
                   saveSetting(context, () => setBossKeyEnabled(enabled)),
       );
     },
+  );
+}
+
+class BossKeyResumeTile extends StatelessWidget {
+  const BossKeyResumeTile({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([bossKeyEnabled, bossKeyResume]),
+    builder: (context, _) => SwitchTile(
+      title: tr('恢复窗口后继续播放'),
+      subtitle: bossKeyEnabled.value
+          ? tr('用老板键恢复窗口时，继续隐藏前正在播放的内容')
+          : tr('需先开启老板键'),
+      value: bossKeyResume.value,
+      onChanged: bossKeyEnabled.value
+          ? (value) => saveSetting(context, () => setBossKeyResume(value))
+          : null,
+    ),
   );
 }
 
