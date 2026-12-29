@@ -865,6 +865,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
     ),
     (
       group: SettingsGroup.playback,
+      title: tr('视频缓存上限'),
+      keywords: tr('播放缓存 回看 容量 磁盘 空间'),
+    ),
+    (
+      group: SettingsGroup.playback,
       title: tr('过滤 HLS 广告'),
       keywords: tr('去广告 切片 播放'),
     ),

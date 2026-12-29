@@ -61,7 +61,7 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 	if session == nil {
 		return 0
 	}
-	ctx, cancel := context.WithCancel(providerMediaContext(ctx, session.credentials))
+	ctx, cancel := context.WithCancel(providerMediaContext(withProxySource(ctx, session.source), session.credentials))
 	defer cancel()
 	stop := context.AfterFunc(session.ctx, cancel)
 	defer stop()
@@ -97,7 +97,7 @@ func (stream *nativeStreamServer) nativePrefetch(ctx context.Context, token, ent
 				fetchLimit = min(remaining, nativePreloadMediaLimit)
 				request.Header.Set("Range", fmt.Sprintf("bytes=0-%d", fetchLimit-1))
 			}
-			response, err := stream.downloader.doMediaRequest(request)
+			response, err := stream.videoRequest(session, asset, request)
 			if err != nil {
 				return false
 			}
@@ -263,7 +263,7 @@ func (stream *nativeStreamServer) nativeServePrefix(ctx context.Context, writer 
 		upstream.Header.Set("Referer", session.referer)
 		upstream.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", len(asset.data), end))
 		upstream.Header.Set("If-Range", validator)
-		response, err = stream.nativeRequest(upstream)
+		response, err = stream.videoRequest(session, asset, upstream)
 		if err != nil {
 			return false
 		}

@@ -58,6 +58,49 @@ void main() {
     expect(editor.saving, isFalse);
   });
 
+  test(
+    'legacy settings default to 512 MiB and all cache limits round-trip',
+    () {
+      final legacy = const ResourceSettings().toJson()
+        ..remove('playbackCacheMiB');
+      expect(const ResourceSettings().playbackCacheMiB, 512);
+      expect(ResourceSettings.fromJson(legacy).playbackCacheMiB, 512);
+      for (final limit in [0, 256, 512, 1024, 2048]) {
+        final json = ResourceSettings.fromJson(
+          legacy,
+        ).copyWith(playbackCacheMiB: limit).toJson();
+        expect(json['playbackCacheMiB'], limit);
+        expect(ResourceSettings.fromJson(json).playbackCacheMiB, limit);
+      }
+    },
+  );
+
+  test(
+    'cache and proxy edits preserve each other and download settings',
+    () async {
+      const original = ResourceSettings(
+        proxyMode: 'direct',
+        downloadConcurrency: 4,
+        downloadBySource: true,
+        filterHlsAds: false,
+        sourceProxies: {
+          'group': SourceProxy('manual', 'http://localhost:8080'),
+        },
+      );
+      final repository = FakeRepository()..resource = original;
+      final editor = ResourceSettingsEditor(repository, await openStore());
+      addTearDown(editor.dispose);
+      await editor.load();
+      await editor.save(editor.settings!.copyWith(playbackCacheMiB: 0));
+      expect(repository.savedResources.single.toJson(), {
+        ...original.toJson(),
+        'playbackCacheMiB': 0,
+      });
+      await editor.save(editor.settings!.withSourceProxy('group', null));
+      expect(repository.savedResources.last.playbackCacheMiB, 0);
+    },
+  );
+
   test('filterHlsAds defaults to true for legacy json and persists false', () {
     final legacy = ResourceSettings.fromJson({
       'proxyMode': 'auto',

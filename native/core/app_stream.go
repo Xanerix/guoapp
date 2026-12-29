@@ -41,6 +41,7 @@ func putStreamCopyBuffer(buf *[streamCopyBufferSize]byte) {
 }
 
 type nativeStreamAsset struct {
+	vod           bool
 	transform     string
 	kind          string
 	address       string
@@ -56,6 +57,7 @@ type nativeStreamAsset struct {
 }
 
 type nativeStreamSession struct {
+	video           videoSession
 	segmentSamples  atomic.Uint32
 	transform       MediaTransform
 	origin          string
@@ -78,6 +80,7 @@ type nativeStreamSession struct {
 }
 
 type nativeStreamServer struct {
+	videoCache *videoCache
 	mu         sync.Mutex
 	listenerMu sync.Mutex
 	downloader *Downloader
@@ -222,6 +225,10 @@ func recordStreamListener(d *Downloader, event string, port int, err error) {
 }
 
 func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia) (string, string) {
+	return stream.openEpisode(source, "", media)
+}
+
+func (stream *nativeStreamServer) openEpisode(source, episode string, media ProviderMedia) (string, string) {
 	tokenBytes := make([]byte, 24)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		panic(err)
@@ -237,6 +244,7 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 		ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials,
 		source: source, diagnosticID: nativeStreamID(token),
 	}
+	session.video.init(stream, session, episode, media.Quality)
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -278,6 +286,7 @@ func (stream *nativeStreamServer) nativeCancel(session *nativeStreamSession, rea
 		stream.nativeLog(nativeStreamDiagnostic{session: session.diagnosticID, source: session.source}, "session_cancel", "", "reason="+reason, 0, "")
 	}
 	session.cancel()
+	session.video.report(stream, session)
 }
 
 func (stream *nativeStreamServer) nativeRelease(token string) {
@@ -335,6 +344,13 @@ func (stream *nativeStreamServer) nativeRewrite(token string, session *nativeStr
 	}
 	staged := make([]stagedAsset, 0, len(lines)/2)
 	prefix := session.origin + "/" + token + "/"
+	vod := false
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "#EXT-X-ENDLIST" {
+			vod = true
+			break
+		}
+	}
 	nextPlaylist := false
 	var transform hlsTransformState
 	for _, line := range lines {
@@ -367,7 +383,7 @@ func (stream *nativeStreamServer) nativeRewrite(token string, session *nativeStr
 			case "video/mp4":
 				kind = "map"
 			}
-			asset := nativeStreamAsset{kind: kind, address: address, contentType: contentType}
+			asset := nativeStreamAsset{kind: kind, address: address, contentType: contentType, vod: vod}
 			if key && len(session.key) == 16 {
 				asset.data = append([]byte{}, session.key...)
 				asset.contentType = "application/octet-stream"
@@ -533,7 +549,7 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			upstream.Header.Set(name, value)
 		}
 	}
-	response, err := stream.nativeRequest(upstream)
+	response, err := stream.videoRequest(session, asset, upstream)
 	if err != nil {
 		http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
 		return

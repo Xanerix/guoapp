@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +22,7 @@ type nativeResourceSettings struct {
 	DownloadConcurrency int    `json:"downloadConcurrency"`
 	DownloadBySource    bool   `json:"downloadBySource"`
 	FilterHLSAds        bool   `json:"filterHlsAds"`
+	PlaybackCacheMiB    int    `json:"playbackCacheMiB"`
 	Warning             string `json:"warning,omitempty"`
 	SystemProxyStatus   string `json:"systemProxyStatus,omitempty"`
 
@@ -38,6 +40,7 @@ func defaultResourceSettings() nativeResourceSettings {
 		CatalogConcurrency:  3,
 		DownloadConcurrency: 2,
 		FilterHLSAds:        true,
+		PlaybackCacheMiB:    512,
 	}
 }
 
@@ -45,6 +48,11 @@ func (settings nativeResourceSettings) validate() error {
 	if settings.CatalogConcurrency < 1 || settings.CatalogConcurrency > 6 ||
 		settings.DownloadConcurrency < 1 || settings.DownloadConcurrency > 6 {
 		return errors.New("并发应为 1 至 6")
+	}
+	switch settings.PlaybackCacheMiB {
+	case 0, 256, 512, 1024, 2048:
+	default:
+		return errors.New("视频缓存上限无效")
 	}
 	if err := validateProxy(settings.ProxyMode, settings.ProxyURL); err != nil {
 		return err
@@ -159,7 +167,6 @@ func (engine *nativeEngine) loadResourceSettings() {
 	} else if !os.IsNotExist(err) {
 		settings.Warning = "网络与下载设置无法读取，已使用默认值，请重新保存设置"
 	}
-	engine.settings = settings
 	engine.applyResourceSettings(settings)
 }
 
@@ -183,6 +190,17 @@ func (engine *nativeEngine) resourceSettings() nativeResourceSettings {
 }
 
 func (engine *nativeEngine) applyResourceSettings(settings nativeResourceSettings) {
+	previous := engine.settings
+	engine.settings = settings
+	if engine.videoCache != nil {
+		engine.videoCache.setLimit(int64(settings.PlaybackCacheMiB) << 20)
+	}
+	if previous.ProxyMode == settings.ProxyMode && previous.ProxyURL == settings.ProxyURL &&
+		previous.CatalogConcurrency == settings.CatalogConcurrency && previous.DownloadConcurrency == settings.DownloadConcurrency &&
+		previous.DownloadBySource == settings.DownloadBySource && previous.FilterHLSAds == settings.FilterHLSAds &&
+		maps.Equal(previous.SourceProxies, settings.SourceProxies) {
+		return
+	}
 	router := engine.downloader.proxyRouter
 	manual, _ := url.Parse(settings.ProxyURL)
 	sources := make(map[string]proxyRoute, len(settings.SourceProxies))
@@ -206,6 +224,9 @@ func (engine *nativeEngine) applyResourceSettings(settings nativeResourceSetting
 		engine.downloads.scheduleLocked()
 		engine.downloads.mu.Unlock()
 	}
+	if previous.ProxyMode != "" {
+		engine.resetNetwork()
+	}
 }
 
 func (engine *nativeEngine) saveResourceSettings(settings nativeResourceSettings) (nativeResourceSettings, error) {
@@ -228,8 +249,6 @@ func (engine *nativeEngine) saveResourceSettings(settings nativeResourceSettings
 	if err != nil {
 		return nativeResourceSettings{}, errors.New("未能保存网络与下载设置，原设置保持不变")
 	}
-	engine.settings = settings
 	engine.applyResourceSettings(settings)
-	engine.resetNetwork()
 	return settings, nil
 }

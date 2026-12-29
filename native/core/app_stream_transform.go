@@ -47,7 +47,7 @@ func (stream *nativeStreamServer) serveTransformedHLS(ctx context.Context, write
 		}
 		upstream = upstream.WithContext(httptrace.WithClientTrace(ctx, trace))
 	}
-	response, err := stream.nativeRequest(upstream)
+	response, err := stream.videoRequest(session, asset, upstream)
 	if err != nil {
 		http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
 		return

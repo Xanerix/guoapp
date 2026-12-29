@@ -87,6 +87,9 @@ func (engine *nativeEngine) clearCache() error {
 		}
 	}
 	engine.covers.clear()
+	if engine.videoCache != nil {
+		engine.videoCache.clear()
+	}
 	if leftover := nativeClearDirectory(engine.cacheDirectory); len(leftover) > 0 {
 		return errors.New("部分缓存正在使用，未能全部清理")
 	}
@@ -134,6 +137,9 @@ func (engine *nativeEngine) deleteAllData() ([]string, error) {
 	root := manager.root
 	manager.mu.Unlock()
 	manager.workers.Wait()
+	if engine.videoCache != nil {
+		engine.videoCache.clear()
+	}
 	if engine.covers != nil {
 		engine.covers.clear()
 	}

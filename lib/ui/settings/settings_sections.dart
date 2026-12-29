@@ -526,6 +526,24 @@ class SettingsSection extends StatelessWidget {
                   : null,
             ),
           ?_editorError(),
+          ValueTile<int>(
+            title: tr('视频缓存上限'),
+            subtitle: admin ? tr('回看时减少重复加载，关闭会清空本机视频缓存') : adminOnly,
+            options: {
+              0: tr('关闭'),
+              256: '256 MB',
+              512: '512 MB',
+              1024: '1 GB',
+              2048: '2 GB',
+            },
+            value: resource?.playbackCacheMiB,
+            onChanged: editable
+                ? (value) => _saveResource(
+                    context,
+                    resource.copyWith(playbackCacheMiB: value),
+                  )
+                : null,
+          ),
           SwitchTile(
             title: tr('过滤 HLS 广告'),
             subtitle: admin ? tr('跳过插播广告切片，缺段时可关闭') : adminOnly,

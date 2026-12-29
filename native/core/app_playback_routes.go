@@ -10,6 +10,7 @@ import (
 )
 
 type nativePlaybackChoice struct {
+	episode         string
 	source          string
 	danmakuID       string
 	danmakuFile     string
@@ -73,6 +74,7 @@ func (engine *nativeEngine) streamServer() (*nativeStreamServer, error) {
 		if err != nil {
 			return nil, err
 		}
+		stream.videoCache = engine.videoCache
 		engine.stream = stream
 	}
 	return engine.stream, nil
@@ -112,7 +114,7 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 	if err := stream.ensureLoopback(ctx); err != nil {
 		return nativePlan{}, err
 	}
-	plan.URL, choice.streamSession = stream.nativeOpen(choice.source, media)
+	plan.URL, choice.streamSession = stream.openEpisode(choice.source, choice.episode, media)
 	if len(media.CENCKey) > 0 {
 		plan.DecryptedURL = plan.URL + "?decrypt=1"
 	}

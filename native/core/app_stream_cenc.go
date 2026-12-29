@@ -66,13 +66,12 @@ func (stream *nativeStreamServer) cencRange(ctx context.Context, session *native
 	request.Header.Set("User-Agent", UserAgent)
 	request.Header.Set("Referer", session.referer)
 	request.Header.Set("Range", "bytes="+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10))
-	response, err := stream.nativeRequest(request)
+	response, err := stream.videoRequest(session, nativeStreamAsset{kind: "media", address: address}, request)
 	if err != nil {
 		return nil, 0, err
 	}
-	_, size, found := strings.Cut(response.Header.Get("Content-Range"), "/")
-	total, err := strconv.ParseInt(size, 10, 64)
-	if response.StatusCode != http.StatusPartialContent || !found || err != nil {
+	a, b, total, valid := nativeContentRange(response.Header.Get("Content-Range"))
+	if response.StatusCode != http.StatusPartialContent || !valid || a != start || b != min(end, total-1) || (response.ContentLength >= 0 && response.ContentLength != b-a+1) {
 		_ = response.Body.Close()
 		return nil, 0, fmt.Errorf("视频服务器不支持按位置读取（HTTP %d）", response.StatusCode)
 	}

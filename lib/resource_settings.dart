@@ -14,12 +14,14 @@ class ResourceSettings {
     this.downloadConcurrency = 2,
     this.downloadBySource = false,
     this.filterHlsAds = true,
+    this.playbackCacheMiB = defaultPlaybackCacheMiB,
     this.warning = '',
     this.systemProxyStatus = '',
     this.sourceProxies = const {},
   });
+  static const defaultPlaybackCacheMiB = 512;
   final String proxyMode, proxyUrl, warning, systemProxyStatus;
-  final int catalogConcurrency, downloadConcurrency;
+  final int catalogConcurrency, downloadConcurrency, playbackCacheMiB;
   final bool downloadBySource, filterHlsAds;
   final Map<String, SourceProxy> sourceProxies;
 
@@ -31,6 +33,8 @@ class ResourceSettings {
         downloadConcurrency: intValue(data['downloadConcurrency']),
         downloadBySource: data['downloadBySource'] == true,
         filterHlsAds: data['filterHlsAds'] != false,
+        playbackCacheMiB:
+            data['playbackCacheMiB'] as int? ?? defaultPlaybackCacheMiB,
         warning: data['warning'] as String? ?? '',
         systemProxyStatus: data['systemProxyStatus'] as String? ?? '',
         sourceProxies: {
@@ -51,6 +55,7 @@ class ResourceSettings {
     int? downloadConcurrency,
     bool? downloadBySource,
     bool? filterHlsAds,
+    int? playbackCacheMiB,
     Map<String, SourceProxy>? sourceProxies,
   }) => ResourceSettings(
     proxyMode: proxyMode ?? this.proxyMode,
@@ -59,6 +64,7 @@ class ResourceSettings {
     downloadConcurrency: downloadConcurrency ?? this.downloadConcurrency,
     downloadBySource: downloadBySource ?? this.downloadBySource,
     filterHlsAds: filterHlsAds ?? this.filterHlsAds,
+    playbackCacheMiB: playbackCacheMiB ?? this.playbackCacheMiB,
     warning: warning,
     systemProxyStatus: systemProxyStatus,
     sourceProxies: sourceProxies ?? this.sourceProxies,
@@ -80,6 +86,7 @@ class ResourceSettings {
     'downloadConcurrency': downloadConcurrency,
     'downloadBySource': downloadBySource,
     'filterHlsAds': filterHlsAds,
+    'playbackCacheMiB': playbackCacheMiB,
     'sourceProxies': {
       for (final MapEntry(:key, :value) in sourceProxies.entries)
         key: {'mode': value.mode, if (value.mode == 'manual') 'url': value.url},

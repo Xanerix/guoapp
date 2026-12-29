@@ -1,0 +1,418 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type videoOrigin struct {
+	address string
+	sent    atomic.Int64
+	version atomic.Int32
+}
+
+type videoCountWriter struct {
+	http.ResponseWriter
+	origin *videoOrigin
+}
+
+func (w videoCountWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	w.origin.sent.Add(int64(n))
+	return n, err
+}
+
+func videoTestOrigin(t *testing.T, data []byte) *videoOrigin {
+	t.Helper()
+	o := &videoOrigin{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("sign") == "deny" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		version := o.version.Load()
+		if r.URL.Path != "/weak" {
+			w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, version))
+		} else {
+			w.Header().Set("ETag", `W/"weak"`)
+		}
+		if r.URL.Path == "/private" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		if r.URL.Path == "/seg.png" {
+			w.Header().Set("Content-Type", "image/png")
+		} else if r.URL.Path == "/seg.ts" {
+			w.Header().Set("Content-Type", "video/mp2t")
+		} else {
+			w.Header().Set("Content-Type", "video/mp4")
+		}
+		body := data
+		if version != 0 {
+			body = bytes.Repeat([]byte{'z'}, len(data))
+		}
+		http.ServeContent(videoCountWriter{w, o}, r, "test.mp4", time.Time{}, bytes.NewReader(body))
+	}))
+	t.Cleanup(srv.Close)
+	o.address = srv.URL
+	return o
+}
+
+func videoTestEngine(t *testing.T, dir string) *nativeEngine {
+	t.Helper()
+	e := &nativeEngine{downloader: &Downloader{client: http.DefaultClient}, videoCache: newVideoCache(dir)}
+	e.videoCache.setLimit(512 << 20)
+	s, err := e.streamServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.server.Close(); e.videoCache.clear() })
+	return e
+}
+
+func videoTestGet(t *testing.T, address, rng string, status int, want []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != status || want != nil && !bytes.Equal(got, want) {
+		t.Fatalf("%s status=%d len=%d want=%d err=%v", rng, resp.StatusCode, len(got), len(want), err)
+	}
+	if status == 206 && (!strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes ") || resp.ContentLength != int64(len(want))) {
+		t.Fatal(resp.Header)
+	}
+}
+
+func TestVideoRequestSwitchAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	e := videoTestEngine(t, dir)
+	a := bytes.Repeat([]byte("0123456789"), 300000)
+	o := videoTestOrigin(t, a)
+	open := func(id, query string) (string, string) {
+		return e.stream.openEpisode("hongguo", id, ProviderMedia{Quality: 1080, URL: o.address + "/media?" + query})
+	}
+	url, token := open("a", "sign=1")
+	videoTestGet(t, url, "bytes=0-99999", 206, a[:100000])
+	videoTestGet(t, url, "bytes=120000-159999", 206, a[120000:160000])
+	e.stream.nativeRelease(token)
+	url, token = open("b", "sign=1")
+	videoTestGet(t, url, "bytes=0-99999", 206, a[:100000])
+	e.stream.nativeRelease(token)
+	if n := o.sent.Swap(0); n != 240000 {
+		t.Fatalf("wrong episode isolation: %d", n)
+	}
+	url, token = open("a", "sign=2")
+	videoTestGet(t, url, "bytes=50000-179999", 206, a[50000:180000])
+	e.stream.nativeRelease(token)
+	if n := o.sent.Swap(0); n != 40000 {
+		t.Fatalf("expected two gaps, got %d bytes", n)
+	}
+	e = videoTestEngine(t, dir)
+	url, token = open("a", "sign=3")
+	videoTestGet(t, url, "bytes=0-179999", 206, a[:180000])
+	videoTestGet(t, url, "bytes=100-500", 206, a[100:501])
+	e.stream.nativeRelease(token)
+	if n := o.sent.Swap(0); n != 1 {
+		t.Fatalf("expected version check after restart, got %d", n)
+	}
+	url, token = open("a", "sign=deny")
+	videoTestGet(t, url, "bytes=0-99999", 403, nil)
+	e.stream.nativeRelease(token)
+	o.version.Store(1)
+	url, token = open("a", "sign=4")
+	videoTestGet(t, url, "bytes=0-99999", 206, bytes.Repeat([]byte{'z'}, 100000))
+	e.stream.nativeRelease(token)
+	if o.sent.Load() < 100000 {
+		t.Fatal("version change did not refetch")
+	}
+}
+
+func TestVideoRequestPrivacyAndPreload(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := bytes.Repeat([]byte("a"), 2<<20)
+	o := videoTestOrigin(t, data)
+	for _, path := range []string{"/private", "/weak", "/media"} {
+		if path == "/media" {
+			e.syncIncognito("all", false)
+		}
+		o.sent.Store(0)
+		url, token := e.stream.nativeOpen("test", ProviderMedia{URL: o.address + path})
+		for range 2 {
+			videoTestGet(t, url, "bytes=0-99", 206, data[:100])
+		}
+		e.stream.nativeRelease(token)
+		if n := o.sent.Load(); n != 200 {
+			t.Errorf("%s bypass sent=%d", path, n)
+		}
+	}
+	e.syncIncognito("off", true)
+	o.sent.Store(0)
+	url, token := e.stream.nativeOpen("test", ProviderMedia{URL: o.address + "/media"})
+	e.stream.nativePrefetch(context.Background(), token, url, 0)
+	videoTestGet(t, url, "", 200, data)
+	e.stream.nativeRelease(token)
+	if n := o.sent.Swap(0); n != int64(len(data)) {
+		t.Fatalf("preload traffic %d", n)
+	}
+	url, token = e.stream.nativeOpen("test", ProviderMedia{URL: o.address + "/media"})
+	videoTestGet(t, url, "bytes=-512", 206, data[len(data)-512:])
+	e.stream.nativeRelease(token)
+	if n := o.sent.Load(); n != 1 {
+		t.Fatalf("expected cached suffix, got %d", n)
+	}
+}
+
+func TestVideoRequestVODOnly(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := bytes.Repeat([]byte("a"), 1024)
+	o := videoTestOrigin(t, data)
+	for _, vod := range []bool{false, true} {
+		o.sent.Store(0)
+		playlist := "#EXTM3U\n#EXTINF:4,\nseg.ts\n"
+		if vod {
+			playlist += "#EXT-X-ENDLIST\n"
+		}
+		for range 2 {
+			entry, token := e.stream.nativeOpen("test", ProviderMedia{URL: o.address + "/index.m3u8", Playlist: playlist})
+			resp, err := http.Get(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var segment string
+			for _, line := range strings.Split(string(body), "\n") {
+				if strings.HasPrefix(line, "http") {
+					segment = line
+				}
+			}
+			videoTestGet(t, segment, "", 200, data)
+			e.stream.nativeRelease(token)
+		}
+		want := int64(2048)
+		if vod {
+			want = 1024
+		}
+		if n := o.sent.Load(); n != want {
+			t.Errorf("vod=%v sent=%d", vod, n)
+		}
+	}
+}
+
+func TestVideoRequestWrappedSegment(t *testing.T) {
+	ts := testTransportStream()
+	wrapped := testWrappedPNG(ts, false)
+	o := videoTestOrigin(t, wrapped)
+	e := videoTestEngine(t, t.TempDir())
+	m := ProviderMedia{URL: o.address + "/index.m3u8", Playlist: "#EXTM3U\n#EXTINF:5,\nseg.png\n#EXT-X-ENDLIST\n", MediaTransform: MediaTransform{Segment: "pngChunk:roUd"}}
+	for range 2 {
+		entry, token := e.stream.nativeOpen("test", m)
+		w := httptest.NewRecorder()
+		e.stream.nativeServe(w, httptest.NewRequest(http.MethodGet, entry, nil))
+		segment := strings.Split(w.Body.String(), "\n")[2]
+		videoTestGet(t, segment, "bytes=188-375", 206, ts[188:376])
+		e.stream.nativeRelease(token)
+	}
+	if got := o.sent.Load(); got != int64(len(wrapped)) {
+		t.Fatalf("wrapped segment: transferred %d, want %d", got, len(wrapped))
+	}
+}
+
+func TestVideoRequestCENC(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	_, _, media := cencTestFile(key, nil, [2]uint32{})
+	second := uint32(media + 40 + 33 + len("gap between chunks"))
+	file, plain, _ := cencTestFile(key, nil, [2]uint32{uint32(media), second})
+	o := videoTestOrigin(t, file)
+	e := videoTestEngine(t, t.TempDir())
+	m := ProviderMedia{URL: o.address + "/video", CENCKey: key}
+	entry, token := e.stream.nativeOpen("test", m)
+	videoTestGet(t, entry, "", 200, file)
+	e.stream.nativeRelease(token)
+	entry, token = e.stream.nativeOpen("test", m)
+	videoTestGet(t, entry+"?decrypt=1", fmt.Sprintf("bytes=%d-", media), 206, plain)
+	e.stream.nativeRelease(token)
+	if n := o.sent.Load(); n != int64(len(file))+1 {
+		t.Fatalf("CENC sent=%d, file=%d", n, len(file))
+	}
+}
+
+func TestVideoRequestInvalidationDuringRead(t *testing.T) {
+	for _, action := range []string{"clear", "delete", "incognito", "disable"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			engine := testDataEngine(t, t.TempDir(), dir, t.TempDir())
+			engine.videoCache = newVideoCache(dir)
+			t.Cleanup(engine.videoCache.clear)
+			engine.videoCache.setLimit(512 << 20)
+			engine.downloader = &Downloader{client: http.DefaultClient}
+			stream, err := engine.streamServer()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.server.Close()
+			data := bytes.Repeat([]byte("x"), 2<<20)
+			origin := videoTestOrigin(t, data)
+			_, token := stream.nativeOpen("test", ProviderMedia{URL: origin.address + "/media"})
+			defer stream.nativeRelease(token)
+			req, _ := http.NewRequest("GET", origin.address+"/media", nil)
+			resp, err := stream.videoRequest(stream.sessions[token], nativeStreamAsset{kind: "media"}, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if _, err := io.CopyN(io.Discard, resp.Body, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			before := engine.cacheBytes()
+			if before < 1<<20 {
+				t.Fatalf("expected a complete chunk, got %d", before)
+			}
+			switch action {
+			case "clear":
+				err = engine.clearCache()
+			case "delete":
+				_, err = engine.deleteAllData()
+			case "incognito":
+				engine.syncIncognito("all", false)
+				engine.syncIncognito("off", true)
+			case "disable":
+				engine.videoCache.setLimit(0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = io.Copy(io.Discard, resp.Body); err != nil {
+				t.Fatal(err)
+			}
+			expected := int64(0)
+			if action == "incognito" {
+				expected = before
+			}
+			if n := engine.cacheBytes(); n != expected {
+				t.Fatalf("invalidated writer: got %d bytes want %d", n, expected)
+			}
+		})
+	}
+}
+
+func TestVideoRequestRejectsBadRanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, body string
+		length            int64
+	}{
+		{"truncated", "bytes 0-3/8", "abc", 4},
+		{"wrong offset", "bytes 1-4/8", "abcd", 4},
+		{"wrong length", "bytes 0-3/8", "abcd", 6},
+		{"malformed", "bytes 0-3/1", "abcd", 4},
+		{"playlist", "bytes 0-3/8", "<htm", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cache := newVideoCache(dir)
+			cache.setLimit(512 << 20)
+			reply := &preloadResponse{status: http.StatusPartialContent, length: tc.length, header: http.Header{"Content-Type": {"video/mp4"}, "Content-Range": {tc.value}, "Etag": {`"test"`}}, data: []byte(tc.body)}
+			stream := &nativeStreamServer{downloader: reply.downloader(), videoCache: cache}
+			session := &nativeStreamSession{source: "test"}
+			session.video.init(stream, session, "", 0)
+			req, _ := http.NewRequest("GET", "https://example.test/test.mp4", nil)
+			req.Header.Set("Range", "bytes=0-3")
+			resp, err := stream.videoRequest(session, nativeStreamAsset{kind: "media"}, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if n := nativeTreeSize(dir); n != 0 {
+				t.Fatalf("unexpected cache bytes %d", n)
+			}
+		})
+	}
+}
+
+func TestVideoRequestCancelAndContinue(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := bytes.Repeat([]byte("x"), 2<<20)
+	o := videoTestOrigin(t, data)
+	m := ProviderMedia{URL: o.address + "/media"}
+	_, token := e.stream.nativeOpen("test", m)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", m.URL, nil)
+	resp, err := e.stream.videoRequest(e.stream.sessions[token], nativeStreamAsset{kind: "media", address: m.URL}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.CopyN(io.Discard, resp.Body, (1<<20)+512); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	resp.Body.Close()
+	e.stream.nativeRelease(token)
+	url, token := e.stream.nativeOpen("test", m)
+	defer e.stream.nativeRelease(token)
+	videoTestGet(t, url, "", 200, data)
+	stats := &e.stream.sessions[token].video
+	if stats.disk.Load() != 1<<20 || stats.network.Load() != 1<<20 {
+		t.Fatalf("cancelled download disk=%d network=%d", stats.disk.Load(), stats.network.Load())
+	}
+}
+
+func TestVideoRequestIsolatesCredentialsAndQuality(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := bytes.Repeat([]byte("x"), 1024)
+	o := videoTestOrigin(t, data)
+	for _, m := range []ProviderMedia{
+		{URL: o.address + "/media", Quality: 720},
+		{URL: o.address + "/media", Quality: 1080},
+		{URL: o.address + "/media", Quality: 720, Credentials: &MediaCredentials{Origin: o.address, Cookie: "session=test"}},
+		{URL: o.address + "/media?codec=other", Quality: 720},
+	} {
+		entry, token := e.stream.openEpisode("hongguo", "same", m)
+		videoTestGet(t, entry, "", 200, data)
+		e.stream.nativeRelease(token)
+		if n := o.sent.Swap(0); n != int64(len(data)) {
+			t.Fatalf("unexpected cross-resource reuse, got %d", n)
+		}
+	}
+}
+
+func TestVideoRequestOverlappingReads(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := bytes.Repeat([]byte("0123456789abcdefg"), 10000)
+	o := videoTestOrigin(t, data)
+	url, token := e.stream.nativeOpen("test", ProviderMedia{URL: o.address + "/media"})
+	defer e.stream.nativeRelease(token)
+	videoTestGet(t, url, "bytes=1234-8000", 206, data[1234:8001])
+	t.Run("overlap", func(t *testing.T) {
+		for i := range 8 {
+			t.Run(fmt.Sprint(i), func(t *testing.T) {
+				t.Parallel()
+				start := i * 333
+				end := 150000 + i*100
+				videoTestGet(t, url, fmt.Sprintf("bytes=%d-%d", start, end), 206, data[start:end+1])
+			})
+		}
+	})
+	videoTestGet(t, url, "", 200, data)
+}

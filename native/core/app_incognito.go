@@ -93,6 +93,9 @@ func (engine *nativeEngine) syncIncognito(mode string, clear bool) {
 		return
 	}
 	previous := engine.downloader.setIncognitoMode(mode)
+	if engine.videoCache != nil && (clear || previous != mode) {
+		engine.videoCache.invalidate()
+	}
 	if clear || (previous != "off" && previous != mode) {
 		engine.clearIncognitoMemory()
 	}

@@ -169,6 +169,7 @@ type nativeEngine struct {
 	downloader            *Downloader
 	directory             string
 	cacheDirectory        string
+	videoCache            *videoCache
 	defaultDownloads      string
 	mu                    sync.Mutex
 	installIDMu           sync.Mutex
@@ -320,6 +321,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 		engine.defaultDownloads = filepath.Clean(downloads)
 	}
 	d.loadModules()
+	engine.videoCache = newVideoCache(cache)
 	engine.loadResourceSettings()
 	engine.covers = newNativeCoverCache(cache, d)
 	var initGroup sync.WaitGroup
@@ -799,6 +801,7 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 	}
 	choice := nativePlaybackChoices(media, input.Quality)
 	choice.source = SourceFromDramaID(task.DramaID)
+	choice.episode = videoEpisode(task)
 	if p, ok := engine.downloader.provider(choice.source); ok {
 		if danmaku, ok := providerAs[DanmakuProvider](p); ok {
 			if series, video, valid := danmaku.DanmakuIDs(task); valid {

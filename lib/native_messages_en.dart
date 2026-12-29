@@ -225,6 +225,7 @@ const _nativeEnglish = <String, String>{
   '正在迁移下载目录，请稍后再合并': 'Moving the download folder. Try merging later',
 
   '并发应为 1 至 6': 'Set concurrency to a value from 1 to 6',
+  '视频缓存上限无效': 'Invalid video cache limit',
   '站源代理设置过多': 'Too many source proxy settings',
   '站源代理设置无效': 'Invalid source proxy settings',
   '代理模式无效': 'Invalid proxy mode',

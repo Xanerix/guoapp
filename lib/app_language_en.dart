@@ -1007,6 +1007,7 @@ const englishTexts = <String, String>{
   '拉伸 铺满 原始 播放': 'stretch fill original playback',
   '硬解 软解 兼容 播放': 'hardware software decoding compatibility playback',
   '连播 预加载 预开 播放': 'autoplay auto-play preload preopen next episode playback',
+  '播放缓存 回看 容量 磁盘 空间': 'playback cache replay size disk storage space',
   '去广告 切片 播放': 'skip ads ad filter segments playback',
   '跳过详情页 横屏视频竖屏看 播放': 'skip details landscape portrait playback',
   '时钟 网速 画面信息 播放': 'clock network speed on-screen info playback',
@@ -1121,6 +1122,9 @@ const englishTexts = <String, String>{
   '预开下一集': 'Preopen next episode',
   '提前就绪下一集，切集更快': 'Preloads the next episode for faster switching',
   '需先开启预加载下一集': 'Turn on "Preload next episode" first',
+  '视频缓存上限': 'Video cache limit',
+  '回看时减少重复加载，关闭会清空本机视频缓存':
+      'Reduces reloading on replay. Turning this off clears the video cache on this device.',
   '过滤 HLS 广告': 'Filter HLS ads',
   '跳过插播广告切片，缺段时可关闭':
       'Skips inserted ad segments; turn off if scenes are missing',
