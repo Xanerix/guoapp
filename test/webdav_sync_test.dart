@@ -42,8 +42,11 @@ class _FakeWebDavServer {
   bool sendEtag = true;
   bool rejectWrites = false;
   bool ignoreMoveCondition = false;
+  int existingDirectoryStatus = HttpStatus.methodNotAllowed;
+  int? probeError;
   int? moveError;
   int? stageError;
+  int? finalPutError;
   bool interruptUpload = false;
   bool rejectCleanup = false;
   int finalPuts = 0;
@@ -95,7 +98,7 @@ class _FakeWebDavServer {
       case 'MKCOL':
         final normalized = reqPath.endsWith('/') ? reqPath : '$reqPath/';
         if (collections.contains(normalized)) {
-          request.response.statusCode = HttpStatus.methodNotAllowed;
+          request.response.statusCode = existingDirectoryStatus;
           await request.response.close();
           return;
         }
@@ -165,8 +168,9 @@ class _FakeWebDavServer {
             ignoreMoveCondition ||
             (files.containsKey(target) &&
                 condition == '<$destination> ([${files[target]!.etag}])');
-        if (moveError != null) {
-          request.response.statusCode = moveError!;
+        final error = probe ? probeError : moveError;
+        if (error != null) {
+          request.response.statusCode = error;
         } else if (!files.containsKey(reqPath)) {
           request.response.statusCode = 404;
         } else if (!matches ||
@@ -224,6 +228,11 @@ class _FakeWebDavServer {
         if (reqPath.endsWith('.tmp') && stageError != null) {
           files[reqPath] = (bytes: const [], etag: '"partial"');
           request.response.statusCode = stageError!;
+          await request.response.close();
+          return;
+        }
+        if (!reqPath.endsWith('.tmp') && finalPutError != null) {
+          request.response.statusCode = finalPutError!;
           await request.response.close();
           return;
         }
@@ -427,6 +436,108 @@ void main() {
       expect(server.snapshot.recentSearches, ['更新']);
     });
   }
+
+  for (final stage in ['temporary PUT', 'probe MOVE', 'final MOVE']) {
+    test('$stage 409 preserves If-Match during automatic sync', () async {
+      final server = await _server();
+      final device = await _device(server, autoSync: true);
+      await device.syncNow();
+      final initial = server.files[_FakeWebDavServer.path]!.etag;
+      switch (stage) {
+        case 'temporary PUT':
+          server.stageError = 409;
+        case 'probe MOVE':
+          server.probeError = 409;
+        case 'final MOVE':
+          server.moveError = 409;
+      }
+      await device.store.rememberSearch('更新');
+      await device.onPaused();
+      expect(device.lastError, isNull);
+      expect(server.lastMatch, initial);
+      expect(server.finalPuts, 1);
+      expect(server.files.keys, [_FakeWebDavServer.path]);
+      expect(server.snapshot.recentSearches, ['更新']);
+    });
+  }
+
+  test('MOVE 409 preserves concurrent creates and updates', () async {
+    final server = await _server();
+    final a = await _device(server);
+    final b = await _device(server);
+    for (var round = 1; round <= 2; round++) {
+      await a.store.toggleFavorite(drama('a$round'));
+      await b.store.toggleFavorite(drama('b$round'));
+      server.beforeMove = () async {
+        await b.syncNow();
+        server.moveError = 409;
+      };
+      await a.syncNow();
+      server.moveError = null;
+      expect(server.conflicts, round);
+      expect(server.snapshot.favorites, hasLength(round * 2));
+      expect(server.files.keys, [_FakeWebDavServer.path]);
+    }
+  });
+
+  test('MOVE 409 without an ETag never forces a replacement', () async {
+    final server = await _server();
+    server.sendEtag = false;
+    final device = await _device(server);
+    await device.store.rememberSearch('原始');
+    await device.syncNow();
+    server.moveError = 409;
+    await device.store.rememberSearch('更新');
+    await expectLater(
+      device.syncNow(),
+      throwsA(
+        isA<WebDavException>().having((e) => e.statusCode, 'status', 409),
+      ),
+    );
+    expect(server.finalPuts, 0);
+    expect(server.snapshot.recentSearches, ['原始']);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+  });
+
+  test('persistent final PUT 409 stops after one retry', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.store.rememberSearch('原始');
+    await device.syncNow();
+    final lastSync = device.lastSyncAt;
+    await device.store.rememberSearch('更新');
+    server.moveError = 409;
+    server.finalPutError = 409;
+    await expectLater(
+      device.syncNow(),
+      throwsA(
+        isA<WebDavException>().having((e) => e.statusCode, 'status', 409),
+      ),
+    );
+    expect(server.finalPuts, 2);
+    expect(device.lastSyncAt, lastSync);
+    expect(server.snapshot.recentSearches, ['原始']);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+  });
+
+  test('MKCOL 409 requires an accessible existing directory', () async {
+    final server = await _server();
+    server.existingDirectoryStatus = 409;
+    final client = WebDavClient(
+      server.config.copyWith(directory: 'guoapp/sub'),
+    );
+    await client.testConnection();
+    expect(server.collections, contains('/dav/guoapp/sub/'));
+    server.collections.clear();
+    await expectLater(
+      client.upload('sync-default.json', '{}', createOnly: true),
+      throwsA(
+        isA<WebDavException>().having((e) => e.statusCode, 'status', 409),
+      ),
+    );
+    expect(server.finalPuts, 0);
+    expect(server.files, isEmpty);
+  });
 
   test('empty or damaged cloud data requires explicit recovery', () async {
     final server = await _server();

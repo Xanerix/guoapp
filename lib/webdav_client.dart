@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
+import 'diary_service.dart';
 import 'webdav_sync_data.dart';
 
 class WebDavException implements Exception {
@@ -192,34 +193,7 @@ class WebDavClient {
     final contentType = useGzip
         ? 'application/gzip'
         : 'application/json; charset=utf-8';
-    Future<String?> put(
-      HttpClient client,
-      Uri target, {
-      required bool staging,
-    }) async {
-      final headers = {
-        HttpHeaders.contentTypeHeader: contentType,
-        if (!staging && ifMatch != null) HttpHeaders.ifMatchHeader: ifMatch,
-        if (staging || createOnly) HttpHeaders.ifNoneMatchHeader: '*',
-      };
-      for (var attempt = 0; ; attempt++) {
-        final response = await _send(
-          client,
-          'PUT',
-          target,
-          headers: headers,
-          body: bytes,
-          followRedirects: !staging,
-        );
-        if (attempt == 0 && const {404, 409}.contains(response.status)) {
-          await _ensureDirectory(client);
-          continue;
-        }
-        _expectStatus(response.status, const {200, 201, 204});
-        return response.etag;
-      }
-    }
-
+    final conditional = createOnly || ifMatch != null;
     return _withClient((client) async {
       if (!_checkedPending) {
         _checkedPending = true;
@@ -231,40 +205,76 @@ class WebDavClient {
           }
         }
       }
-      Future<String?> direct() => put(client, uri, staging: false);
+      Future<String?> direct() async {
+        for (var attempt = 0; ; attempt++) {
+          final response = await _send(
+            client,
+            'PUT',
+            uri,
+            headers: {
+              HttpHeaders.contentTypeHeader: contentType,
+              HttpHeaders.ifMatchHeader: ?ifMatch,
+              if (createOnly) HttpHeaders.ifNoneMatchHeader: '*',
+            },
+            body: bytes,
+          );
+          if (attempt == 0 && const {404, 409}.contains(response.status)) {
+            await _ensureDirectory(client);
+            continue;
+          }
+          _expectStatus(response.status, const {200, 201, 204});
+          return response.etag;
+        }
+      }
+
       if (_moveUnsupported || (ifMatch != null && _conditionalMove == false)) {
         return direct();
       }
-      final name = _tempName();
-      final source = config.fileUri(name);
-      await _trackTemp(name, true);
-      var cleanup = true;
-      try {
+      for (var attempt = 0; ; attempt++) {
+        final name = _tempName();
+        final source = config.fileUri(name);
+        await _trackTemp(name, true);
+        var cleanup = true;
         try {
-          await put(client, source, staging: true);
-        } on WebDavException catch (error) {
-          if (error.statusCode == 412) {
+          final staged = await _send(
+            client,
+            'PUT',
+            source,
+            operation: 'temporary PUT',
+            headers: {
+              HttpHeaders.contentTypeHeader: contentType,
+              HttpHeaders.ifNoneMatchHeader: '*',
+            },
+            body: bytes,
+            followRedirects: false,
+          );
+          if (attempt == 0 && const {404, 409}.contains(staged.status)) {
+            await _ensureDirectory(client);
+            continue;
+          }
+          if (staged.status == 412) {
             cleanup = false;
             await _trackTemp(name, false);
           }
-          rethrow;
-        }
-        if (ifMatch != null) {
-          _conditionalMove ??= await _probeCondition(client, source);
-        }
-        if (ifMatch == null || _conditionalMove == true) {
+          if (staged.status == 409 && conditional) break;
+          _expectStatus(staged.status, const {200, 201, 204});
+          if (ifMatch != null) {
+            _conditionalMove ??= await _probeCondition(client, source);
+            if (_conditionalMove == false) break;
+          }
           final result = await _move(client, source, uri, ifMatch, createOnly);
           if (result.status == 405 || result.status == 501) {
             _moveUnsupported = true;
-          } else {
-            _expectStatus(result.status, const {201, 204});
-            cleanup = false;
-            await _trackTemp(name, false);
-            return result.etag;
+            break;
           }
+          if (result.status == 409 && conditional) break;
+          _expectStatus(result.status, const {201, 204});
+          cleanup = false;
+          await _trackTemp(name, false);
+          return result.etag;
+        } finally {
+          if (cleanup) await _removeTemp(client, name);
         }
-      } finally {
-        if (cleanup) await _removeTemp(client, name);
       }
       return direct();
     });
@@ -314,11 +324,13 @@ class WebDavClient {
     Uri source,
     Uri destination,
     String? etag,
-    bool createOnly,
-  ) => _send(
+    bool createOnly, {
+    bool probe = false,
+  }) => _send(
     client,
     'MOVE',
     source,
+    operation: probe ? 'probe MOVE' : 'final MOVE',
     followRedirects: false,
     headers: {
       'Destination': destination.toString(),
@@ -336,6 +348,7 @@ class WebDavClient {
       config.fileUri(probe),
       '"missing"',
       true,
+      probe: true,
     );
     if (response.status == 201 || response.status == 204) {
       await _removeTemp(client, probe);
@@ -345,7 +358,7 @@ class WebDavClient {
     if (response.status == 405 || response.status == 501) {
       _moveUnsupported = true;
     }
-    _expectStatus(response.status, const {400, 405, 412, 501});
+    _expectStatus(response.status, const {400, 405, 409, 412, 501});
     return response.status == 412;
   }
 
@@ -354,6 +367,15 @@ class WebDavClient {
       final res = await _send(client, 'MKCOL', dirUri);
       if (const {200, 201, 204, 301, 302, 405}.contains(res.status)) {
         continue;
+      }
+      if (res.status == HttpStatus.conflict) {
+        final check = await _send(
+          client,
+          'PROPFIND',
+          dirUri,
+          headers: const {'Depth': '0'},
+        );
+        if (const {200, 207}.contains(check.status)) continue;
       }
       _expectStatus(res.status, const {201});
     }
@@ -385,6 +407,7 @@ class WebDavClient {
     HttpClient client,
     String method,
     Uri uri, {
+    String? operation,
     Map<String, String> headers = const {},
     List<int>? body,
     int? readLimit,
@@ -406,6 +429,12 @@ class WebDavClient {
       request.add(body);
     }
     final response = await request.close();
+    if (response.statusCode == HttpStatus.conflict) {
+      DiaryService.add(
+        '[WebDAV] ${operation ?? method} HTTP 409',
+        event: 'webdav.conflict',
+      );
+    }
     final isRead = method == 'GET' || method == 'HEAD';
     final redirectable = response.statusCode == HttpStatus.seeOther
         ? isRead
@@ -448,6 +477,7 @@ class WebDavClient {
             client,
             method,
             next,
+            operation: operation,
             headers: nextHeaders,
             body: body,
             readLimit: readLimit,
@@ -493,6 +523,7 @@ class WebDavClient {
         client,
         method,
         uri,
+        operation: operation,
         headers: headers,
         body: body,
         readLimit: readLimit,
