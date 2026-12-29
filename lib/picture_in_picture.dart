@@ -28,7 +28,9 @@ typedef IOSPictureInPicturePlayback = ({
   double rate,
 });
 
-const desktopMinimumSize = Size(960, 640);
+Size get desktopMinimumSize => defaultTargetPlatform == TargetPlatform.windows
+    ? const Size(720, 480)
+    : const Size(960, 640);
 
 Future<void> setDesktopMinimumSize(Size size, {double? portraitAspect}) {
   if (defaultTargetPlatform == TargetPlatform.windows) {

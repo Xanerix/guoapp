@@ -285,13 +285,13 @@ void main() {
       'Windows aligns entry and restoration for native pixel truncation',
       () async {
         debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-        const original = Size(1000, 800.8);
+        const original = Size(788, 800.8);
         final w = _Window()
           ..outer = original
           ..dpr = 1.25;
-        await w.fit(16 / 9, client: const Size(984, 760.8));
-        expect(w.outer * w.dpr, const Size(1250, 742));
-        expect(w.writes.last.$2.height * w.dpr, closeTo(742.25, 1e-9));
+        await w.fit(16 / 9, client: const Size(772, 760.8));
+        expect(w.outer * w.dpr, const Size(985, 593));
+        expect(w.writes.last.$2.height * w.dpr, closeTo(593.25, 1e-9));
         await w.wide.restore();
         expect(w.outer, original);
         expect(w.writes[2].$2.height * w.dpr, closeTo(1001.25, 1e-9));
@@ -302,7 +302,7 @@ void main() {
           'minimum',
         ]);
         expect(w.writes.first.$2.width, desktopMinimumSize.width);
-        expect(w.writes.last, ('minimum', desktopMinimumSize));
+        expect(w.writes.last, ('minimum', const Size(720, 480)));
       },
     );
 

@@ -64,8 +64,8 @@ Future<void> main() async {
     await windowManager.ensureInitialized();
     try {
       await windowManager.waitUntilReadyToShow(
-        const WindowOptions(
-          size: Size(1280, 800),
+        WindowOptions(
+          size: const Size(1280, 800),
           minimumSize: desktopMinimumSize,
           center: true,
         ),
