@@ -7,7 +7,6 @@ import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.net.Uri
-import android.net.http.HttpEngine
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -29,8 +28,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.HttpEngineDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -48,7 +45,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.max
@@ -96,7 +92,7 @@ class ExoPlayerBridge(
             MediaCodecUtil.warmDecoderInfoCache(MimeTypes.AUDIO_AAC, false, false)
             MediaCodecUtil.warmDecoderInfoCache(MimeTypes.VIDEO_H265, false, false)
             if (Build.VERSION.SDK_INT >= 34 && !lowMemory) {
-                LoopbackHttp.initialize(appContext)
+                LoopbackHttp.warmUp()
             }
         }
     }
@@ -628,17 +624,16 @@ private class ExoPlayerInstance(
                 filtered[key] = value
             }
         }
-        val engine = if (loopbackMp4 && Build.VERSION.SDK_INT >= 34) {
-            LoopbackHttp.factory(userAgent)
+        val http = if (loopbackMp4) {
+            LoopbackHttp.factory(userAgent, filtered)
         } else {
             null
-        }
-        val http = engine ?: DefaultHttpDataSource.Factory()
+        } ?: DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
             .setUserAgent(userAgent)
-        if (filtered.isNotEmpty()) http.setDefaultRequestProperties(filtered)
+            .setDefaultRequestProperties(filtered)
         val dataSources = DefaultDataSource.Factory(context, http)
             .setTransferListener(transferListener)
         return DefaultMediaSourceFactory(dataSources)
@@ -650,7 +645,8 @@ private class ExoPlayerInstance(
         if (!tag.isNullOrEmpty()) {
             builder.setMediaId(tag)
         }
-        val loopbackMp4 = !lowMemory && uri.scheme == "http" && uri.host == "127.0.0.1" &&
+        val loopbackMp4 = Build.VERSION.SDK_INT >= 34 && !lowMemory &&
+            uri.scheme == "http" && uri.host == "127.0.0.1" &&
             uri.lastPathSegment?.endsWith(".mp4", ignoreCase = true) == true
         val sources = if (headers.isEmpty() && !loopbackMp4) {
             defaultSources
@@ -1030,33 +1026,6 @@ private class ExoPlayerInstance(
         player.clearVideoSurface()
         player.release()
         surfaceHost?.release()
-    }
-}
-
-@RequiresApi(34)
-@OptIn(UnstableApi::class)
-private object LoopbackHttp {
-    private val callbacks = Executors.newSingleThreadExecutor()
-    @Volatile private var engine: HttpEngine? = null
-
-    @Synchronized
-    fun initialize(context: Context) {
-        if (engine != null) return
-        engine = try {
-            HttpEngine.Builder(context).build()
-        } catch (_: RuntimeException) {
-            null
-        } catch (_: LinkageError) {
-            null
-        }
-    }
-
-    fun factory(userAgent: String?): HttpDataSource.Factory? {
-        val available = engine ?: return null
-        return HttpEngineDataSource.Factory(available, callbacks)
-            .setConnectionTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-            .setUserAgent(userAgent)
     }
 }
 

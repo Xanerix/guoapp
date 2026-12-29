@@ -1,0 +1,48 @@
+package com.guoapp
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+fun main() {
+    val client = OkHttpClient()
+    val request = Request.Builder().url("http://127.0.0.1/video.mp4").build()
+    val current = PlaybackCallFactory(client)
+    val queued = PlaybackCallFactory(client)
+    val first = current.newCall(request)
+    val next = queued.newCall(request)
+    current.opened(100)
+    queued.opened(200)
+    current.read(40)
+    current.read(0)
+    current.cancelPartialRead()
+    check(first.isCanceled())
+    check(!next.isCanceled())
+    current.cancelPartialRead()
+    queued.read(180)
+    queued.read(20)
+    queued.cancelPartialRead()
+    check(!next.isCanceled())
+
+    val failedOpen = current.newCall(request)
+    current.cancelPartialRead()
+    check(!failedOpen.isCanceled())
+    val empty = current.newCall(request)
+    current.opened(0)
+    current.cancelPartialRead()
+    check(!empty.isCanceled())
+    val unknown = current.newCall(request)
+    current.opened(-1)
+    current.read(10)
+    current.read(-1)
+    current.cancelPartialRead()
+    check(!unknown.isCanceled())
+    val ended = current.newCall(request)
+    current.opened(100)
+    current.read(-1)
+    current.cancelPartialRead()
+    check(!ended.isCanceled())
+    val reopened = current.newCall(request)
+    current.opened(100)
+    current.cancelPartialRead()
+    check(reopened.isCanceled())
+}

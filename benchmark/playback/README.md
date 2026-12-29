@@ -8,7 +8,7 @@
 
 1. 从项目根目录执行 `./benchmark/playback/make_fixture.ps1`。生成一段 24 秒、1080 × 1920、30 帧/秒的 H.264 画面和静音音轨，再切出短集和分段文件。只生成一次，多线程编码会使每次生成的字节略有差异。保持两版使用完全相同的 17 个文件。
 2. 把 `benchmark/playback/VideoTimingProbe.kt` 复制到 Android 的 `com/guoapp` 源码目录。在 `ExoPlayerInstance` 初始化里的 `player.addListener(this)` 后面加 `VideoTimingProbe(id, player)`。在 `MainActivity.configureFlutterEngine` 创建 `ExoPlayerBridge` 前调用 `VideoTimingProbe.attach(flutterEngine.dartExecutor.binaryMessenger, "after")`。测试基线时将这里的标记改成 `"before"`。
-3. 若要统计系统网络组件是否准备好，在两版 `sourceFactory` 里选好 HTTP 工厂后，对本机 MP4 执行 `if (loopbackMp4) VideoTimingProbe.mark(id, "engine " + (engine != null))`。要运行代理组，先按下文构建临时测试库。
+3. 若要核对实际使用的网络栈，在两版 `transferListener.onTransferStart` 中加入 `if (isNetwork) VideoTimingProbe.mark(id, "transport ${source.javaClass.simpleName} ${dataSpec.position}")`。逐次检查 `transport` 日志，区分 OkHttp、默认数据源和历史版本的 HttpEngine；冷启动可能在预热完成前使用默认数据源。要运行代理组，先按下文构建临时测试库。
 4. 用 `adb devices` 找到目标设备，设置本地变量 `$device`。以下示例适用于分别运行两份源码。视频目录准备好前会显示等待画面。
 
 ```powershell
