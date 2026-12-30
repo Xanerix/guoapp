@@ -46,9 +46,9 @@ func (engine *nativeEngine) commitProviderStateLocked(source string) {
 		engine.providerStates = map[string]json.RawMessage{}
 	}
 	if raw := stateful.CatalogState(); len(raw) > 0 {
-		engine.providerStates[p.Descriptor().ID] = raw
+		engine.providerStates[providerStateKey(p)] = raw
 	} else {
-		delete(engine.providerStates, p.Descriptor().ID)
+		delete(engine.providerStates, providerStateKey(p))
 	}
 }
 
@@ -70,8 +70,9 @@ func (engine *nativeEngine) restoreProviderStates(disk nativeCatalogDisk) {
 		}
 	}
 	defer engine.writeProviderStatesLocked()
-	for source, raw := range states {
-		if p, ok := engine.downloader.provider(source); ok {
+	for key, raw := range states {
+		source, _, _ := strings.Cut(key, "|")
+		if p, ok := engine.downloader.provider(source); ok && providerStateKey(p) == key {
 			if stateful, ok := providerAs[CatalogStateful](p); ok {
 				stateful.RestoreCatalogState(raw)
 				engine.commitProviderStateLocked(source)
@@ -126,7 +127,7 @@ func (engine *nativeEngine) loadCatalogCache() {
 			if !current {
 				source, genre = "hongguo", key
 			}
-			if recommender, err := engine.recommender(source); err == nil && state.Page > 0 && recommender.ValidRecommendation(genre, state.Query) == nil {
+			if recommender, err := engine.recommender(source); err == nil && state.matches(recommender) && state.Page > 0 && recommender.ValidRecommendation(genre, state.Query) == nil {
 				engine.recommendations[nativeRecommendationKey(source, genre)] = state
 			}
 		}

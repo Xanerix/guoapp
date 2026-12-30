@@ -17,6 +17,7 @@ import 'local_profiles.dart';
 import 'local_snapshot.dart';
 import 'models.dart';
 import 'playback_preferences.dart';
+import 'source_modules.dart';
 import 'theme_color.dart';
 import 'webdav_sync_data.dart';
 
@@ -34,6 +35,7 @@ enum DesktopCardSize {
 
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
+const _maxModuleEntries = 1024;
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
 const _languages = {'system', 'zh', 'en'};
@@ -225,6 +227,7 @@ class LocalStore extends ChangeNotifier {
   DownloadPreferences? _cachedDownload;
   DockPreferences? _cachedDock;
   HeaderPreferences? _cachedHeader;
+  List<ModuleSubscription>? _cachedModuleSubscriptions;
   LocalProfile? _cachedProfile;
   List<SourceSite>? _cachedSources;
   List<SourceSite>? _cachedSourceValues;
@@ -239,6 +242,7 @@ class LocalStore extends ChangeNotifier {
     _cachedDownload = null;
     _cachedDock = null;
     _cachedHeader = null;
+    _cachedModuleSubscriptions = null;
     if (!libraryChanged) return;
     _libraryRevision++;
     _cachedHistory = null;
@@ -694,17 +698,101 @@ class LocalStore extends ChangeNotifier {
     return _queue(() async {
       _requireAdmin();
       if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
-      final merged = {...order, ...sourceOrder}.take(100).toList();
+      final merged = {
+        ...order,
+        ...sourceOrder,
+      }.take(_maxModuleEntries).toList();
       await _saveSettings({..._settings, 'sourceOrder': merged});
     });
   }
 
+  static List<ModuleSubscription> _readModuleSubscriptions(Object? rows) {
+    if (rows is! List) throw FormatException(tr('仓库信息无效'));
+    if (rows.length > maxModuleSubscriptions) {
+      throw FormatException(tr('最多可订阅 {0} 个仓库', [maxModuleSubscriptions]));
+    }
+    final urls = <String>{};
+    final subscriptions = <ModuleSubscription>[];
+    for (final row in rows) {
+      if (row is! Map) throw FormatException(tr('仓库信息无效'));
+      final subscription = ModuleSubscription.fromJson(_record(row));
+      if (!urls.add(subscription.url)) {
+        throw FormatException(tr('仓库地址重复'));
+      }
+      subscriptions.add(subscription);
+    }
+    return subscriptions;
+  }
+
+  List<ModuleSubscription> get moduleSubscriptions {
+    final rows = _settings['moduleSubscriptions'];
+    if (rows == null) return const [];
+    try {
+      return _cachedModuleSubscriptions ??= List.unmodifiable(
+        _readModuleSubscriptions(rows),
+      );
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  String get selectedModuleIndexUrl {
+    final selected = _settings['selectedModuleIndexUrl'];
+    if (selected is! String || selected.isEmpty) return '';
+    return moduleSubscriptions.any((item) => item.url == selected)
+        ? selected
+        : '';
+  }
+
+  Future<void> setModuleSubscriptions(
+    List<ModuleSubscription> subscriptions, {
+    required String selectedUrl,
+  }) {
+    final epoch = _epoch;
+    final rows = [for (final item in subscriptions) item.toJson()];
+    return _queue(() async {
+      _requireAdmin();
+      if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      final normalized = _readModuleSubscriptions(rows);
+      final selected = selectedUrl.isEmpty
+          ? ''
+          : normalizeModuleIndexUrl(selectedUrl);
+      if (selected.isNotEmpty &&
+          !normalized.any((item) => item.url == selected)) {
+        throw FormatException(tr('所选仓库未订阅'));
+      }
+      await _saveSettings({
+        ..._settings,
+        'moduleSubscriptions': [for (final item in normalized) item.toJson()],
+        'selectedModuleIndexUrl': selected,
+      });
+    });
+  }
+
   List<String> _restoredModules = const [];
+  Map<String, String> _restoredModuleOrigins = const {};
+  List<ModuleSubscription> _restoredSubscriptions = const [];
 
   List<String> takeRestoredModules() {
+    if (locked || !profile.admin) return const [];
     final modules = _restoredModules;
     _restoredModules = const [];
     return modules;
+  }
+
+  Map<String, String> takeRestoredModuleOrigins() {
+    if (locked || !profile.admin) return const {};
+    final origins = _restoredModuleOrigins;
+    _restoredModuleOrigins = const {};
+    return origins;
+  }
+
+  List<ModuleSubscription> takeRestoredSubscriptions() {
+    if (locked || !profile.admin) return const [];
+    final existing = {for (final item in moduleSubscriptions) item.url};
+    final pending = _restoredSubscriptions;
+    _restoredSubscriptions = const [];
+    return pending.where((item) => !existing.contains(item.url)).toList();
   }
 
   Map<String, FollowCheck> get followChecks => Map.of(_followChecks);
@@ -1884,9 +1972,14 @@ class LocalStore extends ChangeNotifier {
     _notify();
   });
 
-  Future<String> exportBackup({Iterable<String> modules = const []}) async {
+  Future<String> exportBackup({
+    Iterable<String> modules = const [],
+    Map<String, String> moduleOrigins = const {},
+  }) async {
     await _writes.catchError((Object _) {});
     _requireAdmin();
+    final moduleIds = modules.where(validSourceId).toSet();
+    final subscriptions = moduleSubscriptions;
     final libraries = <String, Object?>{};
     for (final profile in _profiles) {
       Future<Object?> read(String name) =>
@@ -1928,7 +2021,17 @@ class LocalStore extends ChangeNotifier {
       'forceLogin': forceLogin,
       'sourceSwitches': _map(_settings['sourceSwitches']),
       'sourceOrder': sourceOrder,
-      'modules': modules.where(validSourceId).toSet().toList(),
+      'modules': moduleIds.toList(),
+      'moduleOrigins': {
+        for (final id in moduleIds)
+          if (moduleOrigins[id] case final url?
+              when url.isNotEmpty && id != hongguoSourceId)
+            id: normalizeModuleIndexUrl(url),
+      },
+      if (subscriptions.isNotEmpty)
+        'moduleSubscriptions': [
+          for (final item in subscriptions) item.toJson(),
+        ],
       'libraries': libraries,
     });
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
@@ -1984,7 +2087,7 @@ class LocalStore extends ChangeNotifier {
     }
     if (data['sourceSwitches'] case final Object switches) {
       if (switches is! Map ||
-          switches.length > 100 ||
+          switches.length > _maxModuleEntries ||
           switches.entries.any(
             (entry) =>
                 entry.key is! String ||
@@ -1996,17 +2099,37 @@ class LocalStore extends ChangeNotifier {
     }
     if (data['sourceOrder'] case final Object order) {
       if (order is! List ||
-          order.length > 100 ||
+          order.length > _maxModuleEntries ||
           order.any((id) => id is! String || !validSourceId(id))) {
         throw FormatException(tr('备份站源顺序无效'));
       }
     }
     if (data['modules'] case final Object modules) {
       if (modules is! List ||
-          modules.length > 100 ||
+          modules.length > _maxModuleEntries ||
           modules.any((id) => id is! String || !validSourceId(id))) {
         throw FormatException(tr('备份模块列表无效'));
       }
+    }
+    if (data.containsKey('moduleOrigins')) {
+      final origins = data['moduleOrigins'];
+      if (origins is! Map || origins.length > _maxModuleEntries) {
+        throw FormatException(tr('备份模块来源无效'));
+      }
+      final ids = _list(data['modules']).toSet();
+      final normalized = <String, String>{};
+      for (final entry in origins.entries) {
+        final id = entry.key;
+        final url = entry.value;
+        if (id == hongguoSourceId || !ids.contains(id) || url is! String) {
+          throw FormatException(tr('备份模块来源无效'));
+        }
+        normalized[id] = normalizeModuleIndexUrl(url);
+      }
+      data['moduleOrigins'] = normalized;
+    }
+    if (data.containsKey('moduleSubscriptions')) {
+      _readModuleSubscriptions(data['moduleSubscriptions']);
     }
     final libraries = data['libraries'] as Map;
     for (final profile in profiles) {
@@ -2083,9 +2206,15 @@ class LocalStore extends ChangeNotifier {
   Future<void> _installBackup(Map<String, dynamic> data) async {
     final profiles = _readProfiles(data['profiles']);
     final libraries = data['libraries'] as Map;
+    final subscriptions = _readModuleSubscriptions(
+      data['moduleSubscriptions'] ?? const [],
+    );
+    final settings = _configurationError == null
+        ? _settings
+        : await _readMap(_settingsFile);
     final contents = <String, Object?>{
       _settingsFile: {
-        ..._settings,
+        ...settings,
         'displayMode': _displayModes.contains(data['displayMode'])
             ? data['displayMode']
             : 'auto',
@@ -2148,6 +2277,9 @@ class LocalStore extends ChangeNotifier {
     _restoredModules = [
       if (data['modules'] case final List modules) ...modules.cast<String>(),
     ];
+    _restoredModuleOrigins =
+        data['moduleOrigins'] as Map<String, String>? ?? const {};
+    _restoredSubscriptions = subscriptions;
     _epoch++;
     _notify();
   }

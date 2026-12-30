@@ -155,9 +155,16 @@ module.exports = { catalogState, restoreCatalogState, categories, catalogPage, d
 	checkStatus("download_failed")
 	nativeModuleUpdateServer = primary.URL + "," + fallback.URL
 	primaryHits.Store(0)
+	preview, err := engine.prepareModule(context.Background(), "", "", "jsexample", true, "", "")
+	if err != nil || !preview.Installed || !preview.Bundled {
+		t.Fatalf("bundled preview: %+v %v", preview, err)
+	}
 	result, err := engine.updateBundledModules(context.Background())
 	if err != nil || !result.Updated || result.ID != "jsexample" || result.Version != "1.2.0" || len(result.Items) != 1 || result.Items[0].Status != "updated" {
 		t.Fatalf("update = %+v, %v", result, err)
+	}
+	if _, err := engine.installModule(preview.Token, true); err == nil {
+		t.Fatal("stale reinstall preview replaced a signed cloud update")
 	}
 	if primaryHits.Load() == 0 || fallbackHits.Load() < 2 {
 		t.Fatalf("primary hits = %d, fallback hits = %d", primaryHits.Load(), fallbackHits.Load())

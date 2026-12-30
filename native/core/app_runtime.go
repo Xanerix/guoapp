@@ -113,6 +113,10 @@ type nativeInput struct {
 	Token           string                  `json:"token"`
 	Incognito       string                  `json:"incognito"`
 	Clear           bool                    `json:"clear"`
+
+	IndexURL          string `json:"indexUrl"`
+	Revision          string `json:"revision"`
+	AllowSourceChange bool   `json:"allowSourceChange"`
 }
 
 type nativeCatalogResult struct {
@@ -159,6 +163,9 @@ type nativeSearchEntry struct {
 }
 
 type nativeEngine struct {
+	moduleIndexes         moduleIndexCache
+	moduleTransport       http.RoundTripper
+	modulePreviews        map[string]modulePreview
 	settingsMu            sync.Mutex
 	settings              nativeResourceSettings
 	readMu                sync.Mutex
@@ -320,6 +327,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	if filepath.IsAbs(downloads) {
 		engine.defaultDownloads = filepath.Clean(downloads)
 	}
+	engine.moduleTransport = newCoreTransport(nil, false)
 	d.loadModules()
 	engine.videoCache = newVideoCache(cache)
 	engine.loadResourceSettings()
@@ -359,6 +367,9 @@ func NativeRequest(raw string) (result string) {
 	envelope := nativeEnvelope{OK: err == nil}
 	if err != nil {
 		envelope.Error = PublicError(err).Error()
+		if errors.Is(err, errUnknownModuleCapability) {
+			envelope.Code = "unsupported_module_capability"
+		}
 		if errors.Is(err, errNativeLocalFile) {
 			envelope.Code = "local_media"
 		}
@@ -480,11 +491,11 @@ func nativeDispatch(input nativeInput) (any, error) {
 		items, err := engine.modules()
 		return map[string]any{"items": items}, err
 	case "moduleIndex":
-		return engine.moduleStore(ctx)
+		return engine.moduleStore(ctx, input.IndexURL)
 	case "prepareModule":
-		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
+		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled, input.IndexURL, input.Revision)
 	case "installModule":
-		return engine.installModule(input.Token)
+		return engine.installModule(input.Token, input.AllowSourceChange)
 	case "uninstallModule":
 		return engine.uninstallModule(input.Source)
 	case "updateBundledModules":

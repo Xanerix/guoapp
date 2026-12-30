@@ -147,6 +147,26 @@ class BundledUpdateScheduler extends ChangeNotifier {
   );
 }
 
+Future<ModuleStore> loadModuleIndexes(
+  Iterable<ModuleSubscription> subscriptions,
+  Future<ModuleStore> Function(String url) fetch,
+) async {
+  final indexes = await Future.wait([
+    for (final subscription in subscriptions)
+      if (subscription.enabled)
+        fetch(subscription.url).catchError(
+          (Object _) => ModuleStore(const [], warning: subscription.name),
+        ),
+  ]);
+  return ModuleStore(
+    [for (final index in indexes) ...index.entries],
+    warning: [
+      for (final index in indexes)
+        if (index.warning.isNotEmpty) index.warning,
+    ].join(tr('、')),
+  );
+}
+
 class ModuleUpdate {
   const ModuleUpdate(this.module, this.latest);
   final SourceModule module;
@@ -158,14 +178,14 @@ List<ModuleUpdate> availableModuleUpdates(
   List<ModuleIndexEntry> entries,
   Map<String, String> ignored,
 ) {
+  final byId = {for (final module in installed) module.id: module};
   final latest = <String, ModuleIndexEntry>{};
   for (final entry in entries) {
+    final module = byId[entry.id];
+    if (module == null || !entry.matches(module)) continue;
     final previous = latest[entry.id];
     if (previous == null ||
-        isNewerModuleVersion(entry.version, previous.version) ||
-        entry.version == previous.version &&
-            previous.bundled &&
-            !entry.bundled) {
+        isNewerModuleVersion(entry.version, previous.version)) {
       latest[entry.id] = entry;
     }
   }
@@ -174,7 +194,7 @@ List<ModuleUpdate> availableModuleUpdates(
       if (latest[module.id] case final entry?)
         if (module.error.isEmpty &&
             isNewerModuleVersion(entry.version, module.version) &&
-            ignored[module.id] != entry.version)
+            ignored[entry.reminderKey] != entry.version)
           ModuleUpdate(module, entry),
   ];
 }
@@ -203,7 +223,8 @@ class ModuleUpdatePreferences {
   Future<void> ignore(List<ModuleUpdate> updates) async {
     final next = {
       ...ignored,
-      for (final update in updates) update.module.id: update.latest.version,
+      for (final update in updates)
+        update.latest.reminderKey: update.latest.version,
     };
     if (!await preferences.setString(storageKey, jsonEncode(next))) {
       throw StateError(tr('站源更新提醒偏好未能保存'));

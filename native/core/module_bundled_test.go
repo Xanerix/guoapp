@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,15 +32,7 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 	}
 	t.Cleanup(func() { bundledModules = previous })
 
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		http.Error(writer, "down", http.StatusBadGateway)
-	}))
-	t.Cleanup(server.Close)
-	addresses := moduleIndexAddresses
-	moduleIndexAddresses = []string{server.URL + "/index.json"}
-	t.Cleanup(func() { moduleIndexAddresses = addresses })
-
-	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir()}
+	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}}, cacheDirectory: t.TempDir()}
 	d := engine.downloader
 	t.Cleanup(func() {
 		if _, err := engine.uninstallModule("jsexample"); err != nil {
@@ -70,16 +60,16 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 		t.Fatal("removed bundled module came back on launch")
 	}
 
-	store, err := engine.moduleStore(context.Background())
+	store, err := engine.moduleStore(context.Background(), "")
 	items, _ := store["items"].([]moduleIndexEntry)
-	if err != nil || len(items) != 1 || !items[0].Bundled || items[0].Version != "1.2.0" || store["warning"] == nil {
+	if err != nil || len(items) != 1 || !items[0].Bundled || items[0].Version != "1.2.0" || store["warning"] != nil || items[0].IndexURL != "" || items[0].Revision == "" {
 		t.Fatalf("store = %+v, %v", store, err)
 	}
-	prepared, err := engine.prepareModule(context.Background(), "", "", "jsexample", true)
-	if err != nil || prepared.Version != "1.2.0" {
+	prepared, err := engine.prepareModule(context.Background(), "", "", "jsexample", true, "", "")
+	if err != nil || prepared.Version != "1.2.0" || !prepared.Bundled || prepared.IndexURL != "" {
 		t.Fatalf("prepare bundled = %+v, %v", prepared, err)
 	}
-	if _, err := engine.installModule(prepared.Token); err != nil {
+	if _, err := engine.installModule(prepared.Token, false); err != nil {
 		t.Fatal(err)
 	}
 	if d.removedBundledModules()["jsexample"] {

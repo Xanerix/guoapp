@@ -283,7 +283,7 @@ func (p *jsProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedia
 }
 
 func (p *jsProvider) call(ctx context.Context, function string, result any, arguments ...any) error {
-	ctx, cancel := context.WithTimeout(withProxySource(ctx, p.module.manifest.ID), moduleCallTimeout)
+	ctx, cancel := context.WithTimeout(p.module.requestContext(ctx), moduleCallTimeout)
 	defer cancel()
 	encoded, err := json.Marshal(arguments)
 	if err != nil {
@@ -364,7 +364,7 @@ func (p *jsProvider) newInstance() (*jsInstance, error) {
 	}
 	vm := goja.New()
 	vm.SetFieldNameMapper(goja.TagFieldNameMapper("json", true))
-	instance := &jsInstance{vm: vm, ctx: context.Background()}
+	instance := &jsInstance{vm: vm, ctx: p.module.requestContext(context.Background())}
 	module, exports := vm.NewObject(), vm.NewObject()
 	if err := module.Set("exports", exports); err != nil {
 		return nil, err
@@ -392,6 +392,10 @@ func (p *jsProvider) newInstance() (*jsInstance, error) {
 
 func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 	id := p.module.manifest.ID
+	statePrefix := moduleStatePrefix + id + "-"
+	if p.module.origin.StateID != "" {
+		statePrefix = "modstate-" + p.module.origin.StateID + "-"
+	}
 	host := instance.vm.NewObject()
 	members := map[string]any{
 		"source":    id,
@@ -424,7 +428,7 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 			return response
 		},
 		"parseUrl":      parseModuleURL,
-		"preferredSite": func() string { return p.host.PreferredSite(id) },
+		"preferredSite": func() string { return p.host.PreferredSite(p.module.stateKey()) },
 		"resolveRedirects": func(urls goja.Value) goja.Value {
 			var list []string
 			if err := instance.decode(urls, &list); err != nil {
@@ -506,11 +510,11 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 			return moduleMedia(prepared), err
 		},
 		"loadState": func(name string) (string, error) {
-			data, err := p.host.LoadState(moduleStatePrefix + id + "-" + name)
+			data, err := p.host.LoadState(statePrefix + name)
 			return string(data), err
 		},
 		"saveState": func(name, value string) error {
-			return p.host.SaveState(moduleStatePrefix+id+"-"+name, []byte(value))
+			return p.host.SaveState(statePrefix+name, []byte(value))
 		},
 		"log": func(message string) {
 			if downloader, ok := p.host.(*Downloader); ok {
@@ -655,9 +659,9 @@ func (p *jsProvider) setDynamicHosts(rawHosts []string) ([]string, error) {
 		return nil, err
 	}
 	if hasDownloader {
-		if preferred := downloader.PreferredSite(p.module.manifest.ID); preferred != "" {
+		if preferred := downloader.PreferredSite(p.module.stateKey()); preferred != "" {
 			if _, allowedErr := p.allowedAddress(preferred); allowedErr != nil {
-				downloader.RememberSite(p.module.manifest.ID, "")
+				downloader.RememberSite(p.module.stateKey(), "")
 			}
 		}
 	}

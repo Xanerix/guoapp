@@ -318,11 +318,11 @@ func TestScriptModePersistenceSubsystemIntegrationAndCleanup(t *testing.T) {
 
 	staticManifest := `{"id":"staticowner","name":"静态站源","version":"1.0.0","runtime":"js","api":1,"adult":false,"hosts":["owned.demo-site.xyz"]}`
 	staticPkg := testModulePackage(t, "", map[string]string{moduleManifest: staticManifest, moduleEntry: `module.exports = {};`})
-	staticPrepared, err := engine.prepareModule(context.Background(), staticPkg, "", "", false)
+	staticPrepared, err := engine.prepareModule(context.Background(), staticPkg, "", "", false, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.installModule(staticPrepared.Token); err != nil {
+	if _, err := engine.installModule(staticPrepared.Token, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -359,14 +359,14 @@ module.exports = {
   rejectMediaAuthorization() {},
 };`
 	pkgV1 := testModulePackage(t, "", map[string]string{moduleManifest: scriptManifestV1, moduleEntry: scriptCode})
-	prepared, err := engine.prepareModule(context.Background(), pkgV1, "", "", false)
+	prepared, err := engine.prepareModule(context.Background(), pkgV1, "", "", false, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if prepared.API != 2 || prepared.DynamicHosts == nil || prepared.DynamicHosts.Mode != "script" || prepared.DynamicHosts.Max != 2 || !prepared.DynamicHosts.IncludeSubdomains || len(prepared.DynamicHosts.Active) != 0 {
 		t.Fatalf("prepared dynamicHosts = %+v", prepared.DynamicHosts)
 	}
-	if _, err := engine.installModule(prepared.Token); err != nil {
+	if _, err := engine.installModule(prepared.Token, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -426,11 +426,11 @@ module.exports = {
 
 	changedManifest := strings.Replace(scriptManifestV1, `"max": 2`, `"max": 3`, 1)
 	pkgChanged := testModulePackage(t, "", map[string]string{moduleManifest: changedManifest, moduleEntry: scriptCode})
-	preparedChanged, err := engine.prepareModule(context.Background(), pkgChanged, "", "", false)
+	preparedChanged, err := engine.prepareModule(context.Background(), pkgChanged, "", "", false, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.installModule(preparedChanged.Token); err != nil {
+	if _, err := engine.installModule(preparedChanged.Token, false); err != nil {
 		t.Fatal(err)
 	}
 	afterChange, _ := engine.downloader.provider("scriptdyn")

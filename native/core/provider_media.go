@@ -56,9 +56,11 @@ func (d *Downloader) providerURLCandidates(ctx context.Context, raw string) []st
 		return []string{raw}
 	}
 	parsed, _ := url.Parse(raw)
-	d.providerMu.Lock()
-	preferred := d.providerHosts[source]
-	d.providerMu.Unlock()
+	siteKey := d.siteKey(source)
+	if scope, ok := ctx.Value(moduleStateKey{}).(string); ok && scope != siteKey {
+		return []string{raw}
+	}
+	preferred := d.PreferredSite(siteKey)
 	var candidates []string
 	seen := map[string]bool{}
 	add := func(candidate string) {
@@ -133,6 +135,8 @@ func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer s
 	if referer == "" {
 		referer = rawURL
 	}
+	source := ProviderSourceForURL(rawURL)
+	siteKey := d.siteKey(source)
 	candidates := d.providerURLCandidates(ctx, rawURL)
 	var lastErr error
 	tried := 0
@@ -218,13 +222,13 @@ func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer s
 				}
 				continue
 			}
-			if source := ProviderSourceForURL(rawURL); source != "" {
+			if scope, ok := ctx.Value(moduleStateKey{}).(string); source != "" && (!ok || scope == siteKey) {
 				effectiveURL := req.URL
 				if resp.Request != nil {
 					effectiveURL = resp.Request.URL
 				}
 				d.providerMu.Lock()
-				d.providerHosts[source] = effectiveURL.Scheme + "://" + effectiveURL.Host
+				d.providerHosts[siteKey] = effectiveURL.Scheme + "://" + effectiveURL.Host
 				d.providerMu.Unlock()
 			}
 			rememberPlaybackResponseURL(ctx, rawURL, resp)

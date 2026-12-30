@@ -44,6 +44,7 @@ type ModuleDynamicHosts struct {
 }
 
 type dynamicHostRecord struct {
+	StateID     string   `json:"stateId,omitempty"`
 	Fingerprint string   `json:"fingerprint"`
 	Hosts       []string `json:"hosts"`
 	UpdatedAt   string   `json:"updatedAt,omitempty"`
@@ -694,7 +695,7 @@ func (d *Downloader) loadModuleDynamicHosts(module *jsModule) {
 		return
 	}
 	var record dynamicHostRecord
-	if json.Unmarshal(raw, &record) != nil || record.Fingerprint != cfg.fingerprint() {
+	if json.Unmarshal(raw, &record) != nil || record.StateID != module.origin.StateID || record.Fingerprint != cfg.fingerprint() {
 		_ = os.Remove(file)
 		return
 	}
@@ -710,7 +711,7 @@ func (d *Downloader) readStoredDynamicHosts(module *jsModule) []string {
 		return nil
 	}
 	var record dynamicHostRecord
-	if json.Unmarshal(raw, &record) != nil || record.Fingerprint != module.manifest.DynamicHosts.fingerprint() {
+	if json.Unmarshal(raw, &record) != nil || record.StateID != module.origin.StateID || record.Fingerprint != module.manifest.DynamicHosts.fingerprint() {
 		return nil
 	}
 	return record.Hosts
@@ -719,6 +720,12 @@ func (d *Downloader) readStoredDynamicHosts(module *jsModule) []string {
 func (d *Downloader) saveModuleDynamicHosts(module *jsModule, hosts []string) error {
 	if d == nil || d.cfg.dataDir == "" || module == nil || module.manifest.DynamicHosts == nil {
 		return nil
+	}
+	loadedModules.files.RLock()
+	defer loadedModules.files.RUnlock()
+	origin, err := readModuleOrigin(filepath.Join(d.moduleRoot(), module.manifest.ID))
+	if err != nil || origin != module.origin {
+		return ErrSourceUnavailable
 	}
 	file := d.dynamicHostsPath(module.manifest.ID)
 	if len(hosts) == 0 {
@@ -731,6 +738,7 @@ func (d *Downloader) saveModuleDynamicHosts(module *jsModule, hosts []string) er
 		return err
 	}
 	data, err := json.Marshal(dynamicHostRecord{
+		StateID:     module.origin.StateID,
 		Fingerprint: module.manifest.DynamicHosts.fingerprint(),
 		Hosts:       hosts,
 		UpdatedAt:   time.Now().UTC().Format(time.RFC3339),

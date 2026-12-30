@@ -285,16 +285,20 @@ abstract class AppRepository {
   }) async => [CatalogCategory.all];
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
-  Future<ModuleStore> moduleIndex() async =>
-      throw AppFailure(tr('当前环境不支持模块商店'));
+  Future<ModuleStore> moduleIndex({String indexUrl = ''}) async =>
+      throw AppFailure(tr('当前环境不支持模块仓库'));
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
     String indexed = '',
+    String indexUrl = '',
+    String revision = '',
     bool bundled = false,
   }) async => throw AppFailure(tr('当前环境不支持安装模块'));
-  Future<String> installModule(String token) async =>
-      throw AppFailure(tr('当前环境不支持安装模块'));
+  Future<String> installModule(
+    String token, {
+    bool allowSourceChange = false,
+  }) async => throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
       throw AppFailure(tr('当前环境不支持卸载模块'));
   late final bundledUpdates = BundledUpdateScheduler(updateBundledModules);
@@ -1242,9 +1246,9 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<ModuleStore> moduleIndex() async {
+  Future<ModuleStore> moduleIndex({String indexUrl = ''}) async {
     _adminPermission();
-    final result = await _call({'action': 'moduleIndex'});
+    final result = await _call({'action': 'moduleIndex', 'indexUrl': indexUrl});
     return ModuleStore([
       for (final row in result['items'] as List? ?? const [])
         ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
@@ -1256,6 +1260,8 @@ class NativeRepository extends AppRepository {
     String file = '',
     String url = '',
     String indexed = '',
+    String indexUrl = '',
+    String revision = '',
     bool bundled = false,
   }) async {
     _adminPermission();
@@ -1265,15 +1271,24 @@ class NativeRepository extends AppRepository {
         'file': file,
         'url': url,
         'source': indexed,
+        'indexUrl': indexUrl,
+        'revision': revision,
         'bundled': bundled,
       }),
     );
   }
 
   @override
-  Future<String> installModule(String token) async {
+  Future<String> installModule(
+    String token, {
+    bool allowSourceChange = false,
+  }) async {
     _adminPermission();
-    final result = await _call({'action': 'installModule', 'token': token});
+    final result = await _call({
+      'action': 'installModule',
+      'token': token,
+      'allowSourceChange': allowSourceChange,
+    });
     _installSources(result['sources']);
     return result['source'] as String;
   }

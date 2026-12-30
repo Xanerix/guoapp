@@ -6,6 +6,29 @@ void main() {
   setUp(() => applyLanguage('zh'));
   tearDown(() => applyLanguage('zh'));
 
+  test(
+    'subscription URLs are normalized and reject credentials and fragments',
+    () {
+      ModuleSubscription parse(String url) =>
+          ModuleSubscription.fromJson({'name': ' Test ', 'url': url});
+      final subscription = parse(
+        ' https://EXAMPLE.org:443/test/../index.json ',
+      );
+      expect(subscription.name, 'Test');
+      expect(subscription.url, 'https://example.org/index.json');
+      expect(subscription.enabled, isTrue);
+      for (final url in [
+        'http://example.org',
+        'https://a:b@example.org',
+        'https://example.org/#test',
+        'https:///missing',
+        'bad url',
+      ]) {
+        expect(() => parse(url), throwsFormatException);
+      }
+    },
+  );
+
   test('module index offers only newer versions', () {
     expect(isNewerModuleVersion('1.0.1', '1.0.0'), isTrue);
     expect(isNewerModuleVersion('1.10.0', '1.9.9'), isTrue);

@@ -8,10 +8,22 @@ import (
 )
 
 type nativeRecommendationState struct {
+	StateID string          `json:"stateId,omitempty"`
 	Query   json.RawMessage `json:"query"`
 	Seen    []string        `json:"seen,omitempty"`
 	Page    int             `json:"page"`
 	HasMore bool            `json:"hasMore"`
+}
+
+func recommendationStateID(recommender Recommender) string {
+	if js, ok := recommender.(*jsProvider); ok {
+		return js.module.origin.StateID
+	}
+	return ""
+}
+
+func (state nativeRecommendationState) matches(recommender Recommender) bool {
+	return state.StateID == recommendationStateID(recommender)
 }
 
 func nativeRecommendationKey(source, genre string) string {
@@ -96,6 +108,7 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 	cached := engine.cachedRecommendationsRaw(source, genre, false)
 	engine.mu.Lock()
 	state, found := engine.recommendations[key]
+	found = found && state.matches(recommender)
 	engine.mu.Unlock()
 	if !input.Force && found && len(cached.Items) > 0 && (input.Command != "more" || !state.HasMore) {
 		cached.CoverPaths = engine.covers.cachedPaths(cached.Items)
@@ -106,7 +119,7 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
 		return cached, nil
 	}
 	if input.Force || !found {
-		state = nativeRecommendationState{HasMore: true}
+		state = nativeRecommendationState{HasMore: true, StateID: recommendationStateID(recommender)}
 	}
 	page, err := recommender.Recommendations(ctx, genre, state.Query, state.Seen)
 	if err != nil {

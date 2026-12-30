@@ -9,6 +9,7 @@ import 'package:duanju_app/local_snapshot.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
 import 'package:duanju_app/playback_preferences.dart';
+import 'package:duanju_app/source_modules.dart';
 import 'package:duanju_app/theme_color.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -477,6 +478,146 @@ void main() {
     expect(restarted.frameKeepAlive, isFalse);
   });
 
+  const indexUrl = 'https://one.example/index.json';
+  const otherUrl = 'https://two.example/index.json';
+  const local = ModuleSubscription(
+    name: 'Local',
+    url: indexUrl,
+    enabled: false,
+  );
+  const other = ModuleSubscription(name: 'Other', url: otherUrl);
+
+  group('module subscriptions', () {
+    test('fresh and migrated stores have no default repository', () async {
+      for (final store in [
+        await _open(),
+        await _open({LocalSnapshot.storageKey: _snapshot({})}),
+      ]) {
+        expect(store.moduleSubscriptions, isEmpty);
+        expect(store.selectedModuleIndexUrl, isEmpty);
+        expect(
+          jsonDecode(await store.exportBackup()),
+          isNot(contains('moduleSubscriptions')),
+        );
+      }
+    });
+
+    test('only admins can edit the shared device list and selection', () async {
+      final store = await _open();
+      const raw = 'https://ONE.example/index.json';
+      await store.setModuleSubscriptions([
+        const ModuleSubscription(name: ' Local ', url: raw, enabled: false),
+        other,
+      ], selectedUrl: raw);
+      await store.saveProfile(name: 'Viewer', sources: [], download: false);
+      await store.switchProfile(store.profiles.last.id);
+      final restarted = await restartStore(store);
+      expect(restarted.profile.admin, isFalse);
+      expect(restarted.moduleSubscriptions.map((item) => item.toJson()), [
+        local.toJson(),
+        other.toJson(),
+      ]);
+      expect(restarted.selectedModuleIndexUrl, indexUrl);
+      await expectLater(
+        restarted.setModuleSubscriptions([], selectedUrl: ''),
+        throwsStateError,
+      );
+      await restarted.switchProfile('default');
+      expect(restarted.moduleSubscriptions, hasLength(2));
+      await restarted.setModuleSubscriptions([other], selectedUrl: '');
+      final cleared = await restartStore(restarted);
+      expect(cleared.moduleSubscriptions.single.url, otherUrl);
+      expect(cleared.selectedModuleIndexUrl, isEmpty);
+    });
+
+    test(
+      'invalid changes leave the device list and selection intact',
+      () async {
+        final store = await _open();
+        final full = [
+          for (var i = 0; i < maxModuleSubscriptions; i++)
+            ModuleSubscription(
+              name: 'Repo $i',
+              url: 'https://example.org/$i/index.json',
+            ),
+        ];
+        await store.setModuleSubscriptions(full, selectedUrl: full.last.url);
+        for (final (items, selected) in [
+          ([...full, other], ''),
+          (
+            [
+              local,
+              const ModuleSubscription(
+                name: 'Copy',
+                url: 'https://ONE.example/index.json',
+              ),
+            ],
+            '',
+          ),
+          (
+            [
+              const ModuleSubscription(
+                name: 'Bad',
+                url: 'http://one.example/index.json',
+              ),
+            ],
+            '',
+          ),
+          ([local], otherUrl),
+        ]) {
+          await expectLater(
+            store.setModuleSubscriptions(items, selectedUrl: selected),
+            throwsFormatException,
+          );
+        }
+        final restarted = await restartStore(store);
+        expect(
+          restarted.moduleSubscriptions,
+          hasLength(maxModuleSubscriptions),
+        );
+        expect(restarted.selectedModuleIndexUrl, full.last.url);
+      },
+    );
+
+    test('failed writes do not activate subscriptions or stage imports', () async {
+      final files = _FailingFiles(temporaryFiles().root);
+      final store = await openStore({}, null, files);
+      await store.setModuleSubscriptions([local], selectedUrl: indexUrl);
+      final source = await _open();
+      await source.setModuleSubscriptions([other], selectedUrl: otherUrl);
+      final backup = await source.exportBackup(
+        modules: ['sample'],
+        moduleOrigins: {'sample': otherUrl},
+      );
+      files.failure = 'throw';
+      await expectLater(
+        store.setModuleSubscriptions([other], selectedUrl: otherUrl),
+        throwsStateError,
+      );
+      await expectLater(store.importBackup(backup), throwsStateError);
+      expect(store.moduleSubscriptions.single.url, indexUrl);
+      expect(store.selectedModuleIndexUrl, indexUrl);
+      expect(store.takeRestoredSubscriptions(), isEmpty);
+      expect(store.takeRestoredModuleOrigins(), isEmpty);
+      expect(store.takeRestoredModules(), isEmpty);
+    });
+
+    test('invalid local entries cannot activate a repository', () async {
+      final store = await _open();
+      await store.files.write('settings.json', {
+        'moduleSubscriptions': [
+          other.toJson(),
+          {'url': 'http://one.example'},
+        ],
+        'selectedModuleIndexUrl': otherUrl,
+      });
+      final restarted = await restartStore(store);
+      expect(restarted.configurationError, isNull);
+      expect(restarted.moduleSubscriptions, isEmpty);
+      expect(restarted.selectedModuleIndexUrl, isEmpty);
+    });
+  });
+
   group('backup', () {
     test('a round trip restores records and settings', () async {
       final store = await _open({'plugin_secret': 'stays-local'});
@@ -580,6 +721,237 @@ void main() {
       expect(store.takeRestoredModules(), ['hongguo', 'guipian']);
       expect(store.takeRestoredModules(), isEmpty);
     });
+
+    test(
+      'only explicit origins and new subscriptions are offered once',
+      () async {
+        final source = await _open();
+        const renamed = ModuleSubscription(name: 'Remote', url: indexUrl);
+        await source.setModuleSubscriptions([
+          renamed,
+          other,
+        ], selectedUrl: otherUrl);
+        const removedUrl = 'https://removed.example/index.json';
+        const ids = ['hongguo', 'bound', 'manual', 'legacy', 'removed'];
+        final content = await source.exportBackup(
+          modules: ids,
+          moduleOrigins: {
+            'bound': 'https://TWO.example/index.json',
+            'manual': '',
+            'removed': removedUrl,
+            'not_installed': indexUrl,
+          },
+        );
+        final backup = jsonDecode(content) as Map;
+        expect(backup['modules'], ids);
+        expect(backup['moduleOrigins'], {
+          'bound': otherUrl,
+          'removed': removedUrl,
+        });
+        expect(backup['moduleSubscriptions'], [
+          renamed.toJson(),
+          other.toJson(),
+        ]);
+        expect(backup, isNot(contains('selectedModuleIndexUrl')));
+
+        final store = await _open();
+        await store.setModuleSubscriptions([local], selectedUrl: indexUrl);
+        store.validateBackup(content);
+        expect(store.takeRestoredSubscriptions(), isEmpty);
+        await store.importBackup(content);
+        expect(store.moduleSubscriptions.single.toJson(), local.toJson());
+        expect(store.selectedModuleIndexUrl, indexUrl);
+        expect(store.takeRestoredModules(), ids);
+        expect(store.takeRestoredModuleOrigins(), backup['moduleOrigins']);
+        expect(
+          store.takeRestoredSubscriptions().single.toJson(),
+          other.toJson(),
+        );
+        expect(store.takeRestoredModuleOrigins(), isEmpty);
+        expect(store.takeRestoredSubscriptions(), isEmpty);
+        final restarted = await restartStore(store);
+        expect(restarted.moduleSubscriptions.single.toJson(), local.toJson());
+        expect(restarted.selectedModuleIndexUrl, indexUrl);
+        expect(await restarted.exportBackup(), isNot(contains(otherUrl)));
+      },
+    );
+
+    test(
+      'a subscription-only restore waits for explicit admin approval',
+      () async {
+        final store = await _open();
+        final source = await _open();
+        await source.setModuleSubscriptions([local], selectedUrl: indexUrl);
+        await store.importBackup(await source.exportBackup());
+        expect(store.takeRestoredModules(), isEmpty);
+        expect(store.moduleSubscriptions, isEmpty);
+        expect((await restartStore(store)).moduleSubscriptions, isEmpty);
+        final pending = store.takeRestoredSubscriptions();
+        expect(pending.single.toJson(), local.toJson());
+        await store.setModuleSubscriptions(pending, selectedUrl: '');
+        expect(
+          (await restartStore(store)).moduleSubscriptions.single.enabled,
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'legacy imports clear pending data without inferring origins',
+      () async {
+        final store = await _open();
+        await store.setModuleSubscriptions([local], selectedUrl: indexUrl);
+        final backup =
+            jsonDecode(
+                  await store.exportBackup(
+                    modules: ['legacy'],
+                    moduleOrigins: {'legacy': otherUrl},
+                  ),
+                )
+                as Map;
+        backup['moduleSubscriptions'] = [other.toJson()];
+        await store.importBackup(jsonEncode(backup));
+        backup
+          ..remove('moduleSubscriptions')
+          ..remove('moduleOrigins');
+        await store.importBackup(jsonEncode(backup));
+        expect(store.takeRestoredModules(), ['legacy']);
+        expect(store.takeRestoredSubscriptions(), isEmpty);
+        expect(store.takeRestoredModuleOrigins(), isEmpty);
+        expect(store.selectedModuleIndexUrl, indexUrl);
+      },
+    );
+
+    test(
+      'recovery preserves subscriptions after a failed device settings read',
+      () async {
+        final files = _FailingFiles(temporaryFiles().root);
+        final store = await openStore({}, null, files);
+        await store.setModuleSubscriptions([local], selectedUrl: indexUrl);
+        files.unreadable = true;
+        final damaged = await restartStore(store);
+        files.unreadable = false;
+        expect(damaged.configurationError, isNotNull);
+        final source = await _open();
+        await source.saveProfile(
+          id: 'default',
+          name: 'Admin',
+          sources: [],
+          download: true,
+          pin: '123456',
+        );
+        await source.setModuleSubscriptions([other], selectedUrl: otherUrl);
+        await damaged.recoverBackup(await source.exportBackup(), pin: '123456');
+        expect(damaged.locked, isTrue);
+        expect(damaged.takeRestoredSubscriptions(), isEmpty);
+        await expectLater(
+          damaged.setModuleSubscriptions([], selectedUrl: ''),
+          throwsStateError,
+        );
+        await damaged.switchProfile('default', pin: '123456');
+        expect(damaged.takeRestoredSubscriptions().single.url, otherUrl);
+        expect(damaged.moduleSubscriptions.single.toJson(), local.toJson());
+        expect(damaged.selectedModuleIndexUrl, indexUrl);
+      },
+    );
+
+    test('invalid subscriptions and origins fail before restoration', () async {
+      final store = await _open();
+      final original = await store.exportBackup(modules: ['sample', 'hongguo']);
+      final data = jsonDecode(original) as Map;
+      for (final invalid in [
+        {
+          'moduleSubscriptions': [local.toJson(), local.toJson()],
+        },
+        {
+          'moduleSubscriptions': List.filled(
+            maxModuleSubscriptions + 1,
+            other.toJson(),
+          ),
+        },
+        {
+          'moduleSubscriptions': [false],
+        },
+        {
+          'moduleSubscriptions': [
+            {...other.toJson(), 'enabled': 'false'},
+          ],
+        },
+        {
+          'moduleOrigins': ['sample'],
+        },
+        {
+          'moduleOrigins': {'unknown': indexUrl},
+        },
+        {
+          'moduleOrigins': {'hongguo': indexUrl},
+        },
+        {
+          'moduleOrigins': {'sample': false},
+        },
+        {
+          'moduleOrigins': {'sample': 'http://one.example/index.json'},
+        },
+      ]) {
+        await expectLater(
+          store.importBackup(
+            jsonEncode({...data, 'themeMode': 'dark', ...invalid}),
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(store.themeMode, 'system');
+      expect(store.takeRestoredModules(), isEmpty);
+      expect(store.takeRestoredModuleOrigins(), isEmpty);
+      expect(store.takeRestoredSubscriptions(), isEmpty);
+    });
+
+    test(
+      'module lists, origins, order and switches support up to 1024 entries',
+      () async {
+        final store = await _open();
+        final ids = [for (var i = 0; i < 1024; i++) 'source_$i'];
+        await store.setSourceOrder(ids);
+        final origins = {for (final id in ids) id: indexUrl};
+        final backup =
+            jsonDecode(
+                  await store.exportBackup(
+                    modules: ids,
+                    moduleOrigins: origins,
+                  ),
+                )
+                as Map;
+        backup['sourceSwitches'] = {for (final id in ids) id: false};
+        final restored = await _open();
+        await restored.importBackup(jsonEncode(backup));
+        expect(restored.takeRestoredModules(), ids);
+        expect(restored.takeRestoredModuleOrigins(), origins);
+        expect(restored.sourceOrder, ids);
+        expect(restored.sourceEnabled(ids.last), isFalse);
+        expect(
+          (jsonDecode(await restored.exportBackup()) as Map)['sourceSwitches'],
+          backup['sourceSwitches'],
+        );
+        for (final key in [
+          'modules',
+          'sourceOrder',
+          'sourceSwitches',
+          'moduleOrigins',
+        ]) {
+          final oversized = jsonDecode(jsonEncode(backup)) as Map;
+          final entries = oversized[key];
+          if (entries is List) {
+            entries.add('extra');
+          } else {
+            entries['extra'] = key == 'moduleOrigins' ? indexUrl : false;
+          }
+          expect(
+            () => restored.validateBackup(jsonEncode(oversized)),
+            throwsFormatException,
+          );
+        }
+      },
+    );
 
     test('older backups without newer fields still import', () async {
       final store = await _open();

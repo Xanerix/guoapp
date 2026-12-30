@@ -32,6 +32,7 @@ const (
 )
 
 var moduleIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var errUnknownModuleCapability = errors.New("未知的模块能力")
 
 var moduleCapabilityTypes = map[string][]reflect.Type{
 	"search":          {reflect.TypeFor[Searcher](), reflect.TypeFor[WarningSearcher](), reflect.TypeFor[CategorySearcher]()},
@@ -86,6 +87,7 @@ type ModuleManifest struct {
 }
 
 type jsModule struct {
+	origin         moduleOrigin
 	manifest       ModuleManifest
 	directory      string
 	compileOnce    sync.Once
@@ -103,17 +105,7 @@ func (module *jsModule) compiledProgram() (*goja.Program, error) {
 		if module.program != nil {
 			return
 		}
-		entryPath := filepath.Join(module.directory, moduleEntry)
-		info, err := os.Stat(entryPath)
-		if err != nil {
-			module.compileErr = err
-			return
-		}
-		if info.Size() > moduleEntryBytes {
-			module.compileErr = fmt.Errorf("%s 超过 %d MB", moduleEntry, moduleEntryBytes>>20)
-			return
-		}
-		code, err := os.ReadFile(entryPath)
+		code, err := module.readInstalledCode()
 		if err != nil {
 			module.compileErr = err
 			return
@@ -127,9 +119,20 @@ func (module *jsModule) compiledProgram() (*goja.Program, error) {
 	return module.program, module.compileErr
 }
 
+func (module *jsModule) readInstalledCode() ([]byte, error) {
+	loadedModules.files.RLock()
+	defer loadedModules.files.RUnlock()
+	origin, err := readModuleOrigin(module.directory)
+	if err != nil || origin != module.origin {
+		return nil, ErrSourceUnavailable
+	}
+	return readNativeCacheFile(filepath.Join(module.directory, moduleEntry), moduleEntryBytes)
+}
+
 var loadedModules = struct {
 	sync.Mutex
-	ids map[string]bool
+	files sync.RWMutex
+	ids   map[string]bool
 }{ids: map[string]bool{}}
 
 func readModuleManifest(directory string) (*jsModule, error) {
@@ -148,7 +151,11 @@ func readModuleManifest(directory string) (*jsModule, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &jsModule{manifest: manifest, directory: directory, capabilities: capabilities}, nil
+	origin, err := readModuleOrigin(directory)
+	if err != nil {
+		return nil, err
+	}
+	return &jsModule{manifest: manifest, directory: directory, capabilities: capabilities, origin: origin}, nil
 }
 
 func readModule(directory string) (*jsModule, error) {
@@ -170,6 +177,7 @@ func readModule(directory string) (*jsModule, error) {
 	module, err := parseModule(raw, code)
 	if err == nil {
 		module.directory = directory
+		module.origin, err = readModuleOrigin(directory)
 	}
 	return module, err
 }
@@ -201,7 +209,7 @@ func parseModuleManifest(raw []byte) (ModuleManifest, map[reflect.Type]bool, err
 	for _, name := range manifest.Capabilities {
 		types, known := moduleCapabilityTypes[name]
 		if !known {
-			return manifest, nil, fmt.Errorf("未知的模块能力 %q", name)
+			return manifest, nil, fmt.Errorf("%w %q", errUnknownModuleCapability, name)
 		}
 		for _, capability := range types {
 			capabilities[capability] = true
@@ -521,7 +529,7 @@ func (d *Downloader) replaceModuleLocked(module *jsModule) {
 	var state json.RawMessage
 	var carriedHosts []string
 	var carriedDiscovered []string
-	if previous, ok := d.provider(id); ok {
+	if previous, ok := d.provider(id); ok && providerStateKey(previous) == module.stateKey() {
 		if stateful, ok := providerAs[CatalogStateful](previous); ok {
 			state = stateful.CatalogState()
 		}
@@ -532,6 +540,8 @@ func (d *Downloader) replaceModuleLocked(module *jsModule) {
 			carriedHosts = prevJS.module.dynamicHostsSnapshot()
 			carriedDiscovered = prevJS.module.discoveredHostsSnapshot()
 		}
+	} else {
+		d.RememberSite(id, "")
 	}
 	d.loadModuleDynamicHosts(module)
 	if len(carriedHosts) > 0 && len(module.dynamicHostsSnapshot()) == 0 {
@@ -569,6 +579,29 @@ func (d *Downloader) registerModuleLocked(name string) {
 }
 
 func moduleConflict(manifest ModuleManifest) error {
+	if !reservedModuleID(manifest.ID) {
+		for _, alias := range manifest.Aliases {
+			if reservedModuleID(strings.ToLower(strings.TrimSpace(alias))) {
+				return errors.New("不能使用内置模块标识或别名")
+			}
+		}
+		if len(manifest.HostSuffixes) > 0 {
+			ids := []string{"hongguo"}
+			entries, _ := fs.ReadDir(bundledModules, ".")
+			for _, entry := range entries {
+				if entry.IsDir() {
+					ids = append(ids, entry.Name())
+				}
+			}
+			for _, suffix := range manifest.HostSuffixes {
+				for _, id := range ids {
+					if strings.HasSuffix(id, suffix) {
+						return errors.New("不能使用内置模块标识或别名")
+					}
+				}
+			}
+		}
+	}
 	for _, name := range append([]string{manifest.ID}, manifest.Aliases...) {
 		if owner, taken := registeredStaticSource(name); taken && owner != manifest.ID {
 			return fmt.Errorf("模块标识或别名 %q 与已有站源 %q 重复", name, owner)

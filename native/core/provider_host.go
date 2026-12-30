@@ -453,15 +453,30 @@ func (d *Downloader) takeReservation(ticket uint64) (func(), bool) {
 	return entry.release, true
 }
 
+func (d *Downloader) siteKey(source string) string {
+	if !strings.Contains(source, "|") {
+		if p, ok := d.provider(source); ok {
+			return providerStateKey(p)
+		}
+	}
+	return source
+}
+
 func (d *Downloader) PreferredSite(source string) string {
+	source = d.siteKey(source)
 	d.providerMu.Lock()
 	defer d.providerMu.Unlock()
 	return d.providerHosts[source]
 }
 
 func (d *Downloader) RememberSite(source, site string) {
+	source = d.siteKey(source)
 	d.providerMu.Lock()
 	defer d.providerMu.Unlock()
+	if site == "" {
+		delete(d.providerHosts, source)
+		return
+	}
 	if d.providerHosts == nil {
 		d.providerHosts = map[string]string{}
 	}

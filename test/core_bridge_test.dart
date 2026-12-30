@@ -33,6 +33,50 @@ Matcher _failure(Object message) => throwsA(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('module preview carries the selected repository and revision', () async {
+    const url = 'https://example.org/index.json';
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final request = jsonDecode(body) as Map<String, dynamic>;
+        expect(request['indexUrl'], url);
+        final entry = {
+          'id': 'one',
+          'name': 'One',
+          'version': '1.2.3',
+          'indexUrl': url,
+          'revision': 'snapshot',
+        };
+        if (request['action'] == 'moduleIndex') {
+          return {
+            'ok': true,
+            'data': {
+              'items': [entry],
+            },
+          };
+        }
+        expect(request['action'], 'prepareModule');
+        expect(request['revision'], 'snapshot');
+        expect(request['source'], 'one');
+        return {
+          'ok': true,
+          'data': {
+            ...entry,
+            'installed': true,
+            'previousIndexUrl': 'https://other.test/index.json',
+          },
+        };
+      },
+    );
+    final entry = (await repository.moduleIndex(indexUrl: url)).entries.single;
+    final preview = await repository.prepareModule(
+      indexed: entry.id,
+      indexUrl: entry.indexUrl,
+      revision: entry.revision,
+    );
+    expect(preview.changesSource, isTrue);
+    expect(preview.indexUrl, url);
+  });
+
   test(
     'cloud update results retain per-module status and legacy uncertainty',
     () async {

@@ -5,12 +5,25 @@ import 'package:duanju_app/source_modules.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const installed = SourceModule(id: 'example', name: '示例', version: '1.0.0');
+const origin = 'https://example.org/index.json';
+const installed = SourceModule(
+  id: 'example',
+  name: '示例',
+  version: '1.0.0',
+  indexUrl: origin,
+);
 ModuleIndexEntry entry(
   String version, {
   String id = 'example',
   bool bundled = false,
-}) => ModuleIndexEntry(id: id, name: '示例', version: version, bundled: bundled);
+  String indexUrl = origin,
+}) => ModuleIndexEntry(
+  id: id,
+  name: '示例',
+  version: version,
+  bundled: bundled,
+  indexUrl: bundled ? '' : indexUrl,
+);
 
 void main() {
   test(
@@ -147,7 +160,47 @@ void main() {
     );
   });
 
-  test('the highest version is chosen and the online copy wins a tie', () {
+  test('only the bound repository can offer updates or suppress reminders', () {
+    final other = entry('9.0.0', indexUrl: 'https://other.test/index.json');
+    final current = entry('1.0.1');
+    final updates = availableModuleUpdates([installed], [other, current], {
+      other.reminderKey: current.version,
+    });
+    expect(updates.single.latest, same(current));
+    expect(availableModuleUpdates([installed], [other], {}), isEmpty);
+    const old = SourceModule(id: 'example', name: 'Legacy');
+    expect(availableModuleUpdates([old], [current], {}), isEmpty);
+    const builtin = SourceModule(id: 'example', name: 'Bundled', bundled: true);
+    expect(availableModuleUpdates([builtin], [other], {}), isEmpty);
+  });
+
+  test(
+    'empty and disabled subscriptions stay offline, one error is isolated',
+    () async {
+      final calls = <String>[];
+      Future<ModuleStore> fetch(String url) async {
+        calls.add(url);
+        if (url != origin) throw StateError('offline');
+        return ModuleStore([entry('1.1.0')]);
+      }
+
+      expect((await loadModuleIndexes([], fetch)).entries, isEmpty);
+      final result = await loadModuleIndexes(const [
+        ModuleSubscription(
+          name: 'Off',
+          url: 'https://off.test/index.json',
+          enabled: false,
+        ),
+        ModuleSubscription(name: 'A', url: origin),
+        ModuleSubscription(name: 'B', url: 'https://b.test/index.json'),
+      ], fetch);
+      expect(calls, [origin, 'https://b.test/index.json']);
+      expect(result.entries.single.indexUrl, origin);
+      expect(result.warning, 'B');
+    },
+  );
+
+  test('the highest version is chosen within the same repository', () {
     final online = entry('1.1.0');
     final updates = availableModuleUpdates(
       [installed],
@@ -160,13 +213,13 @@ void main() {
   test('ignoring one version does not suppress a later version', () {
     expect(
       availableModuleUpdates([installed], [entry('1.0.1')], {
-        'example': '1.0.1',
+        '$origin|example': '1.0.1',
       }),
       isEmpty,
     );
     expect(
       availableModuleUpdates([installed], [entry('1.0.2')], {
-        'example': '1.0.1',
+        '$origin|example': '1.0.1',
       }).single.latest.version,
       '1.0.2',
     );
@@ -178,7 +231,9 @@ void main() {
     await ModuleUpdatePreferences(
       preferences,
     ).ignore([ModuleUpdate(installed, entry('1.0.1'))]);
-    expect(ModuleUpdatePreferences(preferences).ignored, {'example': '1.0.1'});
+    expect(ModuleUpdatePreferences(preferences).ignored, {
+      '$origin|example': '1.0.1',
+    });
     expect(preferences.getString('existing'), 'preserved');
     await ModuleUpdatePreferences(preferences).ignore([
       ModuleUpdate(
@@ -187,8 +242,8 @@ void main() {
       ),
     ]);
     expect(ModuleUpdatePreferences(preferences).ignored, {
-      'example': '1.0.1',
-      'second': '2.0.0',
+      '$origin|example': '1.0.1',
+      '$origin|second': '2.0.0',
     });
   });
 
