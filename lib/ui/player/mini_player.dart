@@ -17,6 +17,7 @@ import 'playback_handle.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
 import 'player_input.dart';
+import 'window_opacity.dart';
 
 bool playerVisible(AppLifecycleState? state) =>
     state == null ||
@@ -84,6 +85,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   );
   Timer? _hideTimer;
   bool _controlsShown = false;
+  bool _opacityOpen = false;
+  bool _draggingOpacity = false;
   double? _seekValue;
   bool _passthrough = PictureInPicture.instance.windowPassthrough;
 
@@ -112,12 +115,20 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     if (_passthrough) return;
     if (!_controlsShown) setState(() => _controlsShown = true);
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 2), _hideControls);
+    if (!_draggingOpacity) {
+      _hideTimer = Timer(const Duration(seconds: 2), _hideControls);
+    }
   }
 
   void _hideControls() {
     _hideTimer?.cancel();
-    if (_controlsShown) setState(() => _controlsShown = false);
+    if (_draggingOpacity) return;
+    if (_controlsShown || _opacityOpen) {
+      setState(() {
+        _controlsShown = false;
+        _opacityOpen = false;
+      });
+    }
   }
 
   void _pipChanged() {
@@ -127,6 +138,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     setState(() {
       _passthrough = passthrough;
       _controlsShown = false;
+      _opacityOpen = false;
+      _draggingOpacity = false;
       _seekValue = null;
     });
   }
@@ -244,6 +257,10 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     final size = MediaQuery.sizeOf(context);
     final compact = size.height < 140 || size.width < 152;
     final short = size.height < 104;
+    final hasOpacity = defaultTargetPlatform == TargetPlatform.windows;
+    final windowButton = compact ? 32.0 : 36.0;
+    final showTransport = !_opacityOpen || size.height >= 200;
+    final showProgress = !_opacityOpen || size.height >= 140;
     final button = compact ? 32.0 : 38.0;
     final transport = Row(
       mainAxisSize: MainAxisSize.min,
@@ -302,41 +319,73 @@ class _MiniWindowViewState extends State<MiniWindowView> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (hasOpacity)
+                  GestureDetector(
+                    onDoubleTap: resetWindowOpacity,
+                    child: _icon(
+                      Icons.opacity_rounded,
+                      tr('窗口不透明度'),
+                      () => setState(() => _opacityOpen = !_opacityOpen),
+                      size: windowButton,
+                      iconSize: 18,
+                    ),
+                  ),
                 _icon(
                   Icons.open_in_full_rounded,
                   tr('还原'),
                   widget.onRestore,
-                  size: compact ? 32 : 36,
+                  size: windowButton,
                   iconSize: 18,
                 ),
                 _icon(
                   Icons.close_rounded,
                   tr('关闭'),
                   widget.onClose,
-                  size: compact ? 32 : 36,
+                  size: windowButton,
                   iconSize: 20,
                 ),
               ],
             ),
           ),
         ),
-        Positioned(
-          left: 6,
-          right: short ? 76 : 6,
-          bottom: 26,
-          child: FittedBox(fit: BoxFit.scaleDown, child: transport),
-        ),
-        Positioned(
-          left: 6,
-          right: 6,
-          bottom: 6,
-          height: 20,
-          child: PlaybackProgressBuilder(
-            player: session.player,
-            active: visible,
-            builder: (context) => _progress(context),
+        if (showTransport)
+          Positioned(
+            left: 6,
+            right: short ? (hasOpacity ? 108 : 76) : 6,
+            bottom: 26,
+            child: FittedBox(fit: BoxFit.scaleDown, child: transport),
           ),
-        ),
+        if (_opacityOpen)
+          Positioned(
+            top: windowButton + 10,
+            right: (size.width - 50).clamp(0.0, 6 + windowButton * 2.5 - 22),
+            bottom: showTransport ? 74 : (showProgress ? 30 : 6),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Material(
+                color: const Color(0xE0141414),
+                borderRadius: BorderRadius.circular(12),
+                child: WindowOpacitySlider(
+                  onDragging: (dragging) {
+                    _draggingOpacity = dragging;
+                    _showControls();
+                  },
+                ),
+              ),
+            ),
+          ),
+        if (showProgress)
+          Positioned(
+            left: 6,
+            right: 6,
+            bottom: 6,
+            height: 20,
+            child: PlaybackProgressBuilder(
+              player: session.player,
+              active: visible,
+              builder: (context) => _progress(context),
+            ),
+          ),
       ],
     );
   }

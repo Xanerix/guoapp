@@ -30,6 +30,7 @@ import 'player_status.dart';
 import 'player_video.dart';
 import 'skip_settings.dart';
 import 'swipe_controls.dart';
+import 'window_opacity.dart';
 
 String formatClock(Duration value) {
   final seconds = value.inSeconds;
@@ -38,7 +39,7 @@ String formatClock(Duration value) {
   return seconds >= 3600 ? '${seconds ~/ 3600}:$clock' : clock;
 }
 
-enum _Popup { quality, speed, fit, skip, sleep, volume }
+enum _Popup { quality, speed, fit, skip, sleep, volume, opacity }
 
 class PlayerSurface extends StatefulWidget {
   const PlayerSurface({
@@ -93,6 +94,9 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   bool _desktopPaused = false;
   bool _overBar = false;
   bool _moreOpen = false;
+  bool _draggingOpacity = false;
+  bool _overOpacity = false;
+  final _opacityClick = Stopwatch();
   bool _pointer = false;
   _Popup? _popup;
   bool _hoverPopup = false;
@@ -249,8 +253,20 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     _scheduleHide();
   }
 
+  void _openOpacity() {
+    if (_opacityClick.isRunning && _opacityClick.elapsed <= kDoubleTapTimeout) {
+      _opacityClick.stop();
+      resetWindowOpacity();
+    } else {
+      _opacityClick
+        ..reset()
+        ..start();
+    }
+    _open(_Popup.opacity);
+  }
+
   void _open(_Popup popup, {bool hover = false}) {
-    if (_moreOpen) return;
+    if (_moreOpen || _draggingOpacity) return;
     _closeTimer?.cancel();
     if (_popup != popup) {
       setState(() {
@@ -262,7 +278,9 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   void _closeLater(_Popup popup) {
-    if (_popup != popup || (widget.touch && !_hoverPopup)) return;
+    if (_draggingOpacity || _popup != popup || (widget.touch && !_hoverPopup)) {
+      return;
+    }
     _closeTimer?.cancel();
     _closeTimer = Timer(const Duration(milliseconds: 200), _close);
   }
@@ -276,6 +294,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   void _close() {
     _closeTimer?.cancel();
     if (!mounted || _popup == null) return;
+    _draggingOpacity = false;
     setState(() => _popup = null);
     _scheduleHide();
   }
@@ -905,6 +924,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final canWide = desktop && !widget.fullscreen && widget.onWide != null;
     final hasBackground = MediaControls.backgroundToggleSupported;
     final hasMini = widget.onMiniWindow != null;
+    final hasOpacity =
+        desktop && defaultTargetPlatform == TargetPlatform.windows;
     final clockWidth = _textWidth(clockSample, clockStyle);
     final baseWidth = _iconSlot * (desktop ? 5 : 4) + 8;
     final extrasWidth =
@@ -915,6 +936,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
         (_session.audio ? 0 : _iconSlot) +
         _iconSlot * 2 +
         (hasMini ? _iconSlot : 0) +
+        (hasOpacity ? _iconSlot : 0) +
         (hasBackground ? _iconSlot : 0) +
         (castSupported ? _iconSlot : 0);
     final more = desktop && width < baseWidth + clockWidth + extrasWidth;
@@ -933,6 +955,7 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     final showSpeed = fits(speedWidth);
     final showQuality = fits(qualityWidth);
     final showWide = canWide && fits(_iconSlot);
+    final showOpacity = hasOpacity && fits(_iconSlot);
     final showDanmaku = _session.danmakuSupported && fits(_iconSlot + 4);
     final showDanmakuSettings = showDanmaku && fits(_iconSlot);
     final showFit = !_session.audio && fits(_iconSlot);
@@ -1099,6 +1122,11 @@ class PlayerSurfaceState extends State<PlayerSurface> {
               animated: true,
             ),
           ),
+        if (showOpacity)
+          _popupTarget(
+            _Popup.opacity,
+            _icon(Icons.opacity_rounded, tr('窗口不透明度'), _openOpacity),
+          ),
         if (showMiniWindow)
           _icon(
             Icons.picture_in_picture_alt_rounded,
@@ -1135,6 +1163,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
               ),
             if (!showBackground && hasBackground)
               (backgroundLabel, toggleBackground, null),
+            if (!showOpacity && hasOpacity)
+              (tr('窗口不透明度'), () => _open(_Popup.opacity), _Popup.opacity),
             if (!showMiniWindow && hasMini)
               (tr('画中画'), widget.onMiniWindow, null),
             if (!showCast && castSupported) (tr('投屏'), cast, null),
@@ -1214,19 +1244,27 @@ class PlayerSurfaceState extends State<PlayerSurface> {
     return button;
   }
 
+  void _popupExit(_Popup popup) {
+    if (popup == _Popup.opacity) _overOpacity = false;
+    _closeLater(popup);
+  }
+
   Widget _popupTarget(_Popup popup, Widget child) {
-    final enabled = popup != _Popup.quality || !_session.local;
+    final enabled =
+        popup == _Popup.opacity ||
+        (_session.ready && (popup != _Popup.quality || !_session.local));
     return CompositedTransformTarget(
       link: _links[popup]!,
       child: MouseRegion(
-        onEnter: enabled && _session.ready
+        onEnter: enabled
             ? (event) {
                 if (event.kind == PointerDeviceKind.mouse) {
+                  if (popup == _Popup.opacity) _overOpacity = true;
                   _open(popup, hover: true);
                 }
               }
             : null,
-        onExit: (_) => _closeLater(popup),
+        onExit: (_) => _popupExit(popup),
         child: child,
       ),
     );
@@ -1297,8 +1335,8 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   Widget _popupLayer(BuildContext context, _Popup anchor, bool active) {
-    final right =
-        anchor == _Popup.skip || (!widget.touch && anchor != _Popup.volume);
+    final verticalSlider = anchor == _Popup.volume || anchor == _Popup.opacity;
+    final right = anchor == _Popup.skip || (!widget.touch && !verticalSlider);
     return LayoutBuilder(
       builder: (context, constraints) => Align(
         alignment: Alignment.topLeft,
@@ -1316,8 +1354,11 @@ class PlayerSurfaceState extends State<PlayerSurface> {
             child: !active
                 ? null
                 : MouseRegion(
-                    onEnter: (_) => _closeTimer?.cancel(),
-                    onExit: (_) => _closeLater(anchor),
+                    onEnter: (_) {
+                      if (anchor == _Popup.opacity) _overOpacity = true;
+                      _closeTimer?.cancel();
+                    },
+                    onExit: (_) => _popupExit(anchor),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: (constraints.maxHeight - 74).clamp(
@@ -1337,6 +1378,16 @@ class PlayerSurfaceState extends State<PlayerSurface> {
   Widget _popupBody(BuildContext context, _Popup popup) {
     final body = switch (popup) {
       _Popup.volume => _volume(context),
+      _Popup.opacity => WindowOpacitySlider(
+        onDragging: (dragging) {
+          _draggingOpacity = dragging;
+          if (dragging) {
+            _closeTimer?.cancel();
+          } else if (!_overOpacity) {
+            _closeLater(_Popup.opacity);
+          }
+        },
+      ),
       _Popup.speed => _options<double>(
         values: playbackSpeedOptions(_session.speed).reversed.toList(),
         selected: _session.speed,

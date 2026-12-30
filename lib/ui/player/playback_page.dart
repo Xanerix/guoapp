@@ -22,6 +22,7 @@ import 'player_page.dart';
 import 'portrait_player_page.dart';
 import 'television_player_page.dart';
 import 'window_fullscreen.dart';
+import 'window_opacity.dart';
 
 class PlaybackPage extends StatefulWidget {
   const PlaybackPage({super.key, required this.store, required this.handle});
@@ -117,6 +118,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (_padFullscreen.value) _applyPadFullscreen(false);
     _padFullscreen.dispose();
     unawaited(AppDevice.resetBrightness());
+    if (Platform.isWindows) resetWindowOpacity();
     final canDock =
         !_forceDispose &&
         !_televisionCached &&

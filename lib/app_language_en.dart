@@ -1200,6 +1200,8 @@ const englishTexts = <String, String>{
   '自动画中画': 'Auto picture-in-picture',
   '退回桌面时自动进入小窗': 'Enters PiP automatically when leaving the app',
   '窗口置顶': 'Always on top',
+  '窗口不透明度': 'Window opacity',
+  '窗口不透明度 {0}%': 'Window opacity {0}%',
   '始终显示在其他窗口上方': 'Keeps window above other windows',
   '小窗置顶': 'Mini player always on top',
   '鼠标穿透': 'Click-through',
