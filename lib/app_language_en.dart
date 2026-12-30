@@ -1141,8 +1141,9 @@ const englishTexts = <String, String>{
   '双击快退/快进': 'Double-tap to seek',
   '左快退右快进，关闭时双击暂停': 'Rewind left, forward right; double-tap pauses when off',
   '滑动调节亮度/音量': 'Swipe for brightness/volume',
-  '左侧亮度，右侧音量': 'Swipe left for brightness, right for volume',
-  '上下滑动切换剧集': 'Swipe up/down to switch episodes',
+  '左侧上下滑调亮度，右侧调音量，竖屏中间切集':
+      'Swipe up or down on the left for brightness, on the right for volume, or in the center in portrait to switch episodes',
+  '横屏上下滑动切换剧集': 'Swipe up/down to switch episodes in landscape',
   '需先关闭滑动调节亮度/音量': 'Turn off "Swipe for brightness/volume" first',
   '横屏全屏时上下滑切集': 'Swipe up/down to switch episodes in fullscreen',
   '竖屏自动隐藏播控': 'Auto-hide portrait controls',

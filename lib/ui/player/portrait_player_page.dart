@@ -372,8 +372,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   }
 
   void _pressStart(LongPressStartDetails details, double width) {
-    final x = details.localPosition.dx;
-    if (x < width / 5 || x > width * 4 / 5) {
+    if (isPortraitPlayerEdge(details.localPosition.dx, width)) {
       if (!_session.boostLocked) _session.holdBoost();
       unawaited(HapticFeedback.selectionClick());
       setState(() {
@@ -627,6 +626,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
               key: const ValueKey('gestures'),
               session: session,
               enabled: !_pinching && !_session.locked,
+              portrait: true,
+              levels: session.store.playbackPreferences.swipeLevels,
               child: LayoutBuilder(
                 builder: (context, constraints) => GestureDetector(
                   behavior: HitTestBehavior.opaque,

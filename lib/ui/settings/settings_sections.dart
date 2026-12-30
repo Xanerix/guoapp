@@ -588,13 +588,13 @@ class SettingsSection extends StatelessWidget {
             ),
             SwitchTile(
               title: tr('滑动调节亮度/音量'),
-              subtitle: tr('左侧亮度，右侧音量'),
+              subtitle: tr('左侧上下滑调亮度，右侧调音量，竖屏中间切集'),
               value: preferences.swipeLevels,
               onChanged: (value) =>
                   savePreferences(preferences.copyWith(swipeLevels: value)),
             ),
             SwitchTile(
-              title: tr('上下滑动切换剧集'),
+              title: tr('横屏上下滑动切换剧集'),
               subtitle: preferences.swipeLevels
                   ? tr('需先关闭滑动调节亮度/音量')
                   : tr('横屏全屏时上下滑切集'),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_device.dart';
@@ -16,18 +17,35 @@ const _episodeSwipeDistance = 60.0;
 
 enum _Level { brightness, volume }
 
+bool isPortraitPlayerEdge(double x, double width) =>
+    x < width / 5 || x > width * 4 / 5;
+
+class _EdgeLevelDrag extends VerticalDragGestureRecognizer {
+  _EdgeLevelDrag(this.width)
+    : super(supportedDevices: const {PointerDeviceKind.touch});
+
+  final double Function() width;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      super.isPointerAllowed(event) &&
+      isPortraitPlayerEdge(event.localPosition.dx, width());
+}
+
 class SwipeControls extends StatefulWidget {
   const SwipeControls({
     super.key,
     required this.session,
     this.enabled = true,
     this.levels = false,
+    this.portrait = false,
     this.episodes = false,
     required this.child,
   });
   final PlaybackSession session;
   final bool enabled;
   final bool levels;
+  final bool portrait;
   final bool episodes;
   final Widget child;
 
@@ -39,6 +57,7 @@ class _SwipeControlsState extends State<SwipeControls> {
   int? _seekFrom;
   double _seekOffset = 0;
   _Level? _level;
+  int _levelSequence = 0;
   double? _value;
   double _pending = 0;
   double? _episodeOffset;
@@ -48,9 +67,9 @@ class _SwipeControlsState extends State<SwipeControls> {
   @override
   void didUpdateWidget(SwipeControls oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || !widget.levels) _levelEnd();
     if (widget.enabled) return;
     _seekCancel();
-    _levelEnd();
     _episodeCancel();
   }
 
@@ -88,6 +107,7 @@ class _SwipeControlsState extends State<SwipeControls> {
   }
 
   Future<void> _levelStart(DragStartDetails details) async {
+    final sequence = ++_levelSequence;
     final level = details.localPosition.dx < context.size!.width / 2
         ? _Level.brightness
         : _Level.volume;
@@ -99,7 +119,7 @@ class _SwipeControlsState extends State<SwipeControls> {
     final value = await (level == _Level.brightness
         ? AppDevice.brightness()
         : AppDevice.volume());
-    if (!mounted || _level != level || _value != null) return;
+    if (!mounted || _level != level || sequence != _levelSequence) return;
     if (value == null) return setState(() => _level = null);
     _apply(value + _pending);
   }
@@ -158,14 +178,35 @@ class _SwipeControlsState extends State<SwipeControls> {
     _ => null,
   };
 
+  Widget _portraitGestures(bool enabled) {
+    final settings = MediaQuery.gestureSettingsOf(context);
+    return RawGestureDetector(
+      excludeFromSemantics: true,
+      gestures: {
+        if (enabled)
+          _EdgeLevelDrag: GestureRecognizerFactoryWithHandlers<_EdgeLevelDrag>(
+            () => _EdgeLevelDrag(() => context.size!.width),
+            (drag) => drag
+              ..gestureSettings = settings
+              ..dragStartBehavior = DragStartBehavior.down
+              ..onStart = _levelStart
+              ..onUpdate = _levelUpdate
+              ..onCancel = _levelEnd
+              ..onEnd = (_) => _levelEnd(),
+          ),
+      },
+      child: widget.child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final seek =
         widget.enabled &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
-    final levels = seek && widget.levels;
-    final episodes = seek && !levels && widget.episodes;
+    final levels = seek && widget.levels && !widget.portrait;
+    final episodes = seek && !widget.portrait && !levels && widget.episodes;
     final episodeLabel = _episodeLabel();
     final level = _level;
     final value = _value;
@@ -197,7 +238,9 @@ class _SwipeControlsState extends State<SwipeControls> {
               : episodes
               ? _episodeCancel
               : null,
-          child: widget.child,
+          child: widget.portrait
+              ? _portraitGestures(seek && widget.levels)
+              : widget.child,
         ),
         FadePresence(
           child: _seekFrom != null
