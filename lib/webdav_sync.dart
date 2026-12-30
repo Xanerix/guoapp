@@ -419,6 +419,8 @@ class WebDavSyncController extends ChangeNotifier {
     final client = _clientFor(config);
     const skipped = WebDavSyncResult(skipped: true);
 
+    String? rejectedEtag;
+    var checkProperties = false;
     for (var attempt = 0; ; attempt++) {
       var local = await store.exportSyncSnapshot();
       if (!_current(config, epoch)) return skipped;
@@ -432,6 +434,10 @@ class WebDavSyncController extends ChangeNotifier {
           baseline = local;
         }
       }
+      final propertyTag = checkProperties
+          ? await client.propertyEtag(fileName)
+          : null;
+      if (!_current(config, epoch)) return skipped;
       final result = await client.download(
         fileName,
         ifNoneMatch: baseline == null ? null : validator?.etag,
@@ -458,17 +464,33 @@ class WebDavSyncController extends ChangeNotifier {
       final merged = mergeSyncSnapshots(local, remote, now: _clock());
       final uploaded = result.notFound || merged.remoteChanged;
       if (uploaded) {
+        final readTag = WebDavClient.writeEtag(etag);
+        final match = result.notFound ? null : propertyTag ?? readTag;
+        if (!result.notFound && match == null) {
+          if (attempt != 0) {
+            throw WebDavException(tr('无法确认 WebDAV 文件版本，已停止上传以避免覆盖云端记录'));
+          }
+          DiaryService.add('[WebDAV] GET 无可用版本，尝试 PROPFIND');
+          checkProperties = true;
+          continue;
+        }
         try {
           etag = await client.upload(
             fileName,
             merged.merged.encode(),
-            ifMatch: etag != null && etag.startsWith('"') && etag.endsWith('"')
-                ? etag
-                : null,
+            ifMatch: match,
             createOnly: result.notFound,
+            preferPut:
+                match != null && (match == rejectedEtag || match != readTag),
           );
         } on WebDavException catch (error) {
-          if (error.statusCode != 412 || !_current(config, epoch)) rethrow;
+          final createConflict = result.notFound && error.statusCode == 409;
+          if ((!createConflict && error.statusCode != 412) ||
+              !_current(config, epoch)) {
+            rethrow;
+          }
+          rejectedEtag = match;
+          checkProperties = match != null;
           _dirty = true;
           _baseline = null;
           await store.preferences.remove(_cacheKey);

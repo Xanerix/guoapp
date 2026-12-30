@@ -40,6 +40,12 @@ class _FakeWebDavServer {
   int notModified = 0;
   int conflicts = 0;
   bool sendEtag = true;
+  bool bareEtag = false;
+  bool ignoreCreateCondition = false;
+  bool rejectConditionalGet = false;
+  String? getEtagOverride;
+  bool serveProperties = false;
+  int propertyRequests = 0;
   bool rejectWrites = false;
   bool ignoreMoveCondition = false;
   int existingDirectoryStatus = HttpStatus.methodNotAllowed;
@@ -90,6 +96,24 @@ class _FakeWebDavServer {
     final reqPath = request.uri.path;
     switch (request.method) {
       case 'PROPFIND':
+        if (reqPath == path) {
+          propertyRequests++;
+          expect(request.headers.value('Depth'), '0');
+          await request.drain<void>();
+          if (serveProperties && files.containsKey(path)) {
+            request.response
+              ..statusCode = 207
+              ..write('''<D:multistatus xmlns:D="DAV:"><D:response>
+<D:href>$path</D:href>
+<D:propstat><D:prop><D:getetag>"wrong"</D:getetag></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat>
+<D:propstat><D:prop><D:getetag>${files[path]!.etag}</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+</D:response></D:multistatus>''');
+          } else {
+            request.response.statusCode = 405;
+          }
+          await request.response.close();
+          return;
+        }
         final normalized = reqPath.endsWith('/') ? reqPath : '$reqPath/';
         request.response.statusCode = collections.contains(normalized)
             ? 207
@@ -124,11 +148,17 @@ class _FakeWebDavServer {
           await request.response.close();
           return;
         }
-        if (sendEtag) {
-          request.response.headers.set(HttpHeaders.etagHeader, entry.etag);
+        if (rejectConditionalGet &&
+            request.headers.value(HttpHeaders.ifNoneMatchHeader) != null) {
+          request.response.statusCode = 412;
+          await request.response.close();
+          return;
         }
-        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) ==
-            entry.etag) {
+        final readTag = getEtagOverride ?? entry.etag;
+        if (sendEtag) {
+          request.response.headers.set(HttpHeaders.etagHeader, readTag);
+        }
+        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) == readTag) {
           notModified++;
           request.response.statusCode = HttpStatus.notModified;
           await request.response.close();
@@ -218,7 +248,7 @@ class _FakeWebDavServer {
         final create =
             request.headers.value(HttpHeaders.ifNoneMatchHeader) == '*';
         if (rejectWrites ||
-            (create && files.containsKey(reqPath)) ||
+            (create && !ignoreCreateCondition && files.containsKey(reqPath)) ||
             (lastMatch != null && lastMatch != files[reqPath]?.etag)) {
           conflicts++;
           request.response.statusCode = HttpStatus.preconditionFailed;
@@ -236,7 +266,8 @@ class _FakeWebDavServer {
           await request.response.close();
           return;
         }
-        final etag = '"v${++_rev}"';
+        final version = 'v${++_rev}';
+        final etag = bareEtag ? version : '"$version"';
         files[reqPath] = (bytes: bytes, etag: etag);
         request.response.statusCode = HttpStatus.created;
         if (sendEtag) {
@@ -461,8 +492,120 @@ void main() {
     });
   }
 
+  test(
+    'bare ETags use the original If-Match and merge stale updates',
+    () async {
+      final server = await _server();
+      server.bareEtag = true;
+      final a = await _device(server);
+      final b = await _device(server);
+      await a.syncNow();
+      server.moveError = 409;
+      await a.store.toggleFavorite(drama('a'));
+      await b.store.toggleFavorite(drama('b'));
+      server.beforePut = () async {
+        await b.syncNow();
+      };
+      await a.syncNow();
+      expect(server.conflicts, 1);
+      expect(server.lastMatch, 'v2');
+      expect(server.moveRequests, 1);
+      expect(server.snapshot.favorites, hasLength(2));
+      expect(a.store.favorites, hasLength(2));
+    },
+  );
+
+  test('manual overwrite can use PUT after MOVE 409', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.syncNow();
+    server.moveError = 409;
+    await device.store.rememberSearch('覆盖');
+    await device.pushOverwrite();
+    expect(server.finalPuts, 1);
+    expect(server.lastMatch, isNull);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+    expect(server.snapshot.recentSearches, ['覆盖']);
+  });
+
+  test(
+    'rejected conditional MOVE retries unchanged version with If-Match',
+    () async {
+      final server = await _server();
+      final device = await _device(server);
+      await device.syncNow();
+      final initial = server.files[_FakeWebDavServer.path]!.etag;
+      server.moveError = 412;
+      await device.store.rememberSearch('更新');
+      await device.syncNow();
+      expect(server.getRequests, 3);
+      expect(server.lastMatch, initial);
+      expect(server.finalPuts, 1);
+      expect(server.snapshot.recentSearches, ['更新']);
+      expect(server.files.keys, [_FakeWebDavServer.path]);
+    },
+  );
+
+  test('different GET and DAV versions recover with a fresh merge', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.syncNow();
+    final initial = server.files[_FakeWebDavServer.path]!.etag;
+    server.getEtagOverride = '"upstream"';
+    server.serveProperties = true;
+    server.moveError = 405;
+    await device.store.rememberSearch('更新');
+    await device.syncNow();
+    expect(server.conflicts, 1);
+    expect(server.propertyRequests, 1);
+    expect(server.getRequests, 3);
+    expect(server.lastMatch, initial);
+    expect(server.snapshot.recentSearches, ['更新']);
+  });
+
+  test('conditional GET 412 retries the read without a validator', () async {
+    final server = await _server();
+    final device = await _device(server);
+    await device.syncNow();
+    server.rejectConditionalGet = true;
+    await device.store.rememberSearch('更新');
+    await device.syncNow();
+    expect(server.getRequests, 3);
+    expect(server.propertyRequests, 0);
+    expect(server.snapshot.recentSearches, ['更新']);
+  });
+
+  test('a change after PROPFIND cannot be overwritten by the retry', () async {
+    final server = await _server();
+    final a = await _device(server);
+    final b = await _device(server);
+    await a.syncNow();
+    server.serveProperties = true;
+    await a.store.toggleFavorite(drama('a'));
+    await b.store.toggleFavorite(drama('b'));
+    server.beforeMove = () async {
+      server.moveError = 412;
+      server.beforeGet = () async {
+        expect(server.propertyRequests, 1);
+        server.moveError = null;
+        await b.syncNow();
+      };
+    };
+    await expectLater(
+      a.syncNow(),
+      throwsA(
+        isA<WebDavException>().having((e) => e.statusCode, 'status', 412),
+      ),
+    );
+    expect(server.snapshot.favorites.single.id, drama('b').id);
+    expect(server.files.keys, [_FakeWebDavServer.path]);
+    await a.syncNow();
+    expect(server.snapshot.favorites, hasLength(2));
+  });
+
   test('MOVE 409 preserves concurrent creates and updates', () async {
     final server = await _server();
+    server.ignoreCreateCondition = true;
     final a = await _device(server);
     final b = await _device(server);
     for (var round = 1; round <= 2; round++) {
@@ -474,26 +617,26 @@ void main() {
       };
       await a.syncNow();
       server.moveError = null;
-      expect(server.conflicts, round);
+      expect(server.conflicts, round - 1);
+      if (round == 1) expect(server.finalPuts, 1);
       expect(server.snapshot.favorites, hasLength(round * 2));
       expect(server.files.keys, [_FakeWebDavServer.path]);
     }
   });
 
-  test('MOVE 409 without an ETag never forces a replacement', () async {
+  test('unusable validators never force an automatic replacement', () async {
     final server = await _server();
     server.sendEtag = false;
     final device = await _device(server);
     await device.store.rememberSearch('原始');
     await device.syncNow();
-    server.moveError = 409;
     await device.store.rememberSearch('更新');
-    await expectLater(
-      device.syncNow(),
-      throwsA(
-        isA<WebDavException>().having((e) => e.statusCode, 'status', 409),
-      ),
-    );
+    for (final invalid in [null, '*', 'W/"v1"', '"a", "b"', 'a,b']) {
+      server.sendEtag = invalid != null;
+      server.getEtagOverride = invalid;
+      await expectLater(device.syncNow(), throwsA(isA<WebDavException>()));
+    }
+    expect(server.finalMoves, 1);
     expect(server.finalPuts, 0);
     expect(server.snapshot.recentSearches, ['原始']);
     expect(server.files.keys, [_FakeWebDavServer.path]);
@@ -763,17 +906,23 @@ void main() {
     },
   );
 
-  test('without an ETag sync downloads the full file and merges', () async {
-    final server = await _server();
-    server.sendEtag = false;
-    final device = await _device(server);
-    await device.syncNow();
-    await device.store.rememberSearch('新剧');
-    await device.syncNow();
-    expect(server.downloadedBytes, greaterThan(0));
-    expect(server.lastMatch, isNull);
-    expect(server.snapshot.recentSearches, ['新剧']);
-  });
+  test(
+    'missing GET ETag uses DAV properties before re-reading the file',
+    () async {
+      final server = await _server();
+      server.sendEtag = false;
+      server.serveProperties = true;
+      final device = await _device(server);
+      await device.syncNow();
+      final initial = server.files[_FakeWebDavServer.path]!.etag;
+      await device.store.rememberSearch('新剧');
+      await device.syncNow();
+      expect(server.propertyRequests, 1);
+      expect(server.getRequests, 3);
+      expect(server.lastMatch, initial);
+      expect(server.snapshot.recentSearches, ['新剧']);
+    },
+  );
 
   test(
     'progress batches across episodes but edits and pause flush early',

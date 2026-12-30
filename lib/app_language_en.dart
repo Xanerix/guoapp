@@ -1496,6 +1496,8 @@ const englishTexts = <String, String>{
   'WebDAV 请求过于频繁，请稍后再试': 'Too many WebDAV requests. Try again later',
   'WebDAV 云端存储空间不足': 'Insufficient WebDAV cloud storage',
   'WebDAV 请求失败（HTTP {0}）': 'WebDAV request failed (HTTP {0})',
+  '无法确认 WebDAV 文件版本，已停止上传以避免覆盖云端记录':
+      'Could not verify the WebDAV file version. Upload stopped to avoid overwriting cloud records.',
   '请填写以 http:// 或 https:// 开头的 WebDAV 地址':
       'Enter a WebDAV URL starting with http:// or https://',
   '远程目录格式无效': 'Invalid remote folder format',

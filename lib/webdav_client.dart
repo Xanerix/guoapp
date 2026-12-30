@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xml/xml.dart';
 
 import 'app_language.dart';
 import 'diary_service.dart';
@@ -136,21 +137,28 @@ class WebDavClient {
     config.validate();
     return _withClient((client) async {
       final uri = config.fileUri(fileName);
-      final response = await _send(
-        client,
-        'GET',
-        uri,
-        headers: {
-          HttpHeaders.acceptEncodingHeader: 'identity',
-          if (ifNoneMatch != null && ifNoneMatch.isNotEmpty)
-            HttpHeaders.ifNoneMatchHeader: ifNoneMatch,
-        },
-        readLimit: webDavMaxSyncBytes,
-      );
-      if (response.status == HttpStatus.notModified) {
+      Future<({int status, String? etag, List<int>? body})> get(String? tag) =>
+          _send(
+            client,
+            'GET',
+            uri,
+            headers: {
+              HttpHeaders.acceptEncodingHeader: 'identity',
+              HttpHeaders.ifNoneMatchHeader: ?tag,
+            },
+            readLimit: webDavMaxSyncBytes,
+          );
+      var validator = _validEtag(ifNoneMatch);
+      var response = await get(validator);
+      if (validator != null &&
+          response.status == HttpStatus.preconditionFailed) {
+        validator = null;
+        response = await get(null);
+      }
+      if (validator != null && response.status == HttpStatus.notModified) {
         return WebDavDownload(
           notModified: true,
-          etag: response.etag ?? ifNoneMatch,
+          etag: response.etag ?? validator,
         );
       }
       if (response.status == HttpStatus.notFound ||
@@ -175,11 +183,88 @@ class WebDavClient {
     });
   }
 
+  static final _quotedTag = RegExp(r'^(?:W/)?"[\x21\x23-\x7e\x80-\xff]*"$');
+  static final _bareTag = RegExp(r'^[a-zA-Z0-9._:+/=-]+$');
+
+  static String? _validEtag(String? value) {
+    if (value == null) return null;
+    return _quotedTag.hasMatch(value) || _bareTag.hasMatch(value)
+        ? value
+        : null;
+  }
+
+  static String? writeEtag(String? value) =>
+      value == null || value.startsWith('W/') ? null : _validEtag(value);
+
+  Future<String?> propertyEtag(String fileName) async {
+    final uri = config.fileUri(fileName);
+    final response = await _withClient(
+      (client) => _send(
+        client,
+        'PROPFIND',
+        uri,
+        headers: const {
+          'Depth': '0',
+          'Content-Type': 'application/xml; charset=utf-8',
+        },
+        body: utf8.encode(
+          '<propfind xmlns="DAV:"><prop><getetag/></prop></propfind>',
+        ),
+        readLimit: 64 * 1024,
+        followRedirects: false,
+      ),
+    );
+    if (response.status == HttpStatus.tooManyRequests) {
+      _expectStatus(response.status, const {207});
+    }
+    final body = response.body;
+    if (response.status != 207 || body == null) return null;
+    try {
+      final root = XmlDocument.parse(utf8.decode(body)).rootElement;
+      final resource = root
+          .findElements('response', namespaceUri: 'DAV:')
+          .singleOrNull;
+      final href = resource
+          ?.getElement('href', namespaceUri: 'DAV:')
+          ?.innerText
+          .trim();
+      if (resource == null ||
+          href == null ||
+          href.isEmpty ||
+          uri.resolve(href) != uri) {
+        return null;
+      }
+      for (final item in resource.findElements(
+        'propstat',
+        namespaceUri: 'DAV:',
+      )) {
+        final status = item
+            .getElement('status', namespaceUri: 'DAV:')
+            ?.innerText
+            .trim();
+        if (status == null ||
+            !RegExp(r'^HTTP/\S+\s+200(?:\s|$)').hasMatch(status)) {
+          continue;
+        }
+        final prop = item.getElement('prop', namespaceUri: 'DAV:');
+        final tag = prop
+            ?.getElement('getetag', namespaceUri: 'DAV:')
+            ?.innerText
+            .trim();
+        if (tag != null) return writeEtag(tag);
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
   Future<String?> upload(
     String fileName,
     String content, {
     String? ifMatch,
     bool createOnly = false,
+    bool preferPut = false,
   }) async {
     config.validate();
     final raw = utf8.encode(content);
@@ -193,7 +278,14 @@ class WebDavClient {
     final contentType = useGzip
         ? 'application/gzip'
         : 'application/json; charset=utf-8';
-    final conditional = createOnly || ifMatch != null;
+    final bare = ifMatch != null && _bareTag.hasMatch(ifMatch);
+    final mode = createOnly
+        ? 'create'
+        : ifMatch == null
+        ? 'overwrite'
+        : bare
+        ? 'bare'
+        : 'quoted';
     return _withClient((client) async {
       if (!_checkedPending) {
         _checkedPending = true;
@@ -206,6 +298,10 @@ class WebDavClient {
         }
       }
       Future<String?> direct() async {
+        DiaryService.add(
+          '[WebDAV] direct PUT mode=$mode',
+          event: 'webdav.write',
+        );
         for (var attempt = 0; ; attempt++) {
           final response = await _send(
             client,
@@ -227,7 +323,9 @@ class WebDavClient {
         }
       }
 
-      if (_moveUnsupported || (ifMatch != null && _conditionalMove == false)) {
+      if (_moveUnsupported ||
+          bare ||
+          (ifMatch != null && (preferPut || _conditionalMove == false))) {
         return direct();
       }
       for (var attempt = 0; ; attempt++) {
@@ -256,7 +354,7 @@ class WebDavClient {
             cleanup = false;
             await _trackTemp(name, false);
           }
-          if (staged.status == 409 && conditional) break;
+          if (staged.status == 409 && ifMatch != null) break;
           _expectStatus(staged.status, const {200, 201, 204});
           if (ifMatch != null) {
             _conditionalMove ??= await _probeCondition(client, source);
@@ -267,7 +365,7 @@ class WebDavClient {
             _moveUnsupported = true;
             break;
           }
-          if (result.status == 409 && conditional) break;
+          if (result.status == 409 && !createOnly) break;
           _expectStatus(result.status, const {201, 204});
           cleanup = false;
           await _trackTemp(name, false);
@@ -429,9 +527,11 @@ class WebDavClient {
       request.add(body);
     }
     final response = await request.close();
-    if (response.statusCode == HttpStatus.conflict) {
+    if (response.statusCode == HttpStatus.conflict ||
+        (response.statusCode == HttpStatus.preconditionFailed &&
+            operation != 'probe MOVE')) {
       DiaryService.add(
-        '[WebDAV] ${operation ?? method} HTTP 409',
+        '[WebDAV] ${operation ?? method} HTTP ${response.statusCode}',
         event: 'webdav.conflict',
       );
     }
