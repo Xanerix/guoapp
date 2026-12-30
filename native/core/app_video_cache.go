@@ -397,7 +397,7 @@ func (c *videoCache) read(gen uint64, key string, v videoVersion, offset int64) 
 	}
 }
 
-func (c *videoCache) store(gen uint64, key string, v videoVersion, offset int64, data []byte) {
+func (c *videoCache) store(gen uint64, key string, v videoVersion, offset int64, data []byte) (stored bool) {
 	h := videoSegmentHeader{videoVersion: v, Key: key, Offset: offset, Length: int64(len(data))}
 	if !h.valid() {
 		return
@@ -442,8 +442,10 @@ func (c *videoCache) store(gen uint64, key string, v videoVersion, offset int64,
 	}
 	removed := idx.add(s)
 	removed = append(removed, idx.trim(c.limit)...)
+	stored = s.item != nil
 	c.mu.Unlock()
 	removeVideoSegments(removed)
+	return stored
 }
 
 func (c *videoCache) drop(gen uint64, key string, v videoVersion) {

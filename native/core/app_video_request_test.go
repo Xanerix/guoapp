@@ -144,6 +144,104 @@ func TestVideoRequestSwitchAndRestart(t *testing.T) {
 	}
 }
 
+func TestVideoRequestHongguoRotatingCDN(t *testing.T) {
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("x"), 256<<10)
+	first, second := videoTestOrigin(t, data), videoTestOrigin(t, data)
+	e := videoTestEngine(t, dir)
+	read := func(origin *videoOrigin, path string, want []byte, traffic int64) {
+		t.Helper()
+		entry, token := e.stream.openEpisode("hongguo", "series\x00chapter", ProviderMedia{URL: origin.address + path, Quality: 1080})
+		defer e.stream.nativeRelease(token)
+		videoTestGet(t, entry, "bytes=0-65535", 206, want)
+		stats := &e.stream.sessions[token].video
+		if n := stats.network.Load(); n != traffic {
+			t.Fatalf("%s upstream=%d want=%d", path, n, traffic)
+		}
+		if stats.written.Load()+stats.disk.Load() != 65536 {
+			t.Fatalf("%s written=%d disk=%d", path, stats.written.Load(), stats.disk.Load())
+		}
+	}
+	read(first, "/old/movie?ft=one&l=1", data[:65536], 65536)
+	e = videoTestEngine(t, dir)
+	read(second, "/new/file?ft=two&l=2&btag=3&pdp=y", data[:65536], 1)
+	entry, token := e.stream.openEpisode("hongguo", "series\x00chapter", ProviderMedia{URL: second.address + "/blocked?sign=deny", Quality: 1080})
+	videoTestGet(t, entry, "bytes=0-65535", 403, nil)
+	e.stream.nativeRelease(token)
+	second.version.Store(1)
+	read(second, "/replaced", bytes.Repeat([]byte("z"), 65536), 65536)
+}
+
+func TestVideoRequestHongguoSessionRanges(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789abcdef"), 8192)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Cache-Control", "max-age=2592000")
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "video.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	e := videoTestEngine(t, dir)
+	open := func() (string, string) {
+		return e.stream.openEpisode("hongguo", "episode", ProviderMedia{URL: srv.URL, Quality: 1080})
+	}
+	entry, token := open()
+	videoTestGet(t, entry, "bytes=0-65535", 206, data[:65536])
+	videoTestGet(t, entry, "bytes=0-65535", 206, data[:65536])
+	videoTestGet(t, entry, "bytes=64-127", 206, data[64:128])
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("repeated requests reached CDN %d times", n)
+	}
+	videoTestGet(t, entry, "bytes=65530-65539", 206, data[65530:65540])
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("partial overlap must use one fresh response: %d", n)
+	}
+	e.stream.nativeRelease(token)
+	entry, token = open()
+	defer e.stream.nativeRelease(token)
+	videoTestGet(t, entry, "bytes=0-65535", 206, data[:65536])
+	e.videoCache.clear()
+	videoTestGet(t, entry, "bytes=0-65535", 206, data[:65536])
+	if calls.Load() != 4 || nativeTreeSize(dir) != 0 {
+		t.Fatalf("session leak: calls=%d bytes=%d", calls.Load(), nativeTreeSize(dir))
+	}
+}
+
+func TestVideoRequestSessionRangePolicy(t *testing.T) {
+	for _, tc := range []struct{ source, policy, age, tag string }{
+		{"other", "max-age=60", "0", ""},
+		{"hongguo", "", "0", ""},
+		{"hongguo", "max-age=60", "60", ""},
+		{"hongguo", "max-age=60, no-store", "0", ""},
+		{"hongguo", "max-age=60", "0", `W/"weak"`},
+		{"hongguo", "max-age=60", "0", "bare"},
+	} {
+		t.Run(fmt.Sprint(tc), func(t *testing.T) {
+			e := videoTestEngine(t, t.TempDir())
+			data := []byte("0123456789")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "video/mp4")
+				w.Header().Set("Cache-Control", tc.policy)
+				w.Header().Set("Age", tc.age)
+				w.Header().Set("ETag", tc.tag)
+				http.ServeContent(w, r, "video.mp4", time.Time{}, bytes.NewReader(data))
+			}))
+			defer srv.Close()
+			entry, token := e.stream.openEpisode(tc.source, "episode", ProviderMedia{URL: srv.URL, Quality: 1080})
+			defer e.stream.nativeRelease(token)
+			for range 2 {
+				videoTestGet(t, entry, "bytes=0-9", 206, data)
+			}
+			stats := &e.stream.sessions[token].video
+			if stats.network.Load() != 20 || stats.memory.Load() != 0 || stats.written.Load() != 0 {
+				t.Fatal("ineligible response cached")
+			}
+		})
+	}
+}
+
 func TestVideoRequestPrivacyAndPreload(t *testing.T) {
 	e := videoTestEngine(t, t.TempDir())
 	data := bytes.Repeat([]byte("a"), 2<<20)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 func videoEpisode(task Task) string {
@@ -22,14 +23,17 @@ func videoEpisode(task Task) string {
 }
 
 type videoSession struct {
-	cache         *videoCache
-	gen           uint64
-	scope         string
-	hasEpisode    bool
-	mu            sync.Mutex
-	verified      map[string]videoVersion
-	skip          string
-	disk, network atomic.Int64
+	cache           *videoCache
+	gen             uint64
+	scope           string
+	hasEpisode      bool
+	mu              sync.Mutex
+	verified        map[string]videoVersion
+	skip            string
+	localRange      *videoSessionRange
+	rangeEpoch      uint64
+	disk, network   atomic.Int64
+	written, memory atomic.Int64
 }
 
 func (s *videoSession) init(stream *nativeStreamServer, session *nativeStreamSession, episode string, quality int) {
@@ -54,7 +58,7 @@ func (s *videoSession) report(stream *nativeStreamServer, session *nativeStreamS
 	s.mu.Lock()
 	skip := s.skip
 	s.mu.Unlock()
-	stream.downloader.recordDiagnostic(diagnosticEvent{Event: "stream.video_cache", Level: "info", Source: session.source, Message: fmt.Sprintf("trace=%s disk_bytes=%d upstream_bytes=%d skip=%s", session.diagnosticID, s.disk.Load(), s.network.Load(), skip)})
+	stream.downloader.recordDiagnostic(diagnosticEvent{Event: "stream.video_cache", Level: "info", Source: session.source, Message: fmt.Sprintf("trace=%s disk_bytes=%d upstream_bytes=%d written_bytes=%d memory_bytes=%d skip=%s", session.diagnosticID, s.disk.Load(), s.network.Load(), s.written.Load(), s.memory.Load(), skip)})
 }
 
 func (s *videoSession) skipped(reason string) {
@@ -80,6 +84,7 @@ type videoFetch struct {
 	asset   nativeStreamAsset
 	key     string
 	pin     bool
+	hongguo bool
 }
 
 func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, asset nativeStreamAsset, request *http.Request) (*http.Response, error) {
@@ -93,21 +98,32 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 		s.skipped("credentials")
 		return stream.nativeRequest(request)
 	}
+	hongguo := media && session.source == "hongguo" && s.hasEpisode
 	address := request.URL.String()
-	if media && session.source == "hongguo" && s.hasEpisode {
-		candidate := *request.URL
-		query := candidate.Query()
+	if hongguo {
+		query := request.URL.Query()
 		for name := range query {
 			switch strings.ToLower(name) {
-			case "sign", "signature", "expires", "expire", "nonce", "t", "ts", "x-signature", "x-expires":
+			case "sign", "signature", "expires", "expire", "nonce", "t", "ts", "x-signature", "x-expires",
+				"btag", "cdn_type", "req_cdn_type", "dy_q", "ft", "l", "n80_tk", "pdp":
 				query.Del(name)
 			}
 		}
-		candidate.RawQuery = query.Encode()
-		address = candidate.String()
+		address = fmt.Sprintf("variant:%t:%s", len(session.cencKey) > 0, query.Encode())
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%q:%q", s.scope, asset.kind, asset.transform, address))))
-	f := videoFetch{stream: stream, state: s, request: request, asset: asset, key: key, pin: media && len(session.cencKey) > 0}
+	f := videoFetch{stream: stream, state: s, request: request, asset: asset, key: key, pin: media && len(session.cencKey) > 0, hongguo: hongguo}
+	if hongguo {
+		s.mu.Lock()
+		local := s.localRange
+		s.mu.Unlock()
+		if local != nil && local.address == request.URL.String() && time.Now().Before(local.until) {
+			if resp := local.response(request, s); resp != nil {
+				return resp, nil
+			}
+			return f.cold()
+		}
+	}
 	version, ok := s.cache.lookup(s.gen, key)
 	if !ok {
 		return f.cold()
@@ -137,7 +153,9 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 			return resp, nil
 		}
 		if !videoMatches(resp, version, first, last, conditional) {
-			s.cache.drop(s.gen, key, version)
+			if !hongguo || resp.Header.Get("ETag") != "" {
+				s.cache.drop(s.gen, key, version)
+			}
 			if resp.StatusCode == http.StatusOK && request.Header.Get("Range") == "" {
 				return f.capture(resp)
 			}
@@ -161,17 +179,69 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 			body.pendingStart, body.pendingEnd = first, last
 		}
 	}
+	return videoResponse(request, version, start, end, body), nil
+}
+
+func videoResponse(request *http.Request, version videoVersion, start, end int64, body io.ReadCloser) *http.Response {
 	header := make(http.Header)
 	header.Set("Accept-Ranges", "bytes")
 	header.Set("Content-Type", version.ContentType)
-	header.Set("ETag", version.ETag)
+	if version.ETag != "" {
+		header.Set("ETag", version.ETag)
+	}
 	header.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 	status := http.StatusOK
 	if request.Header.Get("Range") != "" {
 		status = http.StatusPartialContent
 		header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, version.Total))
 	}
-	return &http.Response{Request: request, Header: header, StatusCode: status, ContentLength: end - start + 1, Body: body}, nil
+	return &http.Response{Request: request, Header: header, StatusCode: status, ContentLength: end - start + 1, Body: body}
+}
+
+type videoSessionRange struct {
+	address string
+	version videoVersion
+	until   time.Time
+	start   int64
+	data    []byte
+}
+
+func (r *videoSessionRange) response(req *http.Request, s *videoSession) *http.Response {
+	start, end, ok := cencRequestRange(req.Header.Get("Range"), r.version.Total)
+	if !ok || req.Header.Get("If-Range") != "" || start < r.start || end-r.start >= int64(len(r.data)) {
+		return nil
+	}
+	data := r.data[start-r.start : end-r.start+1]
+	return videoResponse(req, r.version, start, end, &videoCountBody{ReadCloser: io.NopCloser(bytes.NewReader(data)), count: &s.memory})
+}
+
+func videoFreshUntil(h http.Header) time.Time {
+	now := time.Now()
+	var age int64
+	if raw := h.Get("Age"); raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil {
+			return time.Time{}
+		}
+		age = int64(n)
+	}
+	if date, err := http.ParseTime(h.Get("Date")); err == nil {
+		age = max(age, int64(now.Sub(date)/time.Second))
+	}
+	var lifetime int64
+	for _, line := range h.Values("Cache-Control") {
+		for _, part := range strings.Split(line, ",") {
+			name, value, _ := strings.Cut(strings.TrimSpace(part), "=")
+			if strings.EqualFold(name, "max-age") {
+				n, err := strconv.ParseUint(value, 10, 32)
+				if err != nil || lifetime != 0 || int64(n) <= age {
+					return time.Time{}
+				}
+				lifetime = min(int64(n)-age, 300)
+			}
+		}
+	}
+	return now.Add(time.Duration(lifetime) * time.Second)
 }
 
 var errVideoChanged = errors.New("视频资源已变化，请重新加载")
@@ -181,18 +251,18 @@ func (f *videoFetch) upstream(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp.Body = &videoNetworkBody{ReadCloser: resp.Body, state: f.state}
+	resp.Body = &videoCountBody{ReadCloser: resp.Body, count: &f.state.network}
 	return resp, nil
 }
 
-type videoNetworkBody struct {
+type videoCountBody struct {
 	io.ReadCloser
-	state *videoSession
+	count *atomic.Int64
 }
 
-func (b *videoNetworkBody) Read(p []byte) (int, error) {
+func (b *videoCountBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	b.state.network.Add(int64(n))
+	b.count.Add(int64(n))
 	return n, err
 }
 
@@ -230,6 +300,14 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return resp, nil
 	}
+	var epoch uint64
+	if f.hongguo {
+		f.state.mu.Lock()
+		f.state.localRange = nil
+		f.state.rangeEpoch++
+		epoch = f.state.rangeEpoch
+		f.state.mu.Unlock()
+	}
 	if f.pin {
 		f.state.mu.Lock()
 		known, pinned := f.state.verified[f.key]
@@ -244,8 +322,22 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		return resp, nil
 	}
 	etag := resp.Header.Get("ETag")
-	if len(etag) < 3 || len(etag) > 256 || etag[0] != '"' || etag[len(etag)-1] != '"' || strings.ContainsAny(etag[1:len(etag)-1], "\"\r\n\t ") {
-		f.state.skipped("no_strong_etag")
+	var until time.Time
+	if etag == "" && f.hongguo && req.Header.Get("If-Range") == "" {
+		until = videoFreshUntil(resp.Header)
+	}
+	switch {
+	case etag == "" && !until.After(time.Now()):
+		f.state.skipped("etag_missing")
+		return resp, nil
+	case strings.HasPrefix(etag, "W/"):
+		f.state.skipped("etag_weak")
+		return resp, nil
+	case etag != "" && !strings.HasPrefix(etag, `"`):
+		f.state.skipped("etag_unquoted")
+		return resp, nil
+	case etag != "" && (len(etag) < 3 || len(etag) > 256 || etag[len(etag)-1] != '"' || strings.ContainsAny(etag[1:len(etag)-1], "\"\r\n\t ")):
+		f.state.skipped("etag_invalid")
 		return resp, nil
 	}
 	typ, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -265,6 +357,11 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		return resp, nil
 	}
 	version := videoVersion{ETag: etag, ContentType: typ, Total: total}
+	if etag == "" {
+		f.state.skipped("etag_missing")
+		resp.Body = &videoRecording{ReadCloser: resp.Body, fetch: f, version: version, offset: start, end: end, until: until, epoch: epoch}
+		return resp, nil
+	}
 	if !f.state.remember(f.key, version, f.pin) {
 		resp.Body.Close()
 		return nil, errVideoChanged
@@ -301,6 +398,8 @@ type videoRecording struct {
 	version     videoVersion
 	offset, end int64
 	buf         []byte
+	until       time.Time
+	epoch       uint64
 }
 
 func (f *videoFetch) record(body io.ReadCloser, v videoVersion, start, end int64) io.ReadCloser {
@@ -333,7 +432,18 @@ func (r *videoRecording) Read(p []byte) (int, error) {
 				}
 			}
 			s := r.fetch.state
-			s.cache.store(s.gen, r.fetch.key, r.version, r.offset, r.buf)
+			if r.version.ETag == "" {
+				s.mu.Lock()
+				if s.rangeEpoch == r.epoch && s.gen == s.cache.generation() && time.Now().Before(r.until) {
+					s.localRange = &videoSessionRange{address: r.fetch.request.URL.String(), version: r.version, until: r.until, start: r.offset, data: r.buf}
+				}
+				s.mu.Unlock()
+				r.buf, r.fetch = nil, nil
+				break
+			}
+			if s.cache.store(s.gen, r.fetch.key, r.version, r.offset, r.buf) {
+				s.written.Add(int64(size))
+			}
 			r.offset += int64(size)
 			r.buf = r.buf[:0]
 		}
