@@ -295,7 +295,7 @@ const _nativeEnglish = <String, String>{
   '云更新包校验和不符': 'Cloud update package checksum mismatch',
   '云更新包签名格式无效': 'Invalid cloud update package signature format',
   '云更新包签名校验失败': 'Cloud update package signature verification failed',
-  '索引格式无效': 'Invalid index format',
+  '模块仓库索引格式无效，请检查订阅地址': 'Invalid module repository index. Check the subscription URL',
   '模块索引已变化或过期，请刷新仓库': 'The index changed or expired. Refresh the repository.',
   '模块仓库仅支持不含凭据、片段或路径穿越的公网 HTTPS 地址': 'Use a public HTTPS repository URL without credentials, fragments or path traversal.',
   '模块仓库重定向地址无效': 'Invalid repository redirect',

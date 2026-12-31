@@ -934,6 +934,11 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       keywords: tr('下载 并发 按站源分类保存'),
     ),
     (
+      group: SettingsGroup.download,
+      title: tr('同时处理任务数'),
+      keywords: tr('下载 文件处理 并发 转换'),
+    ),
+    (
       group: SettingsGroup.network,
       title: tr('连接方式与代理'),
       keywords: tr('网络 代理 HTTP HTTPS SOCKS5 直连 站源'),

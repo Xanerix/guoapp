@@ -312,10 +312,20 @@ func TestModuleIndexFiltering(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].ID != "alpha" || entries[0].Version != "1.2.0" || entries[0].API != 2 {
 		t.Fatalf("entries: %+v %v", entries, err)
 	}
-	for _, raw := range []string{`{"format":2,"modules":[]}`, `{"format":1}`, `{"format":1,"modules":null}`, `bad`} {
-		if _, err := parseModuleIndex([]byte(raw)); err == nil {
-			t.Fatalf("accepted %s", raw)
+	for _, raw := range []string{
+		`{"modules":[]}`,
+		`{"format":0,"modules":[]}`,
+		`{"format":-1,"modules":[]}`,
+		`{"format":1}`,
+		`{"format":1,"modules":null}`,
+		`bad`,
+	} {
+		if _, err := parseModuleIndex([]byte(raw)); err == nil || err.Error() != "模块仓库索引格式无效，请检查订阅地址" {
+			t.Fatalf("invalid index %s: %v", raw, err)
 		}
+	}
+	if _, err := parseModuleIndex([]byte(`{"format":2,"modules":[]}`)); err == nil || err.Error() != "索引格式为第 2 版，请更新应用" {
+		t.Fatalf("future index: %v", err)
 	}
 }
 

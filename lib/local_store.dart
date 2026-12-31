@@ -180,20 +180,27 @@ class _SignalNotifier extends ChangeNotifier {
 }
 
 class LocalStore extends ChangeNotifier {
-  LocalStore._(this.preferences, this.files, this._pinHasher);
+  LocalStore._(this.preferences, this.files, this._pinHasher, this._television);
 
   static Future<LocalStore> open(
     SharedPreferences preferences,
     LocalFiles files, {
     Future<String> Function(String, String)? pinHasher,
+    bool television = false,
   }) async {
-    final store = LocalStore._(preferences, files, pinHasher ?? hashProfilePin);
+    final store = LocalStore._(
+      preferences,
+      files,
+      pinHasher ?? hashProfilePin,
+      television,
+    );
     await store._initialize();
     return store;
   }
 
   final SharedPreferences preferences;
   final LocalFiles files;
+  final bool _television;
   final Future<String> Function(String pin, String salt) _pinHasher;
   final _appConfig = _SignalNotifier();
   Object? _appConfigKey;
@@ -911,6 +918,30 @@ class LocalStore extends ChangeNotifier {
   };
   bool get blurAllCovers => _backupFlag('blurAllCovers');
   bool get checkUpdates => _backupFlag('checkUpdates');
+
+  bool get _desktop => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+  int get maxConversionConcurrency => _desktop ? 8 : 4;
+
+  int get conversionConcurrency {
+    final value = _settings['conversionConcurrency'];
+    if (value is int) return value.clamp(1, maxConversionConcurrency);
+    if (_television) return 1;
+    return _desktop ? 3 : 2;
+  }
+
+  Future<void> setConversionConcurrency(int value) => _queue(() async {
+    _requireAdmin();
+    await _saveSettings({
+      ..._settings,
+      'conversionConcurrency': value.clamp(1, maxConversionConcurrency),
+    });
+  });
+
   bool get autoExport => _backupFlag('exportAfterDownload');
   bool get deleteAfterAutoExport => _backupFlag('deleteAfterAutoExport');
   bool get deleteAfterManualExport => _backupFlag('deleteAfterManualExport');

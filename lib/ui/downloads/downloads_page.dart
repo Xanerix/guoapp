@@ -913,7 +913,11 @@ class _DownloadsPageState extends State<DownloadsPage>
     }
     final counts = <String, int>{};
     for (final job in view.pending) {
-      counts[job.state] = (counts[job.state] ?? 0) + 1;
+      final state =
+          job.converting && widget.converter.progressOf(job.id) == null
+          ? 'queued'
+          : job.state;
+      counts[state] = (counts[state] ?? 0) + 1;
     }
     final summary = [
       for (final (state, label) in [
@@ -1123,9 +1127,12 @@ class _JobRow extends StatelessWidget {
         : 16.0;
     final downloading = job.state == 'downloading';
     final failed = job.state == 'failed';
+    final waiting = job.converting && conversion == null;
     final converted = (conversion ?? 0) > 0 ? conversion : null;
     final state = downloading
         ? '${(job.progress * 100).round()}%'
+        : waiting
+        ? tr('等待处理')
         : converted != null
         ? '${job.stateLabel} ${(converted * 100).round()}%'
         : job.stateLabel;
@@ -1213,7 +1220,11 @@ class _JobRow extends StatelessWidget {
                             ],
                           ),
                           LinearProgressIndicator(
-                            value: job.converting ? converted : job.progress,
+                            value: waiting
+                                ? 0
+                                : job.converting
+                                ? converted
+                                : job.progress,
                             minHeight: 4,
                             borderRadius: BorderRadius.circular(2),
                             color: downloading || job.converting

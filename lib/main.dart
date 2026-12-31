@@ -263,6 +263,7 @@ class _AppBootstrapState extends State<AppBootstrap>
         LocalStore.open(
           preferences,
           LocalFiles(Directory(path.join(support.path, 'store'))),
+          television: device.television,
         ),
       ).wait;
       local.sourcesChanged();

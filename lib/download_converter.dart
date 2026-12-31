@@ -11,10 +11,30 @@ import 'download_overview.dart';
 import 'media_pipeline.dart';
 import 'models.dart';
 
+class _Conversion {
+  _Conversion(this.executor);
+
+  final MediaExecutor executor;
+  double progress = 0;
+  bool cancelled = false;
+  bool finishing = false;
+
+  void cancel() {
+    if (cancelled || finishing) return;
+    cancelled = true;
+    unawaited(executor.cancel());
+  }
+}
+
 class DownloadConverter extends ChangeNotifier {
-  DownloadConverter(this.repository, this.downloads, {MediaExecutor? executor})
-    : executor = executor ?? FFmpegExecutor() {
+  DownloadConverter(
+    this.repository,
+    this.downloads, {
+    MediaExecutor Function()? createExecutor,
+  }) : _createExecutor = createExecutor ?? FFmpegExecutor.new,
+       _limit = downloads.store.conversionConcurrency {
     downloads.addListener(_sync);
+    downloads.store.addListener(_updateLimit);
     if (Platform.isIOS) {
       _lifecycle = AppLifecycleListener(onPause: _suspend, onResume: _resume);
     }
@@ -23,16 +43,23 @@ class DownloadConverter extends ChangeNotifier {
 
   final AppRepository repository;
   final DownloadOverview downloads;
-  final MediaExecutor executor;
+  final MediaExecutor Function() _createExecutor;
+  final _running = <String, _Conversion>{};
+  int _limit;
   AppLifecycleListener? _lifecycle;
   final _skipped = <String>{};
   final _danmakuQueue = <({DownloadJob job, int durationMs})>[];
-  String? _current;
-  double? _progress;
   bool _cachingDanmaku = false;
-  bool _cancelled = false, _suspended = false, _disposed = false;
+  bool _suspended = false, _disposed = false;
 
-  double? progressOf(String id) => id == _current ? _progress : null;
+  double? progressOf(String id) => _running[id]?.progress;
+
+  void _updateLimit() {
+    final limit = downloads.store.conversionConcurrency;
+    if (_limit == limit) return;
+    _limit = limit;
+    _sync();
+  }
 
   static List<String> arguments(DownloadConversion work) => [
     if (work.key.isNotEmpty) ...['-decryption_key', work.key],
@@ -56,58 +83,62 @@ class DownloadConverter extends ChangeNotifier {
   ];
 
   void _sync() {
-    _skipped.removeWhere(
-      (id) => !downloads.jobs.any((job) => job.id == id && job.converting),
-    );
-    final current = _current;
-    if (current != null) {
-      if (!downloads.jobs.any((job) => job.id == current && job.converting)) {
-        _cancel();
-      }
-      return;
+    if (_disposed) return;
+    final pending = downloads.pending;
+    final converting = {
+      for (final job in pending)
+        if (job.converting) job.id,
+    };
+    _skipped.retainAll(converting);
+    for (final entry in _running.entries) {
+      if (!converting.contains(entry.key)) entry.value.cancel();
     }
-    if (_suspended || _disposed) return;
-    DownloadJob? next;
-    for (final job in downloads.jobs) {
-      if (!job.converting || _skipped.contains(job.id)) continue;
-      if (next == null ||
-          job.created < next.created ||
-          job.created == next.created &&
-              job.episode.number < next.episode.number) {
-        next = job;
+    if (_suspended || _running.length >= _limit) return;
+    var started = false;
+    for (final job in pending) {
+      if (_running.length >= _limit) break;
+      if (!job.converting ||
+          _running.containsKey(job.id) ||
+          _skipped.contains(job.id)) {
+        continue;
       }
+      final task = _Conversion(_createExecutor());
+      _running[job.id] = task;
+      started = true;
+      unawaited(_convert(job, task));
     }
-    if (next != null) unawaited(_convert(next));
+    if (started) notifyListeners();
   }
 
-  Future<void> _convert(DownloadJob job) async {
-    _current = job.id;
-    _progress = 0;
-    _cancelled = false;
-    notifyListeners();
-    var result = 'cancel';
+  Future<void> _convert(DownloadJob job, _Conversion task) async {
+    final id = job.id;
+    var result = 'failed';
     var durationMs = 0;
+    var claimed = false;
+    var saved = false;
     try {
-      final DownloadConversion work;
-      try {
-        work = await repository.beginConversion(job.id);
-      } catch (_) {
-        _skipped.add(job.id);
-        rethrow;
-      }
-      if (_cancelled) return;
-      final duration = await _duration(work.input);
-      if (_cancelled) return;
-      result = 'failed';
-      await executor.run(
+      final work = await repository.beginConversion(id);
+      claimed = true;
+      if (task.cancelled) return;
+      final duration = await _duration(task.executor, work.input);
+      if (task.cancelled) return;
+      await task.executor.run(
         arguments(work),
         duration: duration,
         progress: (value) {
-          _progress = value;
-          if (!_disposed) notifyListeners();
+          if (_disposed ||
+              task.cancelled ||
+              task.finishing ||
+              _running[id] != task) {
+            return;
+          }
+          task.progress = value;
+          notifyListeners();
         },
       );
-      final outputProbe = await executor.probe(work.output);
+      if (task.cancelled) return;
+      final outputProbe = await task.executor.probe(work.output);
+      if (task.cancelled) return;
       verifyMediaDuration(outputProbe, duration);
       final resolvedDuration = outputProbe.duration > 0
           ? outputProbe.duration
@@ -117,31 +148,39 @@ class DownloadConverter extends ChangeNotifier {
       }
       result = 'done';
     } catch (error) {
-      if (_cancelled) {
-        result = 'cancel';
-      } else if (result == 'failed') {
+      if (!claimed) {
+        _skipped.add(id);
+      } else if (!task.cancelled) {
         DiaryService.add(
           '[下载] 第 ${job.episode.number} 集转换失败：${error.runtimeType}',
           source: job.drama.source,
         );
       }
     } finally {
-      try {
-        await repository.finishConversion(
-          job.id,
-          result,
-          durationMs: durationMs,
-        );
-      } catch (_) {}
-      _current = null;
-      _progress = null;
+      task.finishing = true;
+      if (claimed) {
+        if (task.cancelled) result = 'cancel';
+        try {
+          await repository.finishConversion(id, result, durationMs: durationMs);
+          saved = result == 'done';
+        } catch (error) {
+          DiaryService.add(
+            '[下载] 第 ${job.episode.number} 集保存处理结果失败：${error.runtimeType}',
+            source: job.drama.source,
+          );
+        }
+        if (!task.cancelled) _skipped.add(id);
+      }
+      if (!_disposed) await downloads.refresh();
+      _running.remove(id);
       if (!_disposed) {
         notifyListeners();
-        await downloads.refresh();
         _sync();
       }
     }
-    if (result == 'done') {
+    if (saved &&
+        !_disposed &&
+        downloads.jobs.any((job) => job.id == id && job.completed)) {
       final autoDeletes =
           Platform.isAndroid &&
           downloads.store.autoExport &&
@@ -205,7 +244,7 @@ class DownloadConverter extends ChangeNotifier {
     if (!_disposed) await downloads.refresh();
   }
 
-  Future<double> _duration(String input) async {
+  Future<double> _duration(MediaExecutor executor, String input) async {
     try {
       return (await executor.probe(input)).duration;
     } catch (_) {
@@ -213,15 +252,11 @@ class DownloadConverter extends ChangeNotifier {
     }
   }
 
-  void _cancel() {
-    if (_current == null || _cancelled) return;
-    _cancelled = true;
-    unawaited(executor.cancel());
-  }
-
   void _suspend() {
     _suspended = true;
-    _cancel();
+    for (final task in _running.values) {
+      task.cancel();
+    }
   }
 
   void _resume() {
@@ -234,8 +269,9 @@ class DownloadConverter extends ChangeNotifier {
     _disposed = true;
     _danmakuQueue.clear();
     downloads.removeListener(_sync);
+    downloads.store.removeListener(_updateLimit);
     _lifecycle?.dispose();
-    _cancel();
+    _suspend();
     super.dispose();
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:duanju_app/local_profiles.dart';
 import 'package:duanju_app/local_store.dart';
 import 'package:duanju_app/models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -43,6 +44,42 @@ Future<LocalStore> _withVisitor() async {
 void main() {
   final hongguo = drama('1', title: '红果剧');
   final huangdou = drama('2', source: 'huangdou', title: '黄豆剧');
+
+  test(
+    'conversion limits use device defaults and persist locally for all profiles',
+    () async {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final store = await openStore();
+      expect(store.conversionConcurrency, 2);
+      final tv = await LocalStore.open(
+        store.preferences,
+        store.files,
+        television: true,
+      );
+      addTearDown(tv.dispose);
+      expect(tv.conversionConcurrency, 1);
+      await store.setConversionConcurrency(9);
+      expect((await restartStore(store)).conversionConcurrency, 4);
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final desktop = await openStore();
+      expect(desktop.conversionConcurrency, 3);
+      await desktop.setConversionConcurrency(0);
+      expect(desktop.conversionConcurrency, 1);
+      await desktop.setConversionConcurrency(10);
+      await desktop.saveProfile(
+        name: '访客',
+        sources: ['hongguo'],
+        download: true,
+      );
+      await desktop.switchProfile(
+        desktop.profiles.firstWhere((p) => !p.admin).id,
+      );
+      expect(desktop.conversionConcurrency, 8);
+      await expectLater(desktop.setConversionConcurrency(1), throwsStateError);
+      expect(desktop.conversionConcurrency, 8);
+    },
+  );
 
   group('profiles', () {
     test('users can be added and switched without an admin password', () async {
