@@ -101,18 +101,24 @@ void main() {
 
   Future<(DownloadOverview, DownloadConverter)> start(
     _ConvertingRepository repository,
-    _Executor executor,
-  ) async {
+    _Executor executor, {
+    int limit = 1,
+    List<_Executor> additional = const [],
+  }) async {
+    final store = await openStore();
+    await store.setConversionConcurrency(limit);
     final overview = DownloadOverview(
       repository,
-      await openStore(),
+      store,
       interval: const Duration(hours: 1),
     );
     addTearDown(overview.dispose);
+    final executors = [executor, ...additional].iterator;
     final converter = DownloadConverter(
       repository,
       overview,
-      executor: executor,
+      createExecutor: () =>
+          executors.moveNext() ? executors.current : _Executor(),
     );
     addTearDown(converter.dispose);
     await pumpEventQueue();
@@ -127,7 +133,12 @@ void main() {
         downloadJob(show, 3, state: 'downloading', progress: .4, created: 2),
       ];
     final executor = _Executor();
-    final (_, converter) = await start(repository, executor);
+    final second = _Executor();
+    final (_, converter) = await start(
+      repository,
+      executor,
+      additional: [second],
+    );
 
     expect(repository.begun, ['hongguo:a:1']);
     expect(executor.runs.single, [
@@ -153,13 +164,101 @@ void main() {
     await pumpEventQueue();
     expect(repository.finished, ['hongguo:a:1|done']);
     expect(repository.begun, ['hongguo:a:1', 'hongguo:a:2']);
-    expect(executor.runs.last.take(5), [
+    expect(second.runs.single.take(5), [
       '-allowed_extensions',
       'ALL',
       '-extension_picky',
       '0',
       '-i',
     ]);
+  });
+
+  test('limits parallel work and fills a free slot in order', () async {
+    final repository = _ConvertingRepository()
+      ..jobs = [
+        for (final i in [3, 1, 2]) downloadJob(show, i, state: 'converting'),
+      ];
+    final first = _Executor(), second = _Executor(), third = _Executor();
+    final (overview, converter) = await start(
+      repository,
+      first,
+      limit: 2,
+      additional: [second, third],
+    );
+    await overview.refresh();
+    expect(repository.begun, ['hongguo:a:1', 'hongguo:a:2']);
+    first.progress.single!(.3);
+    second.progress.single!(.7);
+    expect(converter.progressOf('hongguo:a:1'), .3);
+    expect(converter.progressOf('hongguo:a:2'), .7);
+    expect(converter.progressOf('hongguo:a:3'), isNull);
+    second.finish();
+    await pumpEventQueue();
+    expect(repository.begun, ['hongguo:a:1', 'hongguo:a:2', 'hongguo:a:3']);
+    second.progress.single!(1);
+    expect(converter.progressOf('hongguo:a:2'), isNull);
+    expect(converter.progressOf('hongguo:a:3'), 0);
+    expect(first.cancels, 0);
+    first.finish();
+    third.finish();
+    await pumpEventQueue();
+    expect(repository.finished, hasLength(3));
+    expect(repository.begun, hasLength(3));
+    expect(repository.cachedDanmaku, hasLength(3));
+  });
+
+  test(
+    'raising and lowering the limit does not interrupt running work',
+    () async {
+      final repository = _ConvertingRepository()
+        ..jobs = [
+          for (var i = 1; i <= 3; i++)
+            downloadJob(show, i, state: 'converting'),
+        ];
+      final first = _Executor(), second = _Executor(), third = _Executor();
+      final (overview, _) = await start(
+        repository,
+        first,
+        additional: [second, third],
+      );
+      expect(repository.begun, hasLength(1));
+      await overview.store.setConversionConcurrency(2);
+      await pumpEventQueue();
+      expect(repository.begun, hasLength(2));
+      await overview.store.setConversionConcurrency(1);
+      first.finish(AppFailure('failed'));
+      await pumpEventQueue();
+      expect(repository.begun, hasLength(2));
+      expect(second.cancels, 0);
+      second.finish();
+      await pumpEventQueue();
+      expect(repository.begun.last, 'hongguo:a:3');
+      expect(repository.finished, ['hongguo:a:1|failed', 'hongguo:a:2|done']);
+    },
+  );
+
+  test('removing a running task only cancels its own executor', () async {
+    final repository = _ConvertingRepository()
+      ..jobs = [
+        for (var i = 1; i <= 3; i++) downloadJob(show, i, state: 'converting'),
+      ];
+    final first = _Executor(), second = _Executor(), third = _Executor();
+    final (overview, _) = await start(
+      repository,
+      first,
+      limit: 2,
+      additional: [second, third],
+    );
+    repository.jobs = repository.jobs!.skip(1).toList();
+    await overview.refresh();
+    await pumpEventQueue();
+    expect(first.cancels, 1);
+    expect(second.cancels, 0);
+    expect(repository.finished, ['hongguo:a:1|cancel']);
+    expect(third.runs, hasLength(1));
+    second.finish();
+    await pumpEventQueue();
+    expect(repository.finished.last, 'hongguo:a:2|done');
   });
 
   test('audio-only chapters convert without a video track', () async {
@@ -225,7 +324,7 @@ void main() {
     await pumpEventQueue();
 
     expect(repository.begun, ['hongguo:a:2']);
-    expect(repository.finished, ['hongguo:a:2|cancel']);
+    expect(repository.finished, isEmpty);
     expect(executor.runs, isEmpty);
   });
 

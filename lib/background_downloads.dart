@@ -140,7 +140,7 @@ class DownloadTaskHandler extends TaskHandler {
                 (bytes / 1048576).toStringAsFixed(1),
               ])
             : work > 0 && converting > 0
-            ? tr('{0} 集正在处理', [converting])
+            ? tr('待处理和处理中共 {0} 集', [converting])
             : work > 0
             ? tr('正在合并或迁移本地视频')
             : tr('下载已完成或暂停'),

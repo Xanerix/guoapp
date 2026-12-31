@@ -14,7 +14,11 @@ const englishTexts = <String, String>{
   '后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。':
       'The background download service failed to start. Make sure notifications are allowed and the system isn\'t restricting this app in the background, or keep the app in the foreground and try again.',
   '{0} 集下载中 · {1} MB': 'Downloading {0} episodes · {1} MB',
-  '{0} 集正在处理': 'Processing {0} episodes',
+  '待处理和处理中共 {0} 集': '{0} episodes queued or processing',
+  '等待处理': 'Waiting to process',
+  '同时处理任务数': 'Concurrent processing tasks',
+  '仅影响下载完成后的文件处理': 'Only affects file processing after download',
+  '下载 文件处理 并发 转换': 'downloads file processing concurrency conversion',
   '正在合并或迁移本地视频': 'Merging or moving local videos',
   '下载已完成或暂停': 'Downloads completed or paused',
   '正在等待下载任务': 'Waiting for download tasks',

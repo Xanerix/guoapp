@@ -884,6 +884,20 @@ class SettingsSection extends StatelessWidget {
                   )
                 : null,
           ),
+          ValueTile<int>(
+            title: tr('同时处理任务数'),
+            subtitle: admin ? tr('仅影响下载完成后的文件处理') : adminOnly,
+            options: {
+              for (var i = 1; i <= store.maxConversionConcurrency; i++) i: '$i',
+            },
+            value: store.conversionConcurrency,
+            onChanged: admin
+                ? (value) => saveSetting(
+                    context,
+                    () => store.setConversionConcurrency(value),
+                  )
+                : null,
+          ),
           SwitchTile(
             title: tr('按站源分类保存'),
             subtitle: admin ? tr('新任务按站源分子目录保存') : adminOnly,

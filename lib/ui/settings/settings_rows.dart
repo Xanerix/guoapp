@@ -852,7 +852,7 @@ class _DesktopDropdownRoute<T> extends PopupRoute<T> {
           const gap = 5.0;
           const padding = 5.0;
           const itemHeight = 36.0;
-          const maxHeight = 280.0;
+          const maxHeight = 8 * itemHeight + padding * 2;
           final width = anchorRect.width;
           final desiredHeight = math.min(
             maxHeight,
