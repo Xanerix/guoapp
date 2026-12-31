@@ -172,6 +172,88 @@ func TestVideoRequestHongguoRotatingCDN(t *testing.T) {
 	read(second, "/replaced", bytes.Repeat([]byte("z"), 65536), 65536)
 }
 
+func TestVideoRequestHongguoFileVersion(t *testing.T) {
+	const hash = "0123456789abcdef0123456789abcdef"
+	data := []byte("abcdefghijklmnop")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Range") != "" {
+			t.Error("file hash sent as If-Range")
+		}
+		body := data
+		switch r.URL.Path {
+		case "/tag":
+			w.Header().Set("ETag", `"`+strings.ToUpper(hash)+`"`)
+		case "/denied":
+			w.WriteHeader(http.StatusForbidden)
+			return
+		case "/new":
+			body = bytes.Repeat([]byte{'n'}, len(data))
+		case "/conflict":
+			w.Header().Set("ETag", `"different"`)
+			body = bytes.Repeat([]byte{'x'}, len(data))
+		case "/size":
+			body = []byte("longer than expected")
+		case "/private":
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "video.mp4", time.Time{}, bytes.NewReader(body))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	e := videoTestEngine(t, dir)
+	read := func(path, id string, start int, want []byte, disk, written int64) {
+		t.Helper()
+		m := jsMedia{URL: srv.URL + path, Quality: 1080, FileHash: id, FileSize: int64(len(data))}.providerMedia()
+		entry, token := e.stream.openEpisode("hongguo", "episode", m)
+		defer e.stream.nativeRelease(token)
+		status := 206
+		if want == nil {
+			status = 403
+		}
+		videoTestGet(t, entry, fmt.Sprintf("bytes=%d-15", start), status, want)
+		s := &e.stream.sessions[token].video
+		if s.disk.Load() != disk || s.written.Load() != written || disk == 16 && s.network.Load() != 1 {
+			t.Fatalf("%s disk=%d written=%d network=%d", path, s.disk.Load(), s.written.Load(), s.network.Load())
+		}
+	}
+	read("/plain", hash, 8, data[8:], 0, 8)
+	e = videoTestEngine(t, dir)
+	read("/tag?other=1", hash, 0, data, 8, 8)
+	read("/rotated", hash, 0, data, 16, 0)
+	read("/denied", hash, 0, nil, 0, 0)
+	read("/new", strings.Repeat("b", 32), 0, bytes.Repeat([]byte{'n'}, 16), 0, 16)
+	read("/private", hash, 0, data, 0, 0)
+	read("/size", hash, 0, []byte("longer than expe"), 0, 0)
+	read("/plain", hash, 0, data, 0, 16)
+	read("/conflict", hash, 0, bytes.Repeat([]byte{'x'}, 16), 0, 0)
+	read("/plain", "not-a-hash", 0, data, 0, 0)
+}
+
+func TestVideoRequestHongguoFileConflictFallsBack(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	data := []byte("0123456789")
+	o := videoTestOrigin(t, data)
+	m := ProviderMedia{URL: o.address + "/weak", FileHash: strings.Repeat("a", 32), FileSize: 10, CENCKey: []byte("0123456789abcdef")}
+	_, token := e.stream.openEpisode("hongguo", "episode", m)
+	defer e.stream.nativeRelease(token)
+	session := e.stream.sessions[token]
+	for _, start := range []int64{0, 5} {
+		resp, _, err := e.stream.cencRange(context.Background(), session, m.URL, start, start+4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || !bytes.Equal(got, data[start:start+5]) {
+			t.Fatal("missing upstream data")
+		}
+	}
+	if session.video.written.Load() != 0 || o.sent.Load() != 10 {
+		t.Fatal("conflicting file version reused")
+	}
+}
+
 func TestVideoRequestHongguoSessionRanges(t *testing.T) {
 	data := bytes.Repeat([]byte("0123456789abcdef"), 8192)
 	var calls atomic.Int32
@@ -432,7 +514,7 @@ func TestVideoRequestRejectsBadRanges(t *testing.T) {
 			reply := &preloadResponse{status: http.StatusPartialContent, length: tc.length, header: http.Header{"Content-Type": {"video/mp4"}, "Content-Range": {tc.value}, "Etag": {`"test"`}}, data: []byte(tc.body)}
 			stream := &nativeStreamServer{downloader: reply.downloader(), videoCache: cache}
 			session := &nativeStreamSession{source: "test"}
-			session.video.init(stream, session, "", 0)
+			session.video.init(stream, session, "", ProviderMedia{})
 			req, _ := http.NewRequest("GET", "https://example.test/test.mp4", nil)
 			req.Header.Set("Range", "bytes=0-3")
 			resp, err := stream.videoRequest(session, nativeStreamAsset{kind: "media"}, req)

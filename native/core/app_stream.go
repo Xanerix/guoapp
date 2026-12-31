@@ -244,7 +244,7 @@ func (stream *nativeStreamServer) openEpisode(source, episode string, media Prov
 		ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials,
 		source: source, diagnosticID: nativeStreamID(token),
 	}
-	session.video.init(stream, session, episode, media.Quality)
+	session.video.init(stream, session, episode, media)
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {

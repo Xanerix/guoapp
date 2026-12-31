@@ -27,12 +27,17 @@ const (
 
 type videoVersion struct {
 	ETag        string
+	FileHash    string `json:",omitempty"`
 	Total       int64
 	ContentType string
 }
 
 func (v videoVersion) sameVersion(other videoVersion) bool {
-	return v.ETag == other.ETag && v.Total == other.Total
+	return v.ETag == other.ETag && v.FileHash == other.FileHash && v.Total == other.Total
+}
+
+func validVideoFileHash(hash string) bool {
+	return len(hash) == 32 && strings.Trim(hash, "0123456789abcdef") == "" && hash != "00000000000000000000000000000000"
 }
 
 type videoSegmentHeader struct {
@@ -52,10 +57,15 @@ func (h videoSegmentHeader) valid() bool {
 			return false
 		}
 	}
+	if len(h.ContentType) > 256 || strings.ContainsAny(h.ContentType, "\r\n") || !utf8.ValidString(h.ContentType) {
+		return false
+	}
 	tag := h.ETag
+	if h.FileHash != "" {
+		return tag == "" && validVideoFileHash(h.FileHash)
+	}
 	return len(tag) >= 2 && len(tag) <= 256 && tag[0] == '"' && tag[len(tag)-1] == '"' &&
-		!strings.ContainsAny(tag[1:len(tag)-1], "\"\r\n\t ") && utf8.ValidString(tag) &&
-		len(h.ContentType) <= 256 && !strings.ContainsAny(h.ContentType, "\r\n") && utf8.ValidString(h.ContentType)
+		!strings.ContainsAny(tag[1:len(tag)-1], "\"\r\n\t ") && utf8.ValidString(tag)
 }
 
 func readVideoHeader(r io.Reader, size int64) (videoSegmentHeader, bool) {

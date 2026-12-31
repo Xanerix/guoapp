@@ -27,6 +27,8 @@ type videoSession struct {
 	gen             uint64
 	scope           string
 	hasEpisode      bool
+	fileVersion     videoVersion
+	fileConflict    bool
 	mu              sync.Mutex
 	verified        map[string]videoVersion
 	skip            string
@@ -36,7 +38,7 @@ type videoSession struct {
 	written, memory atomic.Int64
 }
 
-func (s *videoSession) init(stream *nativeStreamServer, session *nativeStreamSession, episode string, quality int) {
+func (s *videoSession) init(stream *nativeStreamServer, session *nativeStreamSession, episode string, media ProviderMedia) {
 	cache := stream.videoCache
 	if cache == nil || session.credentials != nil || stream.downloader.isIncognito(session.source) {
 		return
@@ -47,7 +49,10 @@ func (s *videoSession) init(stream *nativeStreamServer, session *nativeStreamSes
 	}
 	s.cache = cache
 	s.hasEpisode = episode != ""
-	s.scope = fmt.Sprintf("%q:%q:%d:%q", session.source, episode, quality, session.referer)
+	s.scope = fmt.Sprintf("%q:%q:%d:%q", session.source, episode, media.Quality, session.referer)
+	if session.source == "hongguo" && s.hasEpisode && media.FileSize > 0 && validVideoFileHash(media.FileHash) {
+		s.fileVersion = videoVersion{FileHash: media.FileHash, Total: media.FileSize}
+	}
 	s.verified = make(map[string]videoVersion)
 }
 
@@ -70,6 +75,9 @@ func (s *videoSession) skipped(reason string) {
 func (s *videoSession) remember(key string, version videoVersion, pin bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if version.FileHash != "" && s.fileConflict {
+		return false
+	}
 	if old, ok := s.verified[key]; pin && ok && !old.sameVersion(version) {
 		return false
 	}
@@ -99,8 +107,17 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 		return stream.nativeRequest(request)
 	}
 	hongguo := media && session.source == "hongguo" && s.hasEpisode
+	f := videoFetch{stream: stream, state: s, request: request, asset: asset, pin: media && len(session.cencKey) > 0, hongguo: hongguo}
 	address := request.URL.String()
-	if hongguo {
+	if hongguo && s.fileVersion.FileHash != "" {
+		s.mu.Lock()
+		conflict := s.fileConflict
+		s.mu.Unlock()
+		if conflict || request.Header.Get("If-Range") != "" {
+			return f.upstream(request)
+		}
+		address = fmt.Sprintf("file:%t:%s:%d", f.pin, s.fileVersion.FileHash, s.fileVersion.Total)
+	} else if hongguo {
 		query := request.URL.Query()
 		for name := range query {
 			switch strings.ToLower(name) {
@@ -112,8 +129,8 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 		address = fmt.Sprintf("variant:%t:%s", len(session.cencKey) > 0, query.Encode())
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%q:%q", s.scope, asset.kind, asset.transform, address))))
-	f := videoFetch{stream: stream, state: s, request: request, asset: asset, key: key, pin: media && len(session.cencKey) > 0, hongguo: hongguo}
-	if hongguo {
+	f.key = key
+	if hongguo && s.fileVersion.FileHash == "" {
 		s.mu.Lock()
 		local := s.localRange
 		s.mu.Unlock()
@@ -125,7 +142,7 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 		}
 	}
 	version, ok := s.cache.lookup(s.gen, key)
-	if !ok {
+	if !ok || version.FileHash != "" && (!hongguo || !version.sameVersion(s.fileVersion)) {
 		return f.cold()
 	}
 	start, end, valid := cencRequestRange(request.Header.Get("Range"), version.Total)
@@ -153,7 +170,7 @@ func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, ass
 			return resp, nil
 		}
 		if !videoMatches(resp, version, first, last, conditional) {
-			if !hongguo || resp.Header.Get("ETag") != "" {
+			if version.FileHash != "" || !hongguo || resp.Header.Get("ETag") != "" {
 				s.cache.drop(s.gen, key, version)
 			}
 			if resp.StatusCode == http.StatusOK && request.Header.Get("Range") == "" {
@@ -301,7 +318,8 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		return resp, nil
 	}
 	var epoch uint64
-	if f.hongguo {
+	useFile := f.hongguo && f.state.fileVersion.FileHash != ""
+	if f.hongguo && !useFile {
 		f.state.mu.Lock()
 		f.state.localRange = nil
 		f.state.rangeEpoch++
@@ -312,7 +330,7 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		f.state.mu.Lock()
 		known, pinned := f.state.verified[f.key]
 		f.state.mu.Unlock()
-		if pinned && known.ETag != resp.Header.Get("ETag") {
+		if pinned && !known.matchesTag(resp.Header.Get("ETag")) {
 			resp.Body.Close()
 			return nil, errVideoChanged
 		}
@@ -322,24 +340,6 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		return resp, nil
 	}
 	etag := resp.Header.Get("ETag")
-	var until time.Time
-	if etag == "" && f.hongguo && req.Header.Get("If-Range") == "" {
-		until = videoFreshUntil(resp.Header)
-	}
-	switch {
-	case etag == "" && !until.After(time.Now()):
-		f.state.skipped("etag_missing")
-		return resp, nil
-	case strings.HasPrefix(etag, "W/"):
-		f.state.skipped("etag_weak")
-		return resp, nil
-	case etag != "" && !strings.HasPrefix(etag, `"`):
-		f.state.skipped("etag_unquoted")
-		return resp, nil
-	case etag != "" && (len(etag) < 3 || len(etag) > 256 || etag[len(etag)-1] != '"' || strings.ContainsAny(etag[1:len(etag)-1], "\"\r\n\t ")):
-		f.state.skipped("etag_invalid")
-		return resp, nil
-	}
 	typ, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if !(strings.HasPrefix(typ, "video/") || strings.HasPrefix(typ, "audio/") || typ == "application/octet-stream" || typ == "application/mp4" || typ == "image/png" && f.asset.transform != "") || strings.Contains(typ, "mpegurl") {
 		f.state.skipped("type")
@@ -357,9 +357,38 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		return resp, nil
 	}
 	version := videoVersion{ETag: etag, ContentType: typ, Total: total}
-	if etag == "" {
+	switch {
+	case useFile:
+		version = f.state.fileVersion
+		version.ContentType = typ
+		if total != version.Total || !version.matchesTag(etag) {
+			f.state.mu.Lock()
+			_, verified := f.state.verified[f.key]
+			f.state.fileConflict = !verified
+			f.state.skip = "file_version_mismatch"
+			f.state.mu.Unlock()
+			if verified {
+				resp.Body.Close()
+				return nil, errVideoChanged
+			}
+			return resp, nil
+		}
+	case etag == "":
 		f.state.skipped("etag_missing")
-		resp.Body = &videoRecording{ReadCloser: resp.Body, fetch: f, version: version, offset: start, end: end, until: until, epoch: epoch}
+		if f.hongguo && req.Header.Get("If-Range") == "" {
+			if until := videoFreshUntil(resp.Header); until.After(time.Now()) {
+				resp.Body = &videoRecording{ReadCloser: resp.Body, fetch: f, version: version, offset: start, end: end, until: until, epoch: epoch}
+			}
+		}
+		return resp, nil
+	case strings.HasPrefix(etag, "W/"):
+		f.state.skipped("etag_weak")
+		return resp, nil
+	case !strings.HasPrefix(etag, `"`):
+		f.state.skipped("etag_unquoted")
+		return resp, nil
+	case len(etag) < 3 || len(etag) > 256 || etag[len(etag)-1] != '"' || strings.ContainsAny(etag[1:len(etag)-1], "\"\r\n\t "):
+		f.state.skipped("etag_invalid")
 		return resp, nil
 	}
 	if !f.state.remember(f.key, version, f.pin) {
@@ -376,13 +405,22 @@ func (f *videoFetch) probe(first, last int64, v videoVersion, conditional bool) 
 		req.Header.Set("If-None-Match", v.ETag)
 	} else {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", first, last))
-		req.Header.Set("If-Range", v.ETag)
+		if v.ETag != "" {
+			req.Header.Set("If-Range", v.ETag)
+		}
 	}
 	return f.upstream(req)
 }
 
+func (v videoVersion) matchesTag(tag string) bool {
+	if v.FileHash != "" {
+		return tag == "" || strings.EqualFold(tag, `"`+v.FileHash+`"`)
+	}
+	return tag == v.ETag
+}
+
 func videoMatches(resp *http.Response, v videoVersion, first, last int64, conditional bool) bool {
-	if !videoStorable(resp) || resp.Header.Get("ETag") != v.ETag {
+	if !videoStorable(resp) || !v.matchesTag(resp.Header.Get("ETag")) {
 		return false
 	}
 	if conditional {
@@ -432,7 +470,7 @@ func (r *videoRecording) Read(p []byte) (int, error) {
 				}
 			}
 			s := r.fetch.state
-			if r.version.ETag == "" {
+			if r.version.ETag == "" && r.version.FileHash == "" {
 				s.mu.Lock()
 				if s.rangeEpoch == r.epoch && s.gen == s.cache.generation() && time.Now().Before(r.until) {
 					s.localRange = &videoSessionRange{address: r.fetch.request.URL.String(), version: r.version, until: r.until, start: r.offset, data: r.buf}

@@ -22,6 +22,8 @@ type ProviderMedia struct {
 	HLSKey         []byte
 	CENCKey        []byte
 	Quality        int
+	FileHash       string
+	FileSize       int64
 	Variants       []ProviderMedia
 }
 

@@ -146,12 +146,15 @@ type jsMedia struct {
 	HLSKey         []byte         `json:"hlsKey"`
 	CENCKey        []byte         `json:"cencKey"`
 	Quality        int            `json:"quality"`
+	FileHash       string         `json:"fileHash,omitempty"`
+	FileSize       int64          `json:"fileSize,omitempty"`
 	DurationMS     int64          `json:"durationMs"`
 	Variants       []jsMedia      `json:"variants"`
 }
 
 func (media jsMedia) providerMedia() ProviderMedia {
 	converted := ProviderMedia{MediaTransform: media.MediaTransform, URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
+		FileHash: media.FileHash, FileSize: media.FileSize,
 		HLSKey: media.HLSKey, CENCKey: media.CENCKey, Duration: time.Duration(media.DurationMS) * time.Millisecond}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &MediaCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
@@ -168,6 +171,7 @@ func (media jsMedia) providerMedia() ProviderMedia {
 
 func moduleMedia(media ProviderMedia) jsMedia {
 	converted := jsMedia{MediaTransform: media.MediaTransform, URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality,
+		FileHash: media.FileHash, FileSize: media.FileSize,
 		HLSKey: media.HLSKey, CENCKey: media.CENCKey, DurationMS: media.Duration.Milliseconds()}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &jsCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
