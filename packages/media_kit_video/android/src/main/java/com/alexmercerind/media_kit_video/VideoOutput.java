@@ -10,6 +10,7 @@ package com.alexmercerind.media_kit_video;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Surface;
 
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -46,18 +47,33 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
     private final TextureUpdateCallback textureUpdateCallback;
 
     private final TextureRegistry.SurfaceProducer surfaceProducer;
-
+    private final TextureRegistry.SurfaceTextureEntry textureEntry;
+    private final Surface textureSurface;
     private final Object lock = new Object();
 
-    VideoOutput(TextureRegistry textureRegistryReference, TextureUpdateCallback textureUpdateCallback) {
+    VideoOutput(TextureRegistry registry, boolean surfaceTexture, TextureUpdateCallback textureUpdateCallback) {
         this.textureUpdateCallback = textureUpdateCallback;
-
-        surfaceProducer = textureRegistryReference.createSurfaceProducer();
-        surfaceProducer.setCallback(this);
+        if (surfaceTexture) {
+            surfaceProducer = null;
+            textureEntry = registry.createSurfaceTexture();
+            textureSurface = new Surface(textureEntry.surfaceTexture());
+            id = textureEntry.id();
+        } else {
+            textureEntry = null;
+            textureSurface = null;
+            surfaceProducer = registry.createSurfaceProducer();
+            surfaceProducer.setCallback(this);
+        }
     }
 
     public void dispose() {
         synchronized (lock) {
+            if (textureEntry != null) {
+                releaseWindowReference();
+                textureSurface.release();
+                textureEntry.release();
+                return;
+            }
             try {
                 surfaceProducer.getSurface().release();
             } catch (Throwable e) {
@@ -79,6 +95,15 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
     private void setSurfaceSize(int width, int height, boolean force) {
         synchronized (lock) {
             try {
+                if (textureEntry != null) {
+                    textureEntry.surfaceTexture().setDefaultBufferSize(width, height);
+                    if (wid == 0) {
+                        wid = newGlobalObjectRef(textureSurface);
+                    }
+                    Log.i(TAG, "surface=SurfaceTexture size=" + width + "x" + height);
+                    textureUpdateCallback.onTextureUpdate(id, wid, width, height);
+                    return;
+                }
                 if (!force && surfaceProducer.getWidth() == width && surfaceProducer.getHeight() == height) {
                     return;
                 }
@@ -105,11 +130,15 @@ public class VideoOutput implements TextureRegistry.SurfaceProducer.Callback {
         synchronized (lock) {
             Log.i(TAG, "onSurfaceCleanup");
             textureUpdateCallback.onTextureUpdate(id, 0, surfaceProducer.getWidth(), surfaceProducer.getHeight());
-            if (wid != 0) {
-                final long widReference = wid;
-                handler.postDelayed(() -> deleteGlobalObjectRef(widReference), 5000);
-            }
+            releaseWindowReference();
         }
+    }
+
+    private void releaseWindowReference() {
+        if (wid == 0) return;
+        final long widReference = wid;
+        wid = 0;
+        handler.postDelayed(() -> deleteGlobalObjectRef(widReference), 5000);
     }
 
     private static long newGlobalObjectRef(Object object) {

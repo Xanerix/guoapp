@@ -467,8 +467,18 @@ class PlaybackSession extends ChangeNotifier {
         return;
       }
     }
+    final environment = RuntimeDiagnostics.instance.environment;
+    final directTexture =
+        const bool.fromEnvironment('MPV_SURFACE_TEXTURE') &&
+        Platform.isAndroid &&
+        values['current-vo'] == 'mediacodec_embed' &&
+        _hasVideoTexture?.call(player) == true;
+    final output = directTexture
+        ? 'backend=mpv surface=SurfaceTexture model=${environment['model']} '
+              'cpu=${environment['cpu']} '
+        : '';
     await _recordVideoDiagnostic(
-      'decoder=$decoder index=$_index hwdec=${values['hwdec-current']} '
+      '${output}decoder=$decoder index=$_index hwdec=${values['hwdec-current']} '
       'hwdec_option=${values['hwdec']} '
       'vo=${values['current-vo']} codec=${values['video-codec']} '
       'fps=${values['container-fps']} format=${parameters.pixelformat} '

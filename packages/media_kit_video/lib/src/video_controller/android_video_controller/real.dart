@@ -194,6 +194,10 @@ class AndroidVideoController extends PlatformVideoController {
       'VideoOutputManager.Create',
       {
         'handle': handle.toString(),
+        if (const bool.fromEnvironment('MPV_SURFACE_TEXTURE') &&
+            configuration.vo == 'mediacodec_embed' &&
+            configuration.hwdec == 'mediacodec')
+          'surfaceTexture': true,
       },
     );
 
