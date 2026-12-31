@@ -482,6 +482,7 @@ abstract final class AppTheme {
     );
     return theme.copyWith(
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      hoverColor: colors.onSurface.withValues(alpha: 0.08),
       focusColor: colors.primary.withValues(alpha: 0.16),
       iconButtonTheme: IconButtonThemeData(style: button),
       filledButtonTheme: FilledButtonThemeData(style: button),

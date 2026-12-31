@@ -15,6 +15,7 @@ import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/bar_button.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/desktop_page_header.dart';
 import '../widgets/drama_grid.dart';
@@ -23,6 +24,7 @@ import '../widgets/focus_ring.dart';
 import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
+import '../widgets/television_group_page.dart';
 import 'download_actions.dart';
 import 'downloaded_drama_page.dart';
 import 'merge_actions.dart';
@@ -42,11 +44,13 @@ class DownloadsPage extends StatefulWidget {
     required this.downloads,
     required this.converter,
     required this.merges,
+    this.showDownloaded = false,
   });
   final LocalStore store;
   final DownloadOverview downloads;
   final DownloadConverter converter;
   final MergeQueue merges;
+  final bool showDownloaded;
 
   @override
   State<DownloadsPage> createState() => _DownloadsPageState();
@@ -56,6 +60,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     with SingleTickerProviderStateMixin {
   late final _tabs = TabController(
     length: 3,
+    initialIndex: widget.showDownloaded ? 1 : 0,
     vsync: this,
     animationDuration: Duration.zero,
   )..addListener(_tabChanged);
@@ -229,6 +234,7 @@ class _DownloadsPageState extends State<DownloadsPage>
       };
       final scopedBody = StaggerScope(
         trigger: (index, view.source),
+        offsetY: AppScope.of(context).television ? 16 : 18,
         child: body,
       );
       final swiped = touch && widget.downloads.available
@@ -286,6 +292,9 @@ class _DownloadsPageState extends State<DownloadsPage>
         );
       }
       return DesktopToolbarButton(onPressed: onPressed, child: Text(label));
+    }
+    if (AppScope.of(context).television && icon != null) {
+      return BarButton(icon: icon, tooltip: label, onPressed: onPressed);
     }
     return FocusRing(
       child: icon == null
@@ -708,7 +717,7 @@ class _DownloadsPageState extends State<DownloadsPage>
           ),
   );
 
-  Widget _wideTitle(_View view, {bool television = false}) => FadeSwitcher(
+  Widget _wideTitle(_View view) => FadeSwitcher(
     duration: Motion.short,
     alignment: AlignmentDirectional.centerStart,
     child: Text(
@@ -716,9 +725,6 @@ class _DownloadsPageState extends State<DownloadsPage>
       key: ValueKey(view.selection == null),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: television
-          ? const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)
-          : null,
     ),
   );
 
@@ -756,39 +762,26 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
-  Widget _television(BuildContext context, _View view, Widget body) => Scaffold(
-    body: SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 24, 8),
-            child: SizedBox(
-              height: 48,
-              child: Row(
-                spacing: 8,
-                children: [
-                  _wideLeading(context, view),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: _wideTitle(view, television: true),
-                    ),
-                  ),
-                  ?_wideActions(view),
-                ],
-              ),
-            ),
-          ),
-          _tabBar(24),
-          const SizedBox(height: 8),
-          _chipsSlot(context, _sourceChips(view, inset: 24)),
-          Expanded(child: body),
-        ],
+  Widget _television(BuildContext context, _View view, Widget body) {
+    final selection = view.selection;
+    return TelevisionGroupPage(
+      title: tr('下载'),
+      labels: _tabLabels(),
+      index: _tabs.index,
+      onSelected: (index) => _tabs.index = index,
+      editing: selection != null,
+      preferContent: true,
+      detailTitle: selection == null
+          ? [tr('下载中'), tr('已下载'), tr('合并')][_tabs.index]
+          : _selectedTitle(selection),
+      actions: _wideActions(view),
+      belowHeader: _chipsSlot(
+        context,
+        _sourceChips(view, inset: 24, scroll: true),
       ),
-    ),
-  );
+      child: body,
+    );
+  }
 
   Widget _chipsSlot(BuildContext context, Widget? chips) => AnimatedSize(
     duration: Motion.of(context, Motion.short),
@@ -820,7 +813,12 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (scroll) {
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.fromLTRB(inset, 8, inset, 4),
+        padding: EdgeInsets.fromLTRB(
+          inset,
+          8,
+          AppScope.of(context).television ? televisionInset : inset,
+          4,
+        ),
         child: Row(spacing: 8, children: chips),
       );
     }
@@ -837,6 +835,14 @@ class _DownloadsPageState extends State<DownloadsPage>
         FormFactor.television => 24,
       };
 
+  EdgeInsets _listPadding(BuildContext context, double top) {
+    if (AppScope.of(context).television) {
+      return const EdgeInsets.fromLTRB(24, 8, televisionInset, 27);
+    }
+    final inset = _contentInset(context);
+    return EdgeInsets.fromLTRB(inset, top, inset, 32);
+  }
+
   Widget _taskList(
     BuildContext context,
     ListChanges changes, {
@@ -847,7 +853,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     final pad = AppScope.formFactorOf(context) == FormFactor.pad;
     final inset = _contentInset(context);
     final headerCount = summary == null ? 0 : 1;
-    final gap = pad ? 12.0 : 8.0;
+    final gap = pad || AppScope.of(context).television ? 12.0 : 8.0;
     Widget list(int columns) => ListView.separated(
       findItemIndexCallback: columns == 1
           ? (key) {
@@ -855,12 +861,7 @@ class _DownloadsPageState extends State<DownloadsPage>
               return index == null ? null : index + headerCount;
             }
           : null,
-      padding: EdgeInsets.fromLTRB(
-        inset,
-        summary != null || pad ? 8 : 12,
-        inset,
-        32,
-      ),
+      padding: _listPadding(context, summary != null || pad ? 8 : 12),
       itemCount: headerCount + (count + columns - 1) ~/ columns,
       separatorBuilder: (_, index) =>
           SizedBox(height: index < headerCount ? 4 : gap),
@@ -1023,16 +1024,18 @@ class _DownloadsPageState extends State<DownloadsPage>
         ),
       );
     }
-    final inset = _contentInset(context);
     return ListMotion(
       ids: view.downloaded.map((item) => item.drama.id),
       focusOwner: AppScope.of(context).television ? this : null,
       filter: view.source,
       builder: (changes) => GridView.builder(
         findChildIndexCallback: changes.indexOf,
-        padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
+        padding: AppScope.of(context).television
+            ? const EdgeInsets.fromLTRB(24, 18, televisionInset, 27)
+            : _listPadding(context, 12),
         gridDelegate: AdaptivePosterGridDelegate.progress(
           context,
+          adaptiveTelevisionColumns: true,
           columnsRef: _gridColumns,
         ),
         itemCount: view.downloaded.length,
@@ -1078,6 +1081,8 @@ class _DownloadsPageState extends State<DownloadsPage>
                         ),
                   onMore: view.selection == null
                       ? () => setState(() => _selection = {item.drama.id})
+                      : AppScope.of(context).television
+                      ? () => _toggle(item.drama.id)
                       : null,
                 ),
               ),
@@ -1111,7 +1116,9 @@ class _JobRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final radius = AppScope.formFactorOf(context) == FormFactor.pad
+    final television = AppScope.of(context).television;
+    final radius =
+        television || AppScope.formFactorOf(context) == FormFactor.pad
         ? AppRadius.card
         : 16.0;
     final downloading = job.state == 'downloading';
@@ -1147,15 +1154,25 @@ class _JobRow extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: selected == null ? null : onToggle,
-            onLongPress: selected == null ? onSelect : null,
+            onTap: selected != null
+                ? onToggle
+                : television && !job.converting
+                ? onControl
+                : null,
+            onLongPress: selected == null && !television ? onSelect : null,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
                 spacing: 16,
                 children: [
                   if (selected case final selected?)
-                    Checkbox(value: selected, onChanged: (_) => onToggle()),
+                    ExcludeFocus(
+                      excluding: television,
+                      child: Checkbox(
+                        value: selected,
+                        onChanged: (_) => onToggle(),
+                      ),
+                    ),
                   SizedBox(
                     width: 48,
                     height: 72,
@@ -1232,7 +1249,8 @@ class _JobRow extends StatelessWidget {
                     ),
                   ),
                   if (selected == null && !job.converting)
-                    FocusRing(
+                    ExcludeFocus(
+                      excluding: television,
                       child: IconButton.filledTonal(
                         tooltip: failed
                             ? tr('重试')
@@ -1308,7 +1326,8 @@ class _MergeRow extends StatelessWidget {
       child: Material(
         color: colors.surfaceContainer,
         shape: smoothShape(
-          AppScope.formFactorOf(context) == FormFactor.pad
+          AppScope.of(context).television ||
+                  AppScope.formFactorOf(context) == FormFactor.pad
               ? AppRadius.card
               : 16,
         ),

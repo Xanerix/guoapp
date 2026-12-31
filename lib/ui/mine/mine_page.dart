@@ -63,9 +63,13 @@ class MinePage extends StatelessWidget {
 
   void _openDownloads(BuildContext context) => openPage<void>(
     context,
-    (_) => DownloadsPage(
+    (context) => DownloadsPage(
       store: store,
       downloads: downloads,
+      showDownloaded:
+          AppScope.of(context).television &&
+          downloads.counts.pending == 0 &&
+          downloads.completed > 0,
       converter: converter,
       merges: merges,
     ),
@@ -229,6 +233,7 @@ class MinePage extends StatelessWidget {
     final recent = history.take(columns - 1).toList();
     return LayoutBuilder(
       builder: (context, constraints) {
+        var entryWave = 2;
         final tile =
             (constraints.maxWidth - padding.horizontal - gap * (columns - 1)) /
             columns;
@@ -313,32 +318,51 @@ class MinePage extends StatelessWidget {
                           primary: true,
                           focusNode: recent.isEmpty ? entryFocus : null,
                           title: store.profile.name,
-                          subtitle: tr('{0} · 切换用户', [
-                            store.profile.admin ? tr('管理员') : tr('普通用户'),
-                          ]),
+                          subtitle: tr('切换用户'),
                           onTap: () => openUsers(context, store),
                         ),
                       ),
                     ),
+                    if (downloads.available)
+                      Expanded(
+                        child: StaggerWave(
+                          wave: ++entryWave,
+                          child: ListenableBuilder(
+                            listenable: downloads,
+                            builder: (context, _) => _TelevisionEntry(
+                              icon: Icons.download_rounded,
+                              title: tr('下载'),
+                              subtitle: downloads.active > 0
+                                  ? tr('{0} 集下载中', [downloads.active])
+                                  : downloads.counts.pending > 0
+                                  ? tr('未完成 {0} 集', [downloads.counts.pending])
+                                  : downloads.completed > 0
+                                  ? tr('已下载 {0} 集', [downloads.completed])
+                                  : tr('离线管理'),
+                              onTap: () => _openDownloads(context),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (store.profile.admin)
                       Expanded(
                         child: StaggerWave(
-                          wave: 3,
+                          wave: ++entryWave,
                           child: _TelevisionEntry(
                             icon: Icons.extension_outlined,
                             title: tr('模块'),
-                            subtitle: tr('安装与管理站源模块'),
+                            subtitle: tr('管理站源'),
                             onTap: () => _openModules(context),
                           ),
                         ),
                       ),
                     Expanded(
                       child: StaggerWave(
-                        wave: store.profile.admin ? 4 : 3,
+                        wave: ++entryWave,
                         child: _TelevisionEntry(
                           icon: Icons.settings_outlined,
                           title: tr('设置'),
-                          subtitle: tr('外观、播放、隐私与数据'),
+                          subtitle: tr('外观与播放'),
                           onTap: () => _openSettings(context),
                         ),
                       ),
@@ -670,9 +694,9 @@ class _TelevisionEntry extends StatelessWidget {
           child: SizedBox(
             height: 84,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
-                spacing: 16,
+                spacing: 12,
                 children: [
                   Container(
                     width: 48,

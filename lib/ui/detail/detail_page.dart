@@ -930,6 +930,7 @@ class _DetailPageState extends State<DetailPage> {
       body: TelevisionDetail(
         key: _televisionDetail,
         details: details,
+        downloadDetail: _ready && _canDownload ? _detail : null,
         store: widget.store,
         status: _episodeStatus(details, autofocus: true),
         onResume: _ready

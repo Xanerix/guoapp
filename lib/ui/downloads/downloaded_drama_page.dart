@@ -24,6 +24,7 @@ import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../widgets/bar_button.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/list_motion.dart';
@@ -392,16 +393,20 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     },
   );
 
-  Widget _textButton(String label, VoidCallback? onPressed, {IconData? icon}) =>
-      FocusRing(
-        child: icon == null
-            ? TextButton(onPressed: onPressed, child: Text(label))
-            : TextButton.icon(
-                onPressed: onPressed,
-                icon: Icon(icon, size: 18),
-                label: Text(label),
-              ),
-      );
+  Widget _textButton(String label, VoidCallback? onPressed, {IconData? icon}) {
+    if (AppScope.of(context).television && icon != null) {
+      return BarButton(icon: icon, tooltip: label, onPressed: onPressed);
+    }
+    return FocusRing(
+      child: icon == null
+          ? TextButton(onPressed: onPressed, child: Text(label))
+          : TextButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            ),
+    );
+  }
 
   Widget _fillButton(Drama drama, {bool icon = true}) => _textButton(
     tr('补齐缺集'),
@@ -599,6 +604,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   ) {
     final drama = item?.drama ?? widget.drama;
     final editing = selection != null && item != null;
+    final television = AppScope.of(context).television;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -606,23 +612,31 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 24, 8),
+              padding: television
+                  ? const EdgeInsets.fromLTRB(
+                      televisionInset,
+                      27,
+                      televisionInset,
+                      0,
+                    )
+                  : const EdgeInsets.fromLTRB(12, 8, 24, 8),
               child: SizedBox(
                 height: 48,
                 child: Row(
                   spacing: 8,
                   children: [
-                    ToggleIconSwitcher(
-                      child: editing
-                          ? IconButton(
-                              key: const ValueKey('close'),
-                              tooltip: tr('退出编辑'),
-                              onPressed: () =>
-                                  setState(() => _selection = null),
-                              icon: const Icon(Icons.close_rounded),
-                            )
-                          : const BackButton(key: ValueKey('back')),
-                    ),
+                    if (!television)
+                      ToggleIconSwitcher(
+                        child: editing
+                            ? IconButton(
+                                key: const ValueKey('close'),
+                                tooltip: tr('退出编辑'),
+                                onPressed: () =>
+                                    setState(() => _selection = null),
+                                icon: const Icon(Icons.close_rounded),
+                              )
+                            : const BackButton(key: ValueKey('back')),
+                      ),
                     Expanded(
                       child: Semantics(
                         header: true,
@@ -636,8 +650,8 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                             key: ValueKey(editing),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 28,
+                            style: TextStyle(
+                              fontSize: television ? 22 : 28,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -686,7 +700,13 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
               ),
             ),
             Expanded(
-              child: _content(context, item, selection, inset: 24, lead: 68),
+              child: _content(
+                context,
+                item,
+                selection,
+                inset: television ? televisionInset : 24,
+                lead: television ? null : 68,
+              ),
             ),
           ],
         ),
@@ -998,9 +1018,13 @@ class _EpisodeListState extends State<_EpisodeList> {
     builder: (context, constraints) {
       _width = constraints.maxWidth;
       _height = constraints.maxHeight;
+      final minWidth = AppScope.of(context).television
+          ? 260
+          : widget.inset == 16
+          ? 160
+          : 220;
       _columns =
-          ((_width - widget.inset * 2 + _cardGap) /
-                  ((widget.inset == 16 ? 160 : 220) + _cardGap))
+          ((_width - widget.inset * 2 + _cardGap) / (minWidth + _cardGap))
               .floor()
               .clamp(1, 99);
       final selection = widget.selection;
@@ -1041,6 +1065,7 @@ class _EpisodeListState extends State<_EpisodeList> {
                   return changes.item(
                     _EpisodeCard(
                       key: ValueKey(job.id),
+                      autofocus: index == 0 && AppScope.of(context).television,
                       job: job,
                       watching:
                           !selecting && job.episode.number == widget.watched,
@@ -1185,12 +1210,14 @@ class _EpisodeCard extends StatelessWidget {
     super.key,
     required this.job,
     required this.watching,
+    required this.autofocus,
     required this.selected,
     required this.onTap,
     this.onLongPress,
   });
   final DownloadJob job;
   final bool watching;
+  final bool autofocus;
   final bool? selected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -1227,6 +1254,7 @@ class _EpisodeCard extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
+            autofocus: autofocus,
             onTap: onTap,
             onLongPress: onLongPress,
             child: Padding(
@@ -1235,7 +1263,13 @@ class _EpisodeCard extends StatelessWidget {
                 spacing: 8,
                 children: [
                   if (selected case final selected?)
-                    Checkbox(value: selected, onChanged: (_) => onTap()),
+                    ExcludeFocus(
+                      excluding: AppScope.of(context).television,
+                      child: Checkbox(
+                        value: selected,
+                        onChanged: (_) => onTap(),
+                      ),
+                    ),
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1284,9 +1318,11 @@ class _EpisodeCard extends StatelessWidget {
                     Container(
                       width: 36,
                       height: 36,
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: colors.surfaceContainerHighest,
-                        shape: BoxShape.circle,
+                        shape: AppScope.of(context).television
+                            ? smoothShape(AppRadius.control)
+                            : const CircleBorder(),
                       ),
                       child: Icon(
                         Icons.play_arrow_rounded,

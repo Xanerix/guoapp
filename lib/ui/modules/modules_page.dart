@@ -34,6 +34,7 @@ import '../widgets/group_card.dart';
 import '../widgets/motion/list_motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/notice_bar.dart';
+import '../widgets/television_group_page.dart';
 
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.store});
@@ -102,17 +103,6 @@ class _ModulesPageState extends State<ModulesPage>
   int _refreshTicket = 0;
   BundledUpdateScheduler? _updates;
   var _revision = 0;
-  final _groupsScope = FocusScopeNode(
-    debugLabel: 'modules-groups',
-    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-  );
-  final _detailScope = FocusScopeNode(
-    debugLabel: 'modules-detail',
-    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-  );
-  final _groupFocus = [for (final _ in _tabLabels) FocusNode()];
-  var _detailFocused = false;
-
   LocalStore get _store => widget.store;
 
   AppRepository get _repository => AppScope.of(context).repository;
@@ -148,11 +138,6 @@ class _ModulesPageState extends State<ModulesPage>
     _updates?.removeListener(_cloudUpdated);
     _dragScroll?.stopAutoScroll();
     _tabs.dispose();
-    _groupsScope.dispose();
-    _detailScope.dispose();
-    for (final node in _groupFocus) {
-      node.dispose();
-    }
     super.dispose();
   }
 
@@ -1057,161 +1042,21 @@ class _ModulesPageState extends State<ModulesPage>
 
   void _select(int index) => _tabs.index = index;
 
-  FocusNode? _detailTarget({required bool resume}) {
-    final last = _detailScope.focusedChild;
-    if (resume && last != null && last.canRequestFocus) return last;
-    final first = FocusTraversalGroup.of(
-      context,
-    ).findFirstFocus(_detailScope, ignoreCurrentFocus: true);
-    return first == _detailScope ? null : first;
-  }
-
-  KeyEventResult _onGroupsKey(KeyEvent event) {
-    if (event is KeyUpEvent ||
-        event.logicalKey != LogicalKeyboardKey.arrowRight) {
-      return KeyEventResult.ignored;
-    }
-    final target = _detailTarget(resume: true);
-    if (target == null) return KeyEventResult.ignored;
-    revealFocus(target);
-    return KeyEventResult.handled;
-  }
-
-  KeyEventResult _onDetailKey(KeyEvent event) {
-    if (event is KeyUpEvent ||
-        event.logicalKey != LogicalKeyboardKey.arrowLeft) {
-      return KeyEventResult.ignored;
-    }
-    final focus = FocusManager.instance.primaryFocus;
-    if (focus != null && focus.focusInDirection(TraversalDirection.left)) {
-      return KeyEventResult.handled;
-    }
-    revealFocus(_groupFocus[_tabs.index]);
-    return KeyEventResult.handled;
-  }
-
-  Widget _groupList() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(televisionInset, 27, 12, 0),
-        child: SizedBox(
-          height: 48,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text(
-                tr('模块'),
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-        ),
+  Widget _television() => TelevisionGroupPage(
+    title: tr('模块'),
+    labels: _tabLabels,
+    index: _tabs.index,
+    onSelected: _select,
+    actions: _refreshButton(),
+    belowHeader: _progress(),
+    child: StaggerScope(
+      trigger: (
+        _tabs.index,
+        _modules != null,
+        (_tabs.index == 1 || _tabs.index == 2) && _indexes.isNotEmpty,
       ),
-      Expanded(
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(televisionInset, 4, 16, 27),
-            children: [
-              for (final (index, label) in _tabLabels.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: SettingsGroupItem(
-                    label: label,
-                    selected: index == _tabs.index,
-                    focusNode: _groupFocus[index],
-                    autofocus: index == _tabs.index,
-                    onTap: () => _select(index),
-                    onFocus: () => _select(index),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Widget _detail() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 27, televisionInset, 0),
-        child: SizedBox(
-          height: 48,
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    _tabLabels[_tabs.index],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              ?_refreshButton(),
-            ],
-          ),
-        ),
-      ),
-      _progress(),
-      Expanded(
-        child: StaggerScope(
-          trigger: (
-            _tabs.index,
-            _modules != null,
-            (_tabs.index == 1 || _tabs.index == 2) && _indexes.isNotEmpty,
-          ),
-          offsetY: 16,
-          child: KeyedSubtree(key: ValueKey(_tabs.index), child: _content()),
-        ),
-      ),
-    ],
-  );
-
-  Widget _television() => PopScope(
-    canPop: !_detailFocused,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) revealFocus(_groupFocus[_tabs.index]);
-    },
-    child: Scaffold(
-      body: SafeArea(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 280,
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: (_, event) => _onGroupsKey(event),
-                child: FocusScope(node: _groupsScope, child: _groupList()),
-              ),
-            ),
-            Expanded(
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onFocusChange: (focused) =>
-                    setState(() => _detailFocused = focused),
-                onKeyEvent: (_, event) => _onDetailKey(event),
-                child: FocusScope(node: _detailScope, child: _detail()),
-              ),
-            ),
-          ],
-        ),
-      ),
+      offsetY: 16,
+      child: _content(),
     ),
   );
 

@@ -92,6 +92,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
     required this.textScaler,
     required this.television,
     this.dramaTile = false,
+    this.adaptiveTelevisionColumns = false,
     this.columnsRef,
   });
 
@@ -110,7 +111,9 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
   factory AdaptivePosterGridDelegate.progress(
     BuildContext context, {
     GridColumnsRef? columnsRef,
+    bool adaptiveTelevisionColumns = false,
   }) => AdaptivePosterGridDelegate(
+    adaptiveTelevisionColumns: adaptiveTelevisionColumns,
     formFactor: AppScope.formFactorOf(context),
     desktopColumnStride: AppScope.of(context).desktopCardSize.columnStride,
     textScaler: MediaQuery.textScalerOf(context),
@@ -124,6 +127,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
   final TextScaler textScaler;
   final bool television;
   final bool dramaTile;
+  final bool adaptiveTelevisionColumns;
   final GridColumnsRef? columnsRef;
 
   @override
@@ -133,7 +137,7 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
       formFactor,
       width,
       desktopColumnStride: desktopColumnStride,
-      progress: !dramaTile,
+      progress: !dramaTile && !(television && adaptiveTelevisionColumns),
     );
     columnsRef?.value = columns;
     final usableWidth = math.max(0.0, width - spacing * (columns - 1));
@@ -178,7 +182,8 @@ class AdaptivePosterGridDelegate extends SliverGridDelegate {
       oldDelegate.desktopColumnStride != desktopColumnStride ||
       oldDelegate.textScaler != textScaler ||
       oldDelegate.television != television ||
-      oldDelegate.dramaTile != dramaTile;
+      oldDelegate.dramaTile != dramaTile ||
+      oldDelegate.adaptiveTelevisionColumns != adaptiveTelevisionColumns;
 }
 
 KeyEventResult wrapGridRow(int index, int columns, int count, KeyEvent event) {
