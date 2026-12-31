@@ -98,14 +98,11 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 		Format  int                `json:"format"`
 		Modules []moduleIndexEntry `json:"modules"`
 	}
-	if err := json.Unmarshal(raw, &index); err != nil {
-		return nil, errors.New("索引格式无效")
+	if err := json.Unmarshal(raw, &index); err != nil || index.Format < moduleIndexFormat || index.Modules == nil {
+		return nil, errors.New("模块仓库索引格式无效，请检查订阅地址")
 	}
-	if index.Format != moduleIndexFormat {
+	if index.Format > moduleIndexFormat {
 		return nil, fmt.Errorf("索引格式为第 %d 版，请更新应用", index.Format)
-	}
-	if index.Modules == nil {
-		return nil, errors.New("索引格式无效")
 	}
 	entries := []moduleIndexEntry{}
 	positions := map[string]int{}

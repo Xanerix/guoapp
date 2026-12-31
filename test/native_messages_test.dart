@@ -178,8 +178,10 @@ void main() {
 
   test('module errors keep filenames, limits, versions and source names', () {
     expect(
-      localizeNativeMessage('读取模块索引失败：索引格式无效；HTTP 503；索引格式为第 5 版，请更新应用'),
-      'Could not read the module index: Invalid index format; HTTP 503; Index format version 5. Update the app',
+      localizeNativeMessage(
+        '读取模块索引失败：模块仓库索引格式无效，请检查订阅地址；HTTP 503；索引格式为第 5 版，请更新应用',
+      ),
+      'Could not read the module index: Invalid module repository index. Check the subscription URL; HTTP 503; Index format version 5. Update the app',
     );
     expect(
       localizeNativeMessage('下载 测试源{1} 的 main.js 失败：文件校验不符；文件超过 4 MB'),
