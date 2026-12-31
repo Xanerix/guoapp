@@ -118,6 +118,8 @@ class ExoPlayerBridge(
                     lowMemory = lowMemory,
                     useSurfaceView = useSurfaceView,
                     useImageReader = software && shouldUseImageReaderSurface(),
+                    useSurfaceTexture = !software && call.argument<Boolean>("surfaceTexture") == true,
+                    videoDiagnostics = call.argument<Boolean>("videoDiagnostics") == true,
                     emit = ::emitEvent,
                 )
                 instances.put(id, instance)
@@ -279,12 +281,16 @@ private class ExoPlayerInstance(
     private val lowMemory: Boolean,
     val useSurfaceView: Boolean,
     useImageReader: Boolean,
+    useSurfaceTexture: Boolean,
+    videoDiagnostics: Boolean,
     private val emit: (Int, MutableMap<String, Any?>) -> Unit,
 ) : Player.Listener {
 
     private val surfaceHost: VideoSurfaceHost? =
         if (useSurfaceView) {
             null
+        } else if (useSurfaceTexture) {
+            SurfaceTextureHost(textures)
         } else if (useImageReader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ImageReaderSurfaceHost(
                 textures = textures,
@@ -390,6 +396,19 @@ private class ExoPlayerInstance(
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
 
+        if (videoDiagnostics) {
+            val output = when (surfaceHost) {
+                is SurfaceTextureHost -> "SurfaceTexture"
+                is ImageReaderSurfaceHost -> "ImageReader"
+                is ProducerSurfaceHost -> "SurfaceProducer"
+                null -> "SurfaceView"
+            }
+            val diagnostics = ExoVideoDiagnostics(output, surfaceHost?.handlesCropAndRotation ?: true) { message ->
+                if (!disposed) emit(id, hashMapOf("type" to "videoDiagnostic", "message" to message))
+            }
+            player.addAnalyticsListener(diagnostics)
+            player.setVideoFrameMetadataListener(diagnostics)
+        }
         val initialSurface = surfaceHost?.surface
         if (initialSurface != null) {
             activeSurface = initialSurface
@@ -1062,7 +1081,7 @@ private class PlaybackLoadControl(
     }
 }
 
-private interface VideoSurfaceHost {
+private sealed interface VideoSurfaceHost {
     val textureId: Long
     val surface: Surface?
     val handlesCropAndRotation: Boolean
@@ -1070,6 +1089,25 @@ private interface VideoSurfaceHost {
     fun setSize(width: Int, height: Int)
     fun resetCrop()
     fun release()
+}
+
+private class SurfaceTextureHost(textures: TextureRegistry) : VideoSurfaceHost {
+    private val entry = textures.createSurfaceTexture()
+    override val textureId = entry.id()
+    override val surface = Surface(entry.surfaceTexture())
+    override val handlesCropAndRotation = true
+    override val tracksFrameDelivery = false
+
+    override fun setSize(width: Int, height: Int) {
+        entry.surfaceTexture().setDefaultBufferSize(width, height)
+    }
+
+    override fun resetCrop() {}
+
+    override fun release() {
+        surface.release()
+        entry.release()
+    }
 }
 
 private class ProducerSurfaceHost(

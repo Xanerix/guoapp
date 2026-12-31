@@ -112,9 +112,13 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
 
   Future<void> _initialize() async {
     try {
+      const surfaceTexture = bool.fromEnvironment('EXO_SURFACE_TEXTURE');
+      const diagnostics = bool.fromEnvironment('EXO_VIDEO_DIAGNOSTICS');
       final result = await _channel.invokeMapMethod<String, dynamic>('create', {
         'software': software,
         'lowMemory': lowMemory,
+        if (surfaceTexture && !software) 'surfaceTexture': true,
+        if (diagnostics || surfaceTexture) 'videoDiagnostics': true,
       });
       if (_disposed) {
         final createdId = result?['id'];
@@ -241,6 +245,13 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
         if (playing == state.playing) return;
         state = state.copyWith(playing: playing);
         playingController.add(playing);
+      case 'videoDiagnostic':
+        final message = event['message'];
+        if (message is String && message.isNotEmpty) {
+          logController.add(
+            PlayerLog(prefix: 'exoplayer', level: 'info', text: message),
+          );
+        }
       case 'videoCrop':
         final left = (event['left'] as num? ?? 0.0).toDouble().clamp(0.0, 0.99);
         final top = (event['top'] as num? ?? 0.0).toDouble().clamp(0.0, 0.99);

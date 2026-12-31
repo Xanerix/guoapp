@@ -161,6 +161,12 @@ class PlaybackSession extends ChangeNotifier {
     final queue = _queuePlayer;
     _subscriptions.addAll([
       if (queue != null) queue.onQueueTransition.listen(_handleQueueTransition),
+      if (queue is AndroidExoPlayer)
+        stream.log.listen((log) {
+          if (log.prefix == 'exoplayer') {
+            unawaited(_recordVideoDiagnostic('backend=exoplayer ${log.text}'));
+          }
+        }),
       stream.error.listen(_playerError),
       stream.completed.listen((completed) {
         _syncHealthTimer();
