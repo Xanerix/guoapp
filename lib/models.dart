@@ -494,6 +494,7 @@ class PlaybackPlan {
     this.routeIndex = 0,
     this.routeCount = 1,
     this.local = false,
+    this.offline = false,
   });
   final String url;
   final String decryptedUrl;
@@ -509,6 +510,7 @@ class PlaybackPlan {
   final int routeIndex;
   final int routeCount;
   final bool local;
+  final bool offline;
   bool get hasDanmaku => session.isNotEmpty && danmakuId.isNotEmpty;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
   String get decryptedOrRawUrl => decryptedUrl.isNotEmpty ? decryptedUrl : url;
@@ -516,6 +518,7 @@ class PlaybackPlan {
     url: json['url'] as String? ?? '',
     decryptedUrl: json['decryptedUrl'] as String? ?? '',
     local: json['local'] == true,
+    offline: json['offline'] == true,
     headers: (json['headers'] as Map? ?? {}).map(
       (key, value) => MapEntry(key.toString(), value.toString()),
     ),

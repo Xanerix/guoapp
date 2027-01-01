@@ -10,6 +10,11 @@ import (
 )
 
 type nativePlaybackChoice struct {
+	scope           *playbackScope
+	generation      uint64
+	revision        uint64
+	replay          *playbackRecord
+	restricted      bool
 	episode         string
 	source          string
 	danmakuID       string
@@ -84,6 +89,9 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 	if err := ctx.Err(); err != nil {
 		return nativePlan{}, err
 	}
+	if choice.scope != nil && !choice.scope.active() {
+		return nativePlan{}, context.Canceled
+	}
 	if choice.index < 0 || choice.index >= len(choice.media) {
 		return nativePlan{}, errors.New("该集没有其他可用的播放线路")
 	}
@@ -101,6 +109,9 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		Key: hex.EncodeToString(media.CENCKey), Quality: media.Quality, Qualities: choice.qualities,
 		RouteIndex: choice.index, RouteCount: len(choice.media), Session: hex.EncodeToString(tokenBytes),
 	}
+	if choice.scope != nil && (choice.restricted || media.Credentials != nil) {
+		choice.scope.forget(choice.episode, -1)
+	}
 	if media.Credentials != nil && !media.Credentials.Expires.IsZero() {
 		if !time.Now().Before(media.Credentials.Expires) {
 			return nativePlan{}, errors.New("播放凭证已过期，请重新解析播放")
@@ -114,24 +125,35 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 	if err := stream.ensureLoopback(ctx); err != nil {
 		return nativePlan{}, err
 	}
-	plan.URL, choice.streamSession = stream.openEpisode(choice.source, choice.episode, media)
+	choice.created = time.Now()
+	plan.Offline = choice.replay != nil
+	if plan.Offline {
+		plan.ExpiresAt = choice.replay.until.UnixMilli()
+	}
+	plan.URL, choice.streamSession = stream.openPlaybackEpisode(choice, media)
 	if len(media.CENCKey) > 0 {
 		plan.DecryptedURL = plan.URL + "?decrypt=1"
 	}
-	choice.created = time.Now()
-	engine.registerPlayback(plan.Session, choice, stream)
+	if !engine.registerPlayback(plan.Session, choice, stream) {
+		stream.nativeRelease(choice.streamSession)
+		return nativePlan{}, context.Canceled
+	}
 	if err := ctx.Err(); err != nil {
 		engine.nativeReleasePlayback(plan.Session)
 		return nativePlan{}, err
 	}
-	if len(media.CENCKey) > 0 && ctx.Value(nativePreloadKey{}) == nil {
+	if !plan.Offline && len(media.CENCKey) > 0 && ctx.Value(nativePreloadKey{}) == nil {
 		go stream.warmCENC(choice.streamSession)
 	}
 	return plan, nil
 }
 
-func (engine *nativeEngine) registerPlayback(session string, choice nativePlaybackChoice, stream *nativeStreamServer) {
+func (engine *nativeEngine) registerPlayback(session string, choice nativePlaybackChoice, stream *nativeStreamServer) bool {
 	engine.mu.Lock()
+	if choice.scope != nil && engine.playbackScopes[choice.scope.id] != choice.scope {
+		engine.mu.Unlock()
+		return false
+	}
 	if engine.playbacks == nil {
 		engine.playbacks = map[string]nativePlaybackChoice{}
 	}
@@ -165,6 +187,7 @@ func (engine *nativeEngine) registerPlayback(session string, choice nativePlayba
 			}
 		}
 	}
+	return true
 }
 
 func (engine *nativeEngine) attachLocalDecryptedStream(ctx context.Context, plan nativePlan) nativePlan {

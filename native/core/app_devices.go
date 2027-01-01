@@ -47,5 +47,9 @@ func (engine *nativeEngine) sourceAccount(ctx context.Context, source, command s
 	if !ok {
 		return nil, errNativeBuildSource
 	}
+	if source == "hongguo" && (command == "login" || command == "logout") {
+		engine.releasePlaybackScopes()
+		defer engine.releasePlaybackScopes()
+	}
 	return account.Account(ctx, command, payload)
 }

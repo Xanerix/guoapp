@@ -3,10 +3,11 @@ import 'core_bridge.dart';
 import 'models.dart';
 
 class PlaybackLoader {
-  PlaybackLoader(this.repository);
+  PlaybackLoader(this.repository, {this.playbackScope = ''});
 
   static final _active = Expando<Object>();
   final AppRepository repository;
+  final String playbackScope;
   Object? _request;
   bool _closed = false;
 
@@ -16,18 +17,29 @@ class PlaybackLoader {
     int quality = 0,
     bool localOnly = false,
     bool online = false,
+    bool offline = false,
   }) => _load(() async {
-    if (online) {
-      return repository.resolveOnline(drama, episode, quality: quality);
-    }
-    if (localOnly) {
+    if (localOnly && !online) {
       final plan = await repository.localPlayback(drama, episode);
       if (plan == null || !plan.local) {
         throw AppFailure(tr('本地视频不可用，请重新下载或选择在线播放。'), code: 'local_media');
       }
       return plan;
     }
-    return repository.resolve(drama, episode, quality: quality);
+    final repo = repository;
+    if (playbackScope.isNotEmpty && repo is PlaybackScopeRepository) {
+      return repo.resolveScoped(
+        drama,
+        episode,
+        playbackScope: playbackScope,
+        quality: quality,
+        online: online,
+        offline: offline,
+      );
+    }
+    return online
+        ? repo.resolveOnline(drama, episode, quality: quality)
+        : repo.resolve(drama, episode, quality: quality);
   });
 
   Future<PlaybackPlan?> fallback(PlaybackPlan current) =>

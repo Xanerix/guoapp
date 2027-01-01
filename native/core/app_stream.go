@@ -229,6 +229,10 @@ func (stream *nativeStreamServer) nativeOpen(source string, media ProviderMedia)
 }
 
 func (stream *nativeStreamServer) openEpisode(source, episode string, media ProviderMedia) (string, string) {
+	return stream.openPlaybackEpisode(nativePlaybackChoice{source: source, episode: episode}, media)
+}
+
+func (stream *nativeStreamServer) openPlaybackEpisode(choice nativePlaybackChoice, media ProviderMedia) (string, string) {
 	tokenBytes := make([]byte, 24)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		panic(err)
@@ -242,9 +246,10 @@ func (stream *nativeStreamServer) openEpisode(source, episode string, media Prov
 		transform: media.MediaTransform, origin: origin, assets: map[string]nativeStreamAsset{},
 		referer: media.Referer, key: media.HLSKey, cencKey: append([]byte(nil), media.CENCKey...),
 		ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.Credentials,
-		source: source, diagnosticID: nativeStreamID(token),
+		source: choice.source, diagnosticID: nativeStreamID(token),
 	}
-	session.video.init(stream, session, episode, media)
+	session.video.init(stream, session, choice.episode, media)
+	session.video.bindPlayback(choice, media)
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -487,6 +492,11 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 	stop := context.AfterFunc(session.ctx, cancel)
 	defer stop()
 	writer.Header().Set("Cache-Control", "no-store")
+	if r := session.video.replay; r != nil && !r.valid(stream.downloader, session.video.cache) {
+		session.video.noteRead(ctx, ErrSourceUnavailable)
+		http.Error(writer, "播放已失效", http.StatusGone)
+		return
+	}
 	if len(session.cencKey) > 0 && asset.kind == "media" && (session.cencAuto || request.URL.Query().Get("decrypt") == "1") {
 		stream.nativeServeDecrypted(ctx, writer, request, session, asset)
 		return
@@ -555,6 +565,11 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		return
 	}
 	defer response.Body.Close()
+	if session.video.replay != nil && response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		writer.Header().Set("Content-Range", response.Header.Get("Content-Range"))
+		writer.WriteHeader(response.StatusCode)
+		return
+	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 		err := stream.downloader.catalogResponseError(upstream, response, body)

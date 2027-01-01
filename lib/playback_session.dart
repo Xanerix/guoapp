@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,7 @@ import 'playback_loader.dart';
 import 'playback_preferences.dart';
 import 'playback_preloader.dart';
 import 'playback_recovery.dart';
+import 'resource_settings.dart';
 
 final _mpvHardwareLog = RegExp(
   r'hwdec|videotoolbox|hardware decod|software decoding|CVOpenGLESTexture',
@@ -95,9 +97,20 @@ class PlaybackSession extends ChangeNotifier {
     _skipRange = store.dramaSkip(detail.drama.id);
     _unmutedVolume = store.playerVolume.clamp(1.0, 100.0);
     unawaited(_player.setVolume(_unmutedVolume));
-    _loader = PlaybackLoader(repository);
-    _preloader = PlaybackPreloader(repository, isIncognito: store.isIncognito)
-      ..addListener(_prime);
+    if (repository is PlaybackScopeRepository &&
+        detail.drama.source == 'hongguo') {
+      final random = Random.secure();
+      _playbackScope = List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+    }
+    _loader = PlaybackLoader(repository, playbackScope: _playbackScope);
+    _preloader = PlaybackPreloader(
+      repository,
+      playbackScope: _playbackScope,
+      isIncognito: store.isIncognito,
+    )..addListener(_prime);
     danmaku = DanmakuController(repository)
       ..setEnabled(_danmakuEnabled)
       ..setMergeWindow(preferences.danmakuMerge)
@@ -170,6 +183,11 @@ class PlaybackSession extends ChangeNotifier {
       }),
       stream.position.listen((position) {
         if (!_closed && _openedIndex == _index && position > Duration.zero) {
+          if (_canReplayCache &&
+              position.inMilliseconds > _requestedStart * 1000 + 300 &&
+              !player.state.buffering) {
+            _canReplayCache = false;
+          }
           final clock = _switchClock;
           if (clock != null &&
               position > Duration(seconds: _appliedIntroSeconds)) {
@@ -180,7 +198,7 @@ class PlaybackSession extends ChangeNotifier {
             _queueStartup = null;
             _switchClock = null;
           }
-          if (!_isUnexpectedPositionDrop(position)) {
+          if (!player.state.completed && !_isUnexpectedPositionDrop(position)) {
             _resumePosition = position.inMilliseconds / 1000;
           }
           final session = _plan?.session;
@@ -485,6 +503,8 @@ class PlaybackSession extends ChangeNotifier {
   late final PlaybackLoader _loader;
   late final PlaybackPreloader _preloader;
   final Stopwatch _preloadClock;
+  String _playbackScope = '';
+  bool _canReplayCache = false;
   final _recovery = PlaybackRecovery();
   final _health = PlaybackHealth();
   final int _epoch;
@@ -804,7 +824,10 @@ class PlaybackSession extends ChangeNotifier {
 
   void _accessChanged() {
     if (_closed) return;
-    if (store.profileEpoch != _epoch || store.locked) {
+    if (store.profileEpoch != _epoch ||
+        store.locked ||
+        !store.allowsSource(detail.drama.source)) {
+      _releasePlaybackScope();
       _preloader.clear();
       _dropStandby();
       _dropQueuedNext();
@@ -812,10 +835,6 @@ class PlaybackSession extends ChangeNotifier {
       endBoost();
       unawaited(player.pause());
       _notify();
-    }
-    if (store.profileEpoch != _epoch ||
-        store.locked ||
-        !store.allowsSource(detail.drama.source)) {
       danmaku.setPlan(null);
     }
   }
@@ -982,7 +1001,8 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  void _resetEpisodeState() {
+  void _resetEpisodeState({bool offline = false}) {
+    _canReplayCache = _playbackScope.isNotEmpty && !offline;
     _preloadClock
       ..stop()
       ..reset();
@@ -1127,7 +1147,7 @@ class PlaybackSession extends ChangeNotifier {
   void _syncPreload() {
     if (_closed) return;
     final preferences = store.playbackPreferences;
-    if (!preferences.preload) {
+    if (!preferences.preload || _plan?.offline == true) {
       _preloadClock.stop();
       _tracePreload('ineligible');
       _preloader.clear();
@@ -1242,14 +1262,14 @@ class PlaybackSession extends ChangeNotifier {
       event: 'play.player_error',
       level: 'error',
     );
-    if (_canFallbackEngine) {
+    if (_canFallbackEngine && !_canCheckStream) {
       unawaited(_fallbackEngine('player_error'));
       return;
     }
     _queueRecovery('player_error');
   }
 
-  void _completed(bool completed) {
+  void _completed(bool completed) async {
     if (!completed || _loading || _closed || !_acceptErrors || _error != null) {
       return;
     }
@@ -1257,6 +1277,21 @@ class PlaybackSession extends ChangeNotifier {
     if (platform is IOSMpvQueuePlayer && platform.hasQueuedNext) return;
     final duration = player.state.duration;
     final position = player.state.position;
+    if (_canCheckStream) {
+      final ticket = _generation;
+      final blocked = await _networkBlocked(_plan!);
+      if (!_current(ticket) ||
+          !_acceptErrors ||
+          !player.state.completed ||
+          !_playIntent ||
+          !store.allowsSource(detail.drama.source)) {
+        return;
+      }
+      if (blocked) {
+        await _handleNetworkFailure();
+        return;
+      }
+    }
     if (_appliedIntroSeconds > 0 &&
         duration > Duration.zero &&
         duration.inSeconds <=
@@ -1421,6 +1456,78 @@ class PlaybackSession extends ChangeNotifier {
     });
   }
 
+  bool get _canCheckStream =>
+      _playbackScope.isNotEmpty &&
+      _plan != null &&
+      !local &&
+      _plan!.session.isNotEmpty;
+
+  Future<bool> _networkBlocked(PlaybackPlan plan) async {
+    try {
+      return await (repository as PlaybackScopeRepository)
+          .playbackNetworkBlocked(plan.session)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _releasePlaybackScope() {
+    if (_playbackScope.isEmpty) return;
+    (repository as PlaybackScopeRepository)
+        .releasePlaybackScope(_playbackScope)
+        .ignore();
+  }
+
+  Future<void> _handleNetworkFailure() async {
+    if (!_acceptErrors || store.locked) return;
+    _acceptErrors = false;
+    final position = player.state.completed ? _resumePosition : currentPosition;
+    if (_canReplayCache &&
+        !_online &&
+        _plan?.offline == false &&
+        _playIntent &&
+        _foreground) {
+      await play(_index, position: position, offline: true);
+      return;
+    }
+    _failUnavailablePlayback(position);
+  }
+
+  void _failUnavailablePlayback(double position) {
+    final ticket = _generation;
+    _acceptErrors = false;
+    _pendingError = false;
+    _errorTimer?.cancel();
+    _seekWatchdog?.cancel();
+    _cancelResumeWatchdog();
+    _preloader.clear();
+    _dropStandby();
+    _dropQueuedNext();
+    _preloadClock.stop();
+    danmaku.setPlan(null);
+    _resumePosition = position;
+    _error = tr('网络不可用，请联网后重试。');
+    _loading = false;
+    _outroAdvancing = false;
+    if (_openedIndex == _index) {
+      unawaited(_saveProgress(interruptedAt: position));
+    }
+    _openedIndex = -1;
+    final plan = _plan;
+    _plan = null;
+    if (plan != null) {
+      unawaited(
+        _serialize(() async {
+          if (_current(ticket)) await player.stop().catchError((Object _) {});
+          await _release(plan.session);
+        }),
+      );
+    }
+    _diary('[Play] 网络不可用，缓存不足 index=$_index', event: 'play.cache_miss');
+    _notify();
+  }
+
   Future<void> _recover(String reason) async {
     final current = _plan;
     if (_closed ||
@@ -1429,6 +1536,26 @@ class PlaybackSession extends ChangeNotifier {
         current == null ||
         _error != null) {
       return;
+    }
+    if (_canCheckStream) {
+      final ticket = _generation;
+      final position = player.state.position;
+      final blocked = await _networkBlocked(current);
+      if (!_current(ticket) ||
+          !_acceptErrors ||
+          !_foreground ||
+          !store.allowsSource(detail.drama.source)) {
+        return;
+      }
+      if (player.state.playing &&
+          player.state.position >
+              position + const Duration(milliseconds: 300)) {
+        return;
+      }
+      if (blocked) {
+        await _handleNetworkFailure();
+        return;
+      }
     }
     _acceptErrors = false;
     _syncHealthTimer();
@@ -1574,6 +1701,7 @@ class PlaybackSession extends ChangeNotifier {
     PlaybackRecoveryAction? recovery,
     bool playWhenReady = true,
     bool applyIntro = true,
+    bool offline = false,
   }) async {
     if (!_usable || index < 0 || index >= detail.episodes.length) return;
     _queueRetryAt = DateTime(2000);
@@ -1660,7 +1788,7 @@ class PlaybackSession extends ChangeNotifier {
     _pendingError = false;
     _errorTimer?.cancel();
     _health.reset();
-    _resetEpisodeState();
+    _resetEpisodeState(offline: offline);
     if (recovery == null) {
       _recovery.reset();
       _playIntent = playWhenReady;
@@ -1736,11 +1864,17 @@ class PlaybackSession extends ChangeNotifier {
         warmed = null;
         prepared = await _loader.use(plan);
       } else {
+        final useCache =
+            offline ||
+            (_playbackScope.isNotEmpty &&
+                await SystemProxyMonitor.hasDefaultNetwork() == false);
+        if (!_current(ticket)) return;
         prepared = await _loader.load(
           detail.drama,
           detail.episodes[index],
           quality: _quality,
           online: _online,
+          offline: useCache,
         );
       }
       if (prepared == null) return;
@@ -1758,6 +1892,10 @@ class PlaybackSession extends ChangeNotifier {
         await _limitCache(player, !_engaged);
         stage = 'audio';
         await _selectAudio(player, true);
+        if (!_current(ticket)) {
+          await _release(plan.session);
+          return;
+        }
         _plan = plan;
         installed = true;
         _acceptErrors = true;
@@ -1777,7 +1915,7 @@ class PlaybackSession extends ChangeNotifier {
         );
         stage = 'player.open';
         await player.open(media, play: startPlaying);
-        if (!_current(ticket)) return;
+        if (!_current(ticket) || !identical(_plan, plan)) return;
         stage = 'after_open';
         if (clock != null && preparedAt != null && prepareAt != null) {
           _diary(
@@ -1788,7 +1926,7 @@ class PlaybackSession extends ChangeNotifier {
         _openedIndex = index;
         _health.reset();
         await _setRate(_rate);
-        if (!_current(ticket)) return;
+        if (!_current(ticket) || !identical(_plan, plan)) return;
         _loading = false;
         _switchClock = _visible && _playIntent ? clock : null;
         _applyIntroNotice(skipIntro ? introSeconds : 0);
@@ -1804,10 +1942,19 @@ class PlaybackSession extends ChangeNotifier {
     } catch (error, stack) {
       if (_current(ticket)) {
         if (handoff != null && _preloader.handingOff) _preloader.clear();
+        if (prepared == null &&
+            error is AppFailure &&
+            error.code == 'network_unavailable' &&
+            _playbackScope.isNotEmpty) {
+          _failUnavailablePlayback(effectivePosition);
+          return;
+        }
         _logOpenFailure(stage, error, stack, prepared);
         if (prepared != null && identical(_plan, prepared)) {
           _acceptErrors = true;
-          if (_canFallbackEngine) {
+          if (_canCheckStream) {
+            await _recover('open_exception');
+          } else if (_canFallbackEngine) {
             await _fallbackEngine('open_exception');
           } else {
             _queueRecovery('open_exception');
@@ -2903,6 +3050,7 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _saveProgress({
     bool quiet = false,
     Duration? completedDuration,
+    double? interruptedAt,
   }) async {
     if (!_engaged ||
         _openedIndex < 0 ||
@@ -2913,7 +3061,7 @@ class PlaybackSession extends ChangeNotifier {
     final progress =
         completedDuration ?? _effectivePosition(player.state.position);
     final total = completedDuration ?? player.state.duration;
-    final position = progress.inMilliseconds / 1000;
+    final position = interruptedAt ?? progress.inMilliseconds / 1000;
     final duration = total.inMilliseconds / 1000;
     if (position < .1) return;
     final key = '${detail.drama.id}:$_openedIndex:$position:$duration';
@@ -2976,6 +3124,7 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _disposeSession() async {
     final progress = saveProgress();
     _closed = true;
+    _releasePlaybackScope();
     skipNotice.dispose();
     _generation++;
     store.removeListener(_accessChanged);

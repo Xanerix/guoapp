@@ -807,6 +807,7 @@ const englishTexts = <String, String>{
   '暂无简介': 'No synopsis',
   '已选 {0} 集': '{0} episodes selected',
   '{0}共 {1} 集': '{0}{1} episodes',
+  '网络不可用，请联网后重试。': 'Network unavailable. Reconnect and try again.',
   '暂时无法播放': 'Can\'t play right now',
   '还原': 'Restore',
   '返回播放器': 'Back to player',

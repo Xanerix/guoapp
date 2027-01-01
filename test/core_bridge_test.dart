@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:duanju_app/core_bridge.dart';
@@ -21,6 +22,18 @@ List<Future<Object?> Function()> _requests(
     () => repository.detail(drama),
     () => repository.cover(drama),
     () => repository.resolve(drama, episode),
+    () => repository.resolveScoped(
+      drama,
+      episode,
+      playbackScope: 'scope',
+      offline: true,
+    ),
+    () => repository.preloadScoped(
+      drama,
+      episode,
+      playbackScope: 'scope',
+      offline: true,
+    ),
     () => repository.enqueueDownloads(DramaDetail(drama, [episode]), [episode]),
     () => repository.localPlayback(drama, episode),
   ];
@@ -140,6 +153,73 @@ void main() {
     },
   );
 
+  test(
+    'scoped playback keeps download restrictions and drops stale plans',
+    () async {
+      final store = await openStore(viewerPreferences);
+      final calls = <Map<String, dynamic>>[];
+      final pending = Completer<Map<String, dynamic>>();
+      final repository = NativeRepository(
+        nativeRequest: (body) async {
+          final request = jsonDecode(body) as Map<String, dynamic>;
+          calls.add(request);
+          if (request['action'] == 'resolve') return pending.future;
+          return {
+            'ok': true,
+            'data': {'url': 'clip'},
+          };
+        },
+      )..access = store;
+      final show = drama('restricted');
+      final episode = Episode({'id': 'next'}, 2);
+      await repository.preloadScoped(show, episode, playbackScope: 'scope');
+      final opening = repository.resolveScoped(
+        show,
+        episode,
+        playbackScope: 'scope',
+        offline: true,
+      );
+      expect(calls.map((call) => call['force']), [true, true]);
+      expect(calls.map((call) => call['offline']), [false, true]);
+      await store.switchProfile('viewer');
+      pending.complete({
+        'ok': true,
+        'data': {'url': 'loopback', 'session': 'old', 'offline': true},
+      });
+      await expectLater(opening, _failure('用户已切换，请重新操作'));
+      expect(calls.map((call) => call['action']), [
+        'preload',
+        'resolve',
+        'release',
+      ]);
+      expect(calls.last['session'], 'old');
+    },
+  );
+
+  test(
+    'playback status requires a confirmed block on the requested stream',
+    () async {
+      final calls = <Map<String, dynamic>>[];
+      final repository = NativeRepository(
+        nativeRequest: (body) async {
+          final request = jsonDecode(body) as Map<String, dynamic>;
+          calls.add(request);
+          return {
+            'ok': true,
+            'data': {'networkBlocked': request['session'] == 'blocked'},
+          };
+        },
+      );
+      expect(await repository.playbackNetworkBlocked(''), isFalse);
+      expect(await repository.playbackNetworkBlocked('playing'), isFalse);
+      expect(await repository.playbackNetworkBlocked('blocked'), isTrue);
+      expect(calls, [
+        {'action': 'playbackStatus', 'session': 'playing'},
+        {'action': 'playbackStatus', 'session': 'blocked'},
+      ]);
+    },
+  );
+
   test('native rate limits retain the retry instant and error details', () {
     final failure = AppFailure.fromNative({
       'ok': false,
@@ -227,8 +307,22 @@ void main() {
       ]),
     });
     expect(store.locked, isTrue);
-    final repository = NativeRepository()..access = store;
+    final calls = <Map<String, dynamic>>[];
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        calls.add(jsonDecode(body) as Map<String, dynamic>);
+        return {'ok': false, 'error': 'already released'};
+      },
+    )..access = store;
     await expectLater(repository.catalog('hongguo'), _failure('请先解锁当前用户'));
+    await expectLater(
+      repository.playbackNetworkBlocked('stream'),
+      _failure('请先解锁当前用户'),
+    );
+    await repository.releasePlaybackScope('');
+    await repository.releasePlaybackScope('old-scope');
+    expect(calls.single['action'], 'releasePlaybackScope');
+    expect(calls.single['playbackScope'], 'old-scope');
   });
 
   test('a user without browse permission cannot explore or search', () async {

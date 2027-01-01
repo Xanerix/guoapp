@@ -13,6 +13,7 @@ void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = binding.defaultBinaryMessenger;
   const device = MethodChannel('duanju/device');
+  const network = MethodChannel('duanju/network_changes');
   const codec = StandardMethodCodec();
 
   Future<void> notify({String channel = 'duanju/network_changes'}) =>
@@ -26,7 +27,34 @@ void main() {
   tearDown(() {
     SystemProxyMonitor.stop();
     messenger.setMockMethodCallHandler(device, null);
+    messenger.setMockMethodCallHandler(network, null);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('Android reports the current default network on demand', () async {
+    final calls = <String>[];
+    var available = false;
+    messenger.setMockMethodCallHandler(network, (call) async {
+      calls.add(call.method);
+      return available;
+    });
+    expect(await SystemProxyMonitor.hasDefaultNetwork(), isFalse);
+    available = true;
+    expect(await SystemProxyMonitor.hasDefaultNetwork(), isTrue);
+    expect(calls, ['hasDefaultNetwork', 'hasDefaultNetwork']);
+  });
+
+  test('missing or failed default network queries return null', () async {
+    expect(await SystemProxyMonitor.hasDefaultNetwork(), isNull);
+    var calls = 0;
+    messenger.setMockMethodCallHandler(network, (_) async {
+      calls++;
+      throw PlatformException(code: 'unavailable');
+    });
+    expect(await SystemProxyMonitor.hasDefaultNetwork(), isNull);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(await SystemProxyMonitor.hasDefaultNetwork(), isNull);
+    expect(calls, 1);
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {

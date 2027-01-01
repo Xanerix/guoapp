@@ -23,6 +23,10 @@ func videoEpisode(task Task) string {
 }
 
 type videoSession struct {
+	candidate       *playbackRecord
+	replay          *playbackRecord
+	trackPlayback   bool
+	blockedUntil    atomic.Int64
 	cache           *videoCache
 	gen             uint64
 	scope           string
@@ -67,6 +71,7 @@ func (s *videoSession) report(stream *nativeStreamServer, session *nativeStreamS
 }
 
 func (s *videoSession) skipped(reason string) {
+	s.rejectReplay()
 	s.mu.Lock()
 	s.skip = reason
 	s.mu.Unlock()
@@ -82,6 +87,11 @@ func (s *videoSession) remember(key string, version videoVersion, pin bool) bool
 		return false
 	}
 	s.verified[key] = version
+	if s.candidate != nil && (s.candidate.key != key || !s.candidate.version.sameVersion(version)) {
+		s.candidate.key, s.candidate.version = key, version
+		r := *s.candidate
+		r.choice.scope.save(&r)
+	}
 	return true
 }
 
@@ -96,6 +106,32 @@ type videoFetch struct {
 }
 
 func (stream *nativeStreamServer) videoRequest(session *nativeStreamSession, asset nativeStreamAsset, request *http.Request) (*http.Response, error) {
+	s := &session.video
+	var resp *http.Response
+	var err error
+	if s.replay != nil {
+		resp, err = s.replayResponse(stream, request)
+	} else {
+		resp, err = stream.onlineVideoRequest(session, asset, request)
+	}
+	if !s.trackPlayback || asset.kind != "media" {
+		return resp, err
+	}
+	if errors.Is(err, errVideoChanged) || resp != nil && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 410 || resp.StatusCode == 429) {
+		s.rejectReplay()
+	}
+	ctx := request.Context()
+	if ctx.Value(nativeStreamDiagnosticKey{}) != nil {
+		if err != nil || resp.StatusCode >= 400 {
+			s.noteRead(ctx, err)
+		} else if request.Method == http.MethodGet {
+			resp.Body = &playbackRead{ReadCloser: resp.Body, ctx: ctx, state: s}
+		}
+	}
+	return resp, err
+}
+
+func (stream *nativeStreamServer) onlineVideoRequest(session *nativeStreamSession, asset nativeStreamAsset, request *http.Request) (*http.Response, error) {
 	s := &session.video
 	media := asset.kind == "media"
 	segment := asset.vod && (asset.kind == "segment" || asset.kind == "map")
@@ -362,6 +398,7 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		version = f.state.fileVersion
 		version.ContentType = typ
 		if total != version.Total || !version.matchesTag(etag) {
+			f.state.rejectReplay()
 			f.state.mu.Lock()
 			_, verified := f.state.verified[f.key]
 			f.state.fileConflict = !verified
@@ -546,6 +583,11 @@ func (b *videoRangeBody) Read(p []byte) (int, error) {
 			}
 			if len(data) > 0 {
 				b.data = data[:min(int64(len(data)), stop-b.pos)]
+			} else if s.replay != nil {
+				if current, ok := s.cache.lookup(s.gen, f.key); ok && !current.sameVersion(b.version) {
+					return 0, errVideoChanged
+				}
+				return 0, errPlaybackNetwork
 			} else {
 				last := min(stop, next) - 1
 				resp, err := f.probe(b.pos, last, b.version, false)
@@ -553,6 +595,7 @@ func (b *videoRangeBody) Read(p []byte) (int, error) {
 					return 0, err
 				}
 				if !videoMatches(resp, b.version, b.pos, last, false) {
+					s.rejectReplay()
 					resp.Body.Close()
 					s.cache.drop(s.gen, f.key, b.version)
 					return 0, errVideoChanged

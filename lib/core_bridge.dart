@@ -403,7 +403,30 @@ abstract class AppRepository {
   Future<void> release(String session);
 }
 
-class NativeRepository extends AppRepository {
+abstract interface class PlaybackScopeRepository implements AppRepository {
+  Future<PlaybackPlan> resolveScoped(
+    Drama drama,
+    Episode episode, {
+    required String playbackScope,
+    int quality = 0,
+    bool online = false,
+    bool offline = false,
+  });
+  Future<PlaybackPlan?> preloadScoped(
+    Drama drama,
+    Episode episode, {
+    required String playbackScope,
+    int quality = 0,
+    bool online = false,
+    bool offline = false,
+    bool queueManaged = false,
+  });
+  Future<void> releasePlaybackScope(String playbackScope);
+  Future<bool> playbackNetworkBlocked(String session);
+}
+
+class NativeRepository extends AppRepository
+    implements PlaybackScopeRepository {
   static final _coverDecoder = CoverDecoder();
   static final _coverPaths = <String, String>{};
   static final _memoryCovers = <String, Uint8List>{};
@@ -492,9 +515,29 @@ class NativeRepository extends AppRepository {
     int quality = 0,
     bool online = false,
     bool queueManaged = false,
+  }) => preloadScoped(
+    drama,
+    episode,
+    playbackScope: '',
+    quality: quality,
+    online: online,
+    queueManaged: queueManaged,
+  );
+
+  @override
+  Future<PlaybackPlan?> preloadScoped(
+    Drama drama,
+    Episode episode, {
+    required String playbackScope,
+    int quality = 0,
+    bool online = false,
+    bool offline = false,
+    bool queueManaged = false,
   }) async => PlaybackPlan.fromJson(
     await _read('preload', {
       'action': 'preload',
+      'playbackScope': playbackScope,
+      'offline': offline,
       if (queueManaged) 'queueManaged': true,
       'drama': drama.toJson(),
       'chapter': episode.raw,
@@ -1007,6 +1050,7 @@ class NativeRepository extends AppRepository {
   static const _unrestrictedActions = {
     'initialize',
     'release',
+    'releasePlaybackScope',
     'cancelPlayback',
     'cancelRead',
     'updateSystemProxy',
@@ -1609,9 +1653,22 @@ class NativeRepository extends AppRepository {
     Drama drama,
     Episode episode, {
     int quality = 0,
+  }) => resolveScoped(drama, episode, playbackScope: '', quality: quality);
+
+  @override
+  Future<PlaybackPlan> resolveScoped(
+    Drama drama,
+    Episode episode, {
+    required String playbackScope,
+    int quality = 0,
+    bool online = false,
+    bool offline = false,
   }) async => PlaybackPlan.fromJson(
     await _call({
       'action': 'resolve',
+      'playbackScope': playbackScope,
+      'offline': offline,
+      if (online) 'force': true,
       'drama': drama.toJson(),
       'chapter': episode.raw,
       'index': episode.number,
@@ -1830,17 +1887,34 @@ class NativeRepository extends AppRepository {
     Drama drama,
     Episode episode, {
     int quality = 0,
-  }) async => PlaybackPlan.fromJson(
-    await _call({
-      'action': 'resolve',
-      'drama': drama.toJson(),
-      'chapter': episode.raw,
-      'index': episode.number,
-      'quality': quality,
-      'force': true,
-      'sequence': ++_playbackSequence,
-    }),
+  }) => resolveScoped(
+    drama,
+    episode,
+    playbackScope: '',
+    quality: quality,
+    online: true,
   );
+
+  @override
+  Future<bool> playbackNetworkBlocked(String session) async {
+    if (session.isEmpty) return false;
+    final result = await _call({
+      'action': 'playbackStatus',
+      'session': session,
+    });
+    return result['networkBlocked'] == true;
+  }
+
+  @override
+  Future<void> releasePlaybackScope(String playbackScope) async {
+    if (playbackScope.isEmpty) return;
+    try {
+      await _call({
+        'action': 'releasePlaybackScope',
+        'playbackScope': playbackScope,
+      });
+    } catch (_) {}
+  }
 
   @override
   Future<void> release(String session) async {

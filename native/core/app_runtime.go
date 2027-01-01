@@ -80,6 +80,8 @@ type nativeInput struct {
 	Settings        nativeResourceSettings  `json:"settings"`
 	JobIDs          []string                `json:"jobIds"`
 	PlaybackSession string                  `json:"playbackSession"`
+	PlaybackScope   string                  `json:"playbackScope"`
+	Offline         bool                    `json:"offline"`
 	StartMS         int64                   `json:"startMs"`
 	DurationMS      int64                   `json:"durationMs"`
 	Board           string                  `json:"board"`
@@ -144,6 +146,7 @@ type nativePlan struct {
 	DanmakuID       string            `json:"danmakuId,omitempty"`
 	DanmakuLocal    bool              `json:"danmakuLocal,omitempty"`
 	Local           bool              `json:"local"`
+	Offline         bool              `json:"offline"`
 	URL             string            `json:"url"`
 	DecryptedURL    string            `json:"decryptedUrl,omitempty"`
 	Headers         map[string]string `json:"headers"`
@@ -204,6 +207,8 @@ type nativeEngine struct {
 	stream                *nativeStreamServer
 	cast                  nativeCast
 	playbacks             map[string]nativePlaybackChoice
+	playbackScopes        map[string]*playbackScope
+	releasedScopes        []string
 	playbackMu            sync.Mutex
 	playbackSequence      int64
 	playbackCancel        context.CancelFunc
@@ -369,6 +374,9 @@ func NativeRequest(raw string) (result string) {
 		envelope.Error = PublicError(err).Error()
 		if errors.Is(err, errUnknownModuleCapability) {
 			envelope.Code = "unsupported_module_capability"
+		}
+		if errors.Is(err, errPlaybackNetwork) {
+			envelope.Code = "network_unavailable"
 		}
 		if errors.Is(err, errNativeLocalFile) {
 			envelope.Code = "local_media"
@@ -596,6 +604,11 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "cancelPlayback":
 		engine.nativeCancelPlayback(input.Sequence)
 		return true, nil
+	case "playbackStatus":
+		return map[string]bool{"networkBlocked": engine.playbackNetworkBlocked(input.Session)}, nil
+	case "releasePlaybackScope":
+		engine.releasePlaybackScope(input.PlaybackScope)
+		return true, nil
 	case "release":
 		engine.nativeReleasePlayback(input.Session)
 		return true, nil
@@ -806,13 +819,54 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 		}
 	}
 	task := Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index}
+	if err := ctx.Err(); err != nil {
+		return nativePlan{}, err
+	}
+	source, episode := SourceFromDramaID(task.DramaID), videoEpisode(task)
+	hongguo := input.PlaybackScope != "" && len(input.PlaybackScope) <= 128 && source == "hongguo" && nativeChapterAvailable(input.Drama, input.Chapter)
+	allowReplay := hongguo && !input.Force
+	var scope *playbackScope
+	var generation, revision uint64
+	if hongguo {
+		scope = engine.playbackScope(input.PlaybackScope, !allowReplay || !input.Offline)
+		if allowReplay && input.Offline {
+			return engine.replayPlayback(ctx, scope, input, episode)
+		}
+		if scope == nil {
+			return nativePlan{}, context.Canceled
+		}
+		revision = playbackSourceRevision()
+		if engine.videoCache != nil {
+			generation = engine.videoCache.generation()
+		}
+	}
 	media, err := engine.downloader.resolveProviderMedia(ctx, task)
+	if scope != nil && (!scope.active() || ctx.Err() != nil) {
+		if ctx.Err() != nil {
+			return nativePlan{}, ctx.Err()
+		}
+		return nativePlan{}, context.Canceled
+	}
 	if err != nil {
+		if hongguo && playbackNetworkError(err) {
+			if allowReplay {
+				return engine.replayPlayback(ctx, scope, input, episode)
+			}
+			return nativePlan{}, errPlaybackNetwork
+		}
+		if scope != nil && !errors.Is(err, context.Canceled) {
+			quality := input.Quality
+			if quality <= 0 || errors.Is(err, ErrSourceLogin) || errors.Is(err, ErrSourceUnavailable) {
+				quality = -1
+			}
+			scope.forget(episode, quality)
+		}
 		return nativePlan{}, err
 	}
 	choice := nativePlaybackChoices(media, input.Quality)
-	choice.source = SourceFromDramaID(task.DramaID)
-	choice.episode = videoEpisode(task)
+	choice.source, choice.episode = source, episode
+	choice.scope, choice.generation, choice.revision = scope, generation, revision
+	choice.restricted = input.Chapter.VIP || input.Drama.VIP != nil && *input.Drama.VIP
 	if p, ok := engine.downloader.provider(choice.source); ok {
 		if danmaku, ok := providerAs[DanmakuProvider](p); ok {
 			if series, video, valid := danmaku.DanmakuIDs(task); valid {

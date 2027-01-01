@@ -42,6 +42,12 @@ internal class NetworkChanges(private val context: Context, messenger: BinaryMes
             @Suppress("UnspecifiedRegisterReceiverFlag")
             context.registerReceiver(proxyReceiver, filter)
         }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasDefaultNetwork" -> result.success(runCatching { manager.activeNetwork != null }.getOrNull())
+                else -> result.notImplemented()
+            }
+        }
         registered = runCatching {
             current = manager.activeNetwork
             current?.let {
@@ -102,6 +108,7 @@ internal class NetworkChanges(private val context: Context, messenger: BinaryMes
     fun dispose() {
         if (disposed) return
         disposed = true
+        channel.setMethodCallHandler(null)
         runCatching { context.unregisterReceiver(proxyReceiver) }
         if (registered) runCatching { manager.unregisterNetworkCallback(this) }
     }

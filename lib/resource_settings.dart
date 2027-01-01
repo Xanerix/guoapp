@@ -125,6 +125,17 @@ class SystemProxyMonitor with WidgetsBindingObserver {
   static const _initialWait = Duration(seconds: 1);
   static SystemProxyMonitor? _current;
 
+  static Future<bool?> hasDefaultNetwork() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _networkChanges
+          .invokeMethod<bool>('hasDefaultNetwork')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      return null;
+    }
+  }
+
   final Future<bool> Function(Map<String, dynamic>) _update;
   final Future<Map<String, dynamic>?> Function()? _readProxy;
   final Future<void> Function(String reason)? _resetNetwork;

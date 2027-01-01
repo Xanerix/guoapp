@@ -24,7 +24,7 @@ func (engine *nativeEngine) nativePreload(ctx context.Context, input nativeInput
 	ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
 	ctx = context.WithValue(ctx, nativePreloadKey{}, true)
 	plan, err := engine.nativeResolve(ctx, input)
-	if err != nil || plan.Local {
+	if err != nil || plan.Local || plan.Offline {
 		return plan, err
 	}
 	return engine.prepareNextStream(ctx, input, plan)

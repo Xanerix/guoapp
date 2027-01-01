@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'app_language.dart';
 import 'core_bridge.dart';
 import 'models.dart';
+import 'resource_settings.dart';
 
 typedef _PreloadKey = (String, int, int, bool);
 
@@ -13,9 +14,11 @@ class PlaybackPreloader extends ChangeNotifier {
     this.repository, {
     DateTime Function()? now,
     this.isIncognito,
+    this.playbackScope = '',
   }) : _now = now ?? DateTime.now;
 
   final AppRepository repository;
+  final String playbackScope;
   final DateTime Function() _now;
   final bool Function(String source)? isIncognito;
   PlaybackPlan? _ready;
@@ -26,6 +29,7 @@ class PlaybackPreloader extends ChangeNotifier {
   DateTime _expires = DateTime(2000), _retryAt = DateTime(2000);
   int _generation = 0;
   bool _closed = false, loading = false;
+  bool _requestStarted = false;
   String error = '';
   void _record(String source, String message) {
     if (isIncognito?.call(source) == true) return;
@@ -98,13 +102,31 @@ class PlaybackPreloader extends ChangeNotifier {
       notifyListeners();
       if (_closed || ticket != _generation) return;
       try {
-        final plan = await repository.preload(
-          drama,
-          episode,
-          quality: quality,
-          online: online,
-          queueManaged: queueManaged,
-        );
+        final repo = repository;
+        final PlaybackPlan? plan;
+        if (playbackScope.isNotEmpty && repo is PlaybackScopeRepository) {
+          final offline = await SystemProxyMonitor.hasDefaultNetwork() == false;
+          if (_closed || ticket != _generation) return;
+          _requestStarted = true;
+          plan = await repo.preloadScoped(
+            drama,
+            episode,
+            playbackScope: playbackScope,
+            quality: quality,
+            online: online,
+            offline: offline,
+            queueManaged: queueManaged,
+          );
+        } else {
+          _requestStarted = true;
+          plan = await repo.preload(
+            drama,
+            episode,
+            quality: quality,
+            online: online,
+            queueManaged: queueManaged,
+          );
+        }
         if (_closed || ticket != _generation) {
           if (plan != null) await repository.release(plan.session);
           return;
@@ -142,6 +164,7 @@ class PlaybackPreloader extends ChangeNotifier {
             : now.add(const Duration(seconds: 30));
       } finally {
         if (!_closed && ticket == _generation) {
+          _requestStarted = false;
           loading = false;
           if (_handoff case final handoff?) {
             handoff.complete();
@@ -204,7 +227,8 @@ class PlaybackPreloader extends ChangeNotifier {
     if (handoff != null && !handoff.isCompleted) handoff.complete();
     _delay?.cancel();
     _delay = null;
-    if (loading) {
+    if (_requestStarted) {
+      _requestStarted = false;
       unawaited(repository.cancelPreload().catchError((Object _) {}));
     }
     loading = false;
