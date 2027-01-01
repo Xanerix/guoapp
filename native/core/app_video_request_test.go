@@ -100,6 +100,27 @@ func videoTestGet(t *testing.T, address, rng string, status int, want []byte) {
 	}
 }
 
+func TestVideoRequestOneMiBCache(t *testing.T) {
+	e := videoTestEngine(t, t.TempDir())
+	e.videoCache.setLimit(1 << 20)
+	data := bytes.Repeat([]byte("a"), 2<<20)
+	o := videoTestOrigin(t, data)
+	media := ProviderMedia{Quality: 1080, URL: o.address + "/media"}
+	url, token := e.stream.openEpisode("hongguo", "small", media)
+	videoTestGet(t, url, "bytes=0-1048575", 206, data[:1<<20])
+	e.stream.nativeRelease(token)
+	o.sent.Store(0)
+	url, token = e.stream.openEpisode("hongguo", "small", media)
+	videoTestGet(t, url, "bytes=983040-1048575", 206, data[983040:1<<20])
+	e.stream.nativeRelease(token)
+	if n := o.sent.Load(); n != 1 {
+		t.Fatalf("expected only a version probe, got %d bytes", n)
+	}
+	if size := nativeTreeSize(e.videoCache.directory); size == 0 || size > 1<<20 {
+		t.Fatalf("unexpected cache size: %d", size)
+	}
+}
+
 func TestVideoRequestSwitchAndRestart(t *testing.T) {
 	dir := t.TempDir()
 	e := videoTestEngine(t, dir)

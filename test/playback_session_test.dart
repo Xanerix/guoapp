@@ -1099,8 +1099,93 @@ void main() {
     expect(player.rates.last, 3);
   });
 
+  for (final backend in ['queue', 'standby', 'single']) {
+    testWidgets(
+      '$backend preloads after 15s of active playback per short episode',
+      (tester) async {
+        final repository = _PlaybackRepository();
+        final player = FakePlayer();
+        if (backend == 'queue') player.platform = FakeSeamlessPlatform();
+        final session = PlaybackSession(
+          repository: repository,
+          store: await openStore(),
+          detail: dramaDetail(_show, count: 3),
+          player: player,
+          standby: backend == 'standby' ? FakePlayer() : null,
+          index: 0,
+          position: 60,
+          preloadClock: tester.binding.clock.stopwatch(),
+        );
+        try {
+          await tester.pump();
+          player.state = player.state.copyWith(buffer: _seconds(150));
+          player.progress(_seconds(60), duration: _seconds(300));
+          await tester.pump(_seconds(7));
+          session.pause();
+          await tester.pump(_seconds(10));
+          session.setPlaying(true);
+          player.buffer(true);
+          await tester.pump(_seconds(10));
+          player.buffer(false);
+          await session.seekTo(_seconds(100));
+          player.progress(_seconds(100));
+          await tester.pump(_seconds(7));
+          player.progress(_seconds(107));
+          await tester.pump(_seconds(1));
+          expect(repository.preloaded, isEmpty);
+          player.progress(_seconds(108));
+          await tester.pump(_seconds(1));
+          expect(repository.preloaded, [2]);
+          await session.next();
+          final next = session.player as FakePlayer;
+          next.state = next.state.copyWith(buffer: _seconds(90));
+          next.progress(_seconds(1), duration: _seconds(120));
+          await tester.pump(_seconds(1));
+          expect(repository.preloaded, [2]);
+          await tester.pump(_seconds(14));
+          next.progress(_seconds(16));
+          await tester.pump(_seconds(1));
+          expect(repository.preloaded, [2, 3]);
+        } finally {
+          session.dispose();
+          await tester.pump();
+        }
+      },
+    );
+  }
+
+  testWidgets('long episodes wait for the last 45s even past halfway', (
+    tester,
+  ) async {
+    final repository = _PlaybackRepository();
+    final player = FakePlayer();
+    final session = PlaybackSession(
+      repository: repository,
+      store: await openStore(),
+      detail: dramaDetail(_show, count: 2),
+      player: player,
+      index: 0,
+      preloadClock: tester.binding.clock.stopwatch(),
+    );
+    try {
+      await tester.pump();
+      player.state = player.state.copyWith(buffer: _seconds(300.001));
+      player.progress(_seconds(150), duration: _seconds(300.001));
+      await tester.pump(_seconds(16));
+      player.progress(_seconds(255));
+      await tester.pump(_seconds(1));
+      expect(repository.preloaded, isEmpty);
+      player.progress(_seconds(255.001));
+      await tester.pump(_seconds(1));
+      expect(repository.preloaded, [2]);
+    } finally {
+      session.dispose();
+      await tester.pump();
+    }
+  });
+
   test(
-    'the next episode opens near the end and keeps loading while paused',
+    'standby waits for playback to resume before preopening near the end',
     () async {
       final repository = _PlaybackRepository();
       final store = await openStore();
@@ -1125,6 +1210,9 @@ void main() {
       await pumpEventQueue();
 
       expect(player.state.playing, isFalse);
+      expect(repository.preloaded, isEmpty);
+      session.setPlaying(true);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       expect(session.standbyIndex, 1);
     },
   );

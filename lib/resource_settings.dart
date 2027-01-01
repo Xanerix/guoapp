@@ -20,6 +20,17 @@ class ResourceSettings {
     this.sourceProxies = const {},
   });
   static const defaultPlaybackCacheMiB = 512;
+  static const maxPlaybackCacheMiB = 0x7fffffffffffffff >> 20;
+
+  static int? parsePlaybackCacheMiB(String input, {required bool gigabytes}) {
+    final amount = int.tryParse(input.trim(), radix: 10);
+    final unit = gigabytes ? 1024 : 1;
+    if (amount == null || amount <= 0 || amount > maxPlaybackCacheMiB ~/ unit) {
+      return null;
+    }
+    return amount * unit;
+  }
+
   final String proxyMode, proxyUrl, warning, systemProxyStatus;
   final int catalogConcurrency, downloadConcurrency, playbackCacheMiB;
   final bool downloadBySource, filterHlsAds;

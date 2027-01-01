@@ -79,8 +79,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   Timer? _idleTimer;
   bool _idle = false;
   bool _quietSwitch = false;
-  late bool _lastPaused = _session.paused;
-  late int _lastIndex = _session.index;
+  late bool _lastPaused;
+  late int _lastIndex;
+  Timer? _switchDelay;
   bool _immersive = false;
   EdgeInsets _bars = EdgeInsets.zero;
   final _pointers = <int, Offset>{};
@@ -95,11 +96,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _session.addListener(_changed);
-    _session.skipNotice.addListener(_onSkipNotice);
-    _bind();
+    _bindSession();
     _wake();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
   }
 
   @override
@@ -108,11 +106,19 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     if (!identical(oldWidget.handle.session, _session)) {
       oldWidget.handle.session.removeListener(_changed);
       oldWidget.handle.session.skipNotice.removeListener(_onSkipNotice);
-      _session.addListener(_changed);
-      _session.skipNotice.addListener(_onSkipNotice);
-      _bind();
-      WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
+      _bindSession();
     }
+  }
+
+  void _bindSession() {
+    _switchDelay?.cancel();
+    _switchDelay = null;
+    _lastIndex = _session.index;
+    _lastPaused = _session.paused;
+    _session.addListener(_changed);
+    _session.skipNotice.addListener(_onSkipNotice);
+    _bind();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onSkipNotice());
   }
 
   void _onSkipNotice() {
@@ -130,6 +136,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       unawaited(subscription.cancel());
     }
     _hintTimer?.cancel();
+    _switchDelay?.cancel();
     _seek.dispose();
     _idleTimer?.cancel();
     if (_immersive) {
@@ -232,8 +239,33 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     );
   }
 
+  bool get _waitingForPlayback =>
+      _session.loading ||
+      _session.ready && !_session.paused && _session.player.state.buffering;
+
+  bool get _showSpinner {
+    if (_scrolling) return false;
+    final delay = _switchDelay;
+    if (delay != null) return !delay.isActive && _waitingForPlayback;
+    return _session.loading ||
+        _session.ready && !_session.paused && _session.stalled;
+  }
+
   void _refresh() {
     final switched = _session.index != _lastIndex;
+    if (switched) {
+      _switchDelay?.cancel();
+      _switchDelay = Timer(const Duration(milliseconds: 800), () {
+        if (!mounted) return;
+        if (_waitingForPlayback) {
+          setState(() {});
+        } else {
+          _switchDelay = null;
+        }
+      });
+    } else if (_switchDelay?.isActive == false && !_waitingForPlayback) {
+      _switchDelay = null;
+    }
     if (_session.paused != _lastPaused || switched) {
       final quiet = switched && _idle && !_session.paused;
       _lastPaused = _session.paused;
@@ -587,30 +619,6 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                       ),
                     ),
             ),
-          FadePresence(
-            duration: Motion.medium,
-            child: waiting
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 16,
-                      children: [
-                        Text(
-                          tr('第 {0} 集', [
-                            session.detail.episodes[index].number,
-                          ]),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (current) const CircularProgressIndicator(),
-                      ],
-                    ),
-                  )
-                : null,
-          ),
           if (current) ...[
             DanmakuOverlay(
               key: const ValueKey('danmaku'),
@@ -753,8 +761,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           ),
         ),
         FadePresence(
-          duration: Motion.medium,
-          child: session.ready && session.stalled
+          key: ValueKey(session.videoGeneration),
+          child: _showSpinner
               ? const IgnorePointer(
                   child: Center(child: CircularProgressIndicator()),
                 )

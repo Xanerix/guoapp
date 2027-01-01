@@ -374,6 +374,30 @@ class SettingsSection extends StatelessWidget {
     ];
   }
 
+  static const _customCache = -1;
+  static const _cachePresets = [256, 512, 1024, 2048, 5120, 10240];
+
+  String _cacheLabel(int mib) =>
+      mib % 1024 == 0 ? '${mib ~/ 1024} GB' : '$mib MB';
+
+  Future<void> _setCacheLimit(BuildContext context, int choice) async {
+    if (!context.mounted) return;
+    int? limit = choice;
+    if (choice == _customCache) {
+      final current = editor.settings?.playbackCacheMiB;
+      if (current == null) return;
+      Widget dialog(BuildContext context) =>
+          _CacheLimitDialog(current: current);
+      limit = AppScope.formFactorOf(context) == FormFactor.window
+          ? await showDesktopDialog<int>(context, builder: dialog)
+          : await showDialog<int>(context: context, builder: dialog);
+    }
+    if (!context.mounted || limit == null) return;
+    final settings = editor.settings;
+    if (settings == null || settings.playbackCacheMiB == limit) return;
+    await _saveResource(context, settings.copyWith(playbackCacheMiB: limit));
+  }
+
   List<Widget> _playback(BuildContext context) {
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final preferences = store.playbackPreferences;
@@ -531,17 +555,15 @@ class SettingsSection extends StatelessWidget {
             subtitle: admin ? tr('回看时减少重复加载，关闭会清空本机视频缓存') : adminOnly,
             options: {
               0: tr('关闭'),
-              256: '256 MB',
-              512: '512 MB',
-              1024: '1 GB',
-              2048: '2 GB',
+              for (final mib in _cachePresets) mib: _cacheLabel(mib),
+              if (resource?.playbackCacheMiB case final mib?
+                  when mib > 0 && !_cachePresets.contains(mib))
+                mib: _cacheLabel(mib),
+              _customCache: tr('自定义'),
             },
             value: resource?.playbackCacheMiB,
             onChanged: editable
-                ? (value) => _saveResource(
-                    context,
-                    resource.copyWith(playbackCacheMiB: value),
-                  )
+                ? (value) => _setCacheLimit(context, value)
                 : null,
           ),
           SwitchTile(
@@ -1342,6 +1364,119 @@ class _Note extends StatelessWidget {
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
+  );
+}
+
+class _CacheLimitDialog extends StatefulWidget {
+  const _CacheLimitDialog({required this.current});
+  final int current;
+
+  @override
+  State<_CacheLimitDialog> createState() => _CacheLimitDialogState();
+}
+
+class _CacheLimitDialogState extends State<_CacheLimitDialog> {
+  late bool _gb = widget.current > 0 && widget.current % 1024 == 0;
+  final _amount = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.current > 0) {
+      final text = '${widget.current ~/ (_gb ? 1024 : 1)}';
+      _amount.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+    }
+  }
+
+  void _submit(String text) {
+    final limit = ResourceSettings.parsePlaybackCacheMiB(text, gigabytes: _gb);
+    if (limit != null) Navigator.pop(context, limit);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _amount,
+    builder: (context, input, _) {
+      final limit = ResourceSettings.parsePlaybackCacheMiB(
+        input.text,
+        gigabytes: _gb,
+      );
+      final max = ResourceSettings.maxPlaybackCacheMiB ~/ (_gb ? 1024 : 1);
+      final title = tr('视频缓存上限');
+      void cancel() => Navigator.pop(context);
+      void save() => _submit(_amount.text);
+      final content = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Expanded(
+            child: FormTextField(
+              controller: _amount,
+              keyboardType: TextInputType.number,
+              autofocus: true,
+              onSubmitted: _submit,
+              decoration: InputDecoration(
+                hintText: _gb ? '5' : '512',
+                errorMaxLines: 3,
+                errorText: limit == null && input.text.isNotEmpty
+                    ? tr('请输入 1 至 {0} 的整数', [max])
+                    : null,
+              ),
+            ),
+          ),
+          DropdownButton<bool>(
+            value: _gb,
+            items: const [
+              DropdownMenuItem(value: false, child: Text('MB')),
+              DropdownMenuItem(value: true, child: Text('GB')),
+            ],
+            onChanged: (gb) {
+              if (gb != null) setState(() => _gb = gb);
+            },
+          ),
+        ],
+      );
+      if (AppScope.formFactorOf(context) == FormFactor.window) {
+        return DesktopSettingsDialogFrame(
+          title: title,
+          maxWidth: 380,
+          content: content,
+          actions: [
+            DesktopDialogButton(label: tr('取消'), onPressed: cancel),
+            DesktopDialogButton(
+              label: tr('保存'),
+              tone: DesktopDialogButtonTone.primary,
+              onPressed: limit == null ? null : save,
+            ),
+          ],
+        );
+      }
+      return AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: SizedBox(width: 340, child: content),
+        actions: [
+          FocusRing(
+            child: TextButton(onPressed: cancel, child: Text(tr('取消'))),
+          ),
+          FocusRing(
+            child: FilledButton(
+              onPressed: limit == null ? null : save,
+              child: Text(tr('保存')),
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 

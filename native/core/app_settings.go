@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,7 +23,7 @@ type nativeResourceSettings struct {
 	DownloadConcurrency int    `json:"downloadConcurrency"`
 	DownloadBySource    bool   `json:"downloadBySource"`
 	FilterHLSAds        bool   `json:"filterHlsAds"`
-	PlaybackCacheMiB    int    `json:"playbackCacheMiB"`
+	PlaybackCacheMiB    int64  `json:"playbackCacheMiB"`
 	Warning             string `json:"warning,omitempty"`
 	SystemProxyStatus   string `json:"systemProxyStatus,omitempty"`
 
@@ -49,9 +50,7 @@ func (settings nativeResourceSettings) validate() error {
 		settings.DownloadConcurrency < 1 || settings.DownloadConcurrency > 6 {
 		return errors.New("并发应为 1 至 6")
 	}
-	switch settings.PlaybackCacheMiB {
-	case 0, 256, 512, 1024, 2048:
-	default:
+	if settings.PlaybackCacheMiB < 0 || settings.PlaybackCacheMiB > math.MaxInt64>>20 {
 		return errors.New("视频缓存上限无效")
 	}
 	if err := validateProxy(settings.ProxyMode, settings.ProxyURL); err != nil {
@@ -193,7 +192,7 @@ func (engine *nativeEngine) applyResourceSettings(settings nativeResourceSetting
 	previous := engine.settings
 	engine.settings = settings
 	if engine.videoCache != nil {
-		engine.videoCache.setLimit(int64(settings.PlaybackCacheMiB) << 20)
+		engine.videoCache.setLimit(settings.PlaybackCacheMiB << 20)
 	}
 	if previous.ProxyMode == settings.ProxyMode && previous.ProxyURL == settings.ProxyURL &&
 		previous.CatalogConcurrency == settings.CatalogConcurrency && previous.DownloadConcurrency == settings.DownloadConcurrency &&

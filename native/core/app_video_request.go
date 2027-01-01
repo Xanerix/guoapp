@@ -377,7 +377,7 @@ func (f *videoFetch) capture(resp *http.Response) (*http.Response, error) {
 		f.state.skipped("etag_missing")
 		if f.hongguo && req.Header.Get("If-Range") == "" {
 			if until := videoFreshUntil(resp.Header); until.After(time.Now()) {
-				resp.Body = &videoRecording{ReadCloser: resp.Body, fetch: f, version: version, offset: start, end: end, until: until, epoch: epoch}
+				resp.Body = &videoRecording{ReadCloser: resp.Body, fetch: f, version: version, offset: start, end: end, segmentSize: videoSegmentMaxBytes, until: until, epoch: epoch}
 			}
 		}
 		return resp, nil
@@ -435,13 +435,22 @@ type videoRecording struct {
 	fetch       *videoFetch
 	version     videoVersion
 	offset, end int64
+	segmentSize int64
 	buf         []byte
 	until       time.Time
 	epoch       uint64
 }
 
 func (f *videoFetch) record(body io.ReadCloser, v videoVersion, start, end int64) io.ReadCloser {
-	return &videoRecording{ReadCloser: body, fetch: f, version: v, offset: start, end: end}
+	cache := f.state.cache
+	cache.mu.Lock()
+	limit := cache.limit
+	cache.mu.Unlock()
+	size := int64(videoSegmentMaxBytes)
+	if limit > 0 && limit <= size {
+		size = max(1, limit/2)
+	}
+	return &videoRecording{ReadCloser: body, fetch: f, version: v, offset: start, end: end, segmentSize: size}
 }
 
 func (r *videoRecording) Read(p []byte) (int, error) {
@@ -453,7 +462,7 @@ func (r *videoRecording) Read(p []byte) (int, error) {
 	}
 	data := p[:n]
 	for len(data) > 0 && r.offset <= r.end {
-		size := int(min(int64(videoSegmentMaxBytes), r.end-r.offset+1))
+		size := int(min(r.segmentSize, r.end-r.offset+1))
 		if cap(r.buf) < size {
 			r.buf = make([]byte, 0, size)
 		}

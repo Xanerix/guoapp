@@ -59,7 +59,7 @@ class PlaybackPreloader extends ChangeNotifier {
           : tr('下一集播放地址已准备');
     }
     if (loading || _delay != null) return tr('正在准备下一集');
-    return error.isNotEmpty ? tr('下一集预加载暂不可用，切集时会重新获取') : tr('播放后段提前准备下一集');
+    return error.isNotEmpty ? tr('下一集预加载暂不可用，切集时会重新获取') : tr('播放中提前解析并缓冲下一集');
   }
 
   _PreloadKey _key(Drama drama, Episode episode, int quality, bool online) =>

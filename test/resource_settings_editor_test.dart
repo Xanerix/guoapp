@@ -65,7 +65,18 @@ void main() {
         ..remove('playbackCacheMiB');
       expect(const ResourceSettings().playbackCacheMiB, 512);
       expect(ResourceSettings.fromJson(legacy).playbackCacheMiB, 512);
-      for (final limit in [0, 256, 512, 1024, 2048]) {
+      for (final limit in [
+        0,
+        1,
+        256,
+        512,
+        750,
+        1024,
+        2048,
+        5120,
+        10240,
+        12345,
+      ]) {
         final json = ResourceSettings.fromJson(
           legacy,
         ).copyWith(playbackCacheMiB: limit).toJson();
@@ -74,6 +85,28 @@ void main() {
       }
     },
   );
+
+  test('custom cache limits convert whole units without overflowing bytes', () {
+    const parse = ResourceSettings.parsePlaybackCacheMiB;
+    const max = ResourceSettings.maxPlaybackCacheMiB;
+    expect(parse('750', gigabytes: false), 750);
+    expect(parse(' 12 ', gigabytes: true), 12288);
+    expect(parse('$max', gigabytes: false), max);
+    expect(parse('${max ~/ 1024}', gigabytes: true), (max ~/ 1024) * 1024);
+    expect(parse('${max + 1}', gigabytes: false), isNull);
+    expect(parse('${max ~/ 1024 + 1}', gigabytes: true), isNull);
+    for (final text in [
+      '',
+      '0',
+      '-1',
+      '1.5',
+      '0xff',
+      'abc',
+      '99999999999999999999',
+    ]) {
+      expect(parse(text, gigabytes: false), isNull, reason: text);
+    }
+  });
 
   test(
     'cache and proxy edits preserve each other and download settings',

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	videoMaxSegments     = 8192
+	videoBaseSegments    = 8192
 	videoSegmentMaxBytes = 1 << 20
 	videoHeaderMaxBytes  = 4096
 	videoSpaceReserve    = 64 << 20
@@ -160,7 +160,8 @@ func (idx *videoIndex) remove(s *videoSegment) {
 }
 
 func (idx *videoIndex) trim(limit int64) (removed []*videoSegment) {
-	for idx.size > limit || idx.lru.Len() > videoMaxSegments {
+	maxSegments := max(int64(videoBaseSegments), limit/(videoSegmentMaxBytes/4))
+	for idx.size > limit || int64(idx.lru.Len()) > maxSegments {
 		s := idx.lru.Front().Value.(*videoSegment)
 		idx.remove(s)
 		removed = append(removed, s)

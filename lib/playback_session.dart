@@ -82,7 +82,9 @@ class PlaybackSession extends ChangeNotifier {
     required int index,
     double position = 0,
     bool autoplay = true,
-  }) : _engaged = autoplay,
+    Stopwatch? preloadClock,
+  }) : _preloadClock = preloadClock ?? Stopwatch(),
+       _engaged = autoplay,
        _index = index,
        _epoch = store.profileEpoch {
     final preferences = store.playbackPreferences;
@@ -482,6 +484,7 @@ class PlaybackSession extends ChangeNotifier {
   late final DanmakuController danmaku;
   late final PlaybackLoader _loader;
   late final PlaybackPreloader _preloader;
+  final Stopwatch _preloadClock;
   final _recovery = PlaybackRecovery();
   final _health = PlaybackHealth();
   final int _epoch;
@@ -979,7 +982,10 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  void _resetSkipEpisodeState() {
+  void _resetEpisodeState() {
+    _preloadClock
+      ..stop()
+      ..reset();
     _appliedIntroSeconds = 0;
     _awaitingQueuedDuration = false;
     _queuedPreviousDuration = Duration.zero;
@@ -1122,6 +1128,7 @@ class PlaybackSession extends ChangeNotifier {
     if (_closed) return;
     final preferences = store.playbackPreferences;
     if (!preferences.preload) {
+      _preloadClock.stop();
       _tracePreload('ineligible');
       _preloader.clear();
       _dropStandby();
@@ -1136,16 +1143,27 @@ class PlaybackSession extends ChangeNotifier {
         !_engaged ||
         store.locked ||
         !hasNext) {
+      _preloadClock.stop();
       _tracePreload('ineligible');
       _preloader.clear();
       return;
     }
     final state = player.state;
+    if (!_playIntent || !state.playing || state.buffering || state.completed) {
+      _preloadClock.stop();
+      _preloader.pause();
+      return;
+    }
+    _preloadClock.start();
     final duration = state.duration.inMilliseconds;
     final effectiveEnd = _effectiveEndMs(duration);
     final position = state.position.inMilliseconds;
+    final remaining = effectiveEnd - position;
+    final shortEpisodeReady =
+        state.duration <= const Duration(minutes: 5) &&
+        _preloadClock.elapsed >= const Duration(seconds: 15);
+    final inWindow = duration > 0 && (remaining <= 45000 || shortEpisodeReady);
     final ahead = state.buffer.inMilliseconds - position;
-    final localReady = !state.buffering && !state.completed;
     var preloadDelay = const Duration(milliseconds: 600);
     var queueManaged = false;
     if (_standby != null) {
@@ -1154,9 +1172,8 @@ class PlaybackSession extends ChangeNotifier {
       }
       if (_standbyIndex >= 0 ||
           DateTime.now().isBefore(_queueRetryAt) ||
-          duration <= 0 ||
-          effectiveEnd - position > 45000 ||
-          (local ? !localReady : ahead < 3000)) {
+          !inWindow ||
+          (!local && ahead < 3000)) {
         return;
       }
     } else if (_queuePlayer != null) {
@@ -1173,20 +1190,12 @@ class PlaybackSession extends ChangeNotifier {
         _dropQueuedNext();
       }
       final iosQueue = player.platform is IOSMpvQueuePlayer;
-      final remaining = effectiveEnd - position;
       final bufferedToEnd =
           duration > 0 && state.buffer.inMilliseconds >= effectiveEnd - 100;
-      if (!iosQueue && !local && state.buffering && ahead < 1000) {
-        _preloader.pause();
-        return;
-      }
       final canPrepare = iosQueue
-          ? state.playing && !state.buffering && _playIntent && position >= 2000
-          : localReady && (local || bufferedToEnd || ahead >= 3000);
-      if (_queuedIndex >= 0 ||
-          duration <= 0 ||
-          remaining > 45000 ||
-          !canPrepare) {
+          ? position >= 2000
+          : local || bufferedToEnd || ahead >= 3000;
+      if (_queuedIndex >= 0 || !inWindow || !canPrepare) {
         _tracePreload(_queuedIndex >= 0 ? 'queued' : 'wait');
         return;
       }
@@ -1198,17 +1207,8 @@ class PlaybackSession extends ChangeNotifier {
             ? Duration.zero
             : const Duration(milliseconds: 120);
       }
-    } else {
-      if (!state.playing || state.buffering || !_playIntent) {
-        _preloader.pause();
-        return;
-      }
-      if (duration <= 0 ||
-          position < 2000 ||
-          (position < effectiveEnd ~/ 2 && effectiveEnd - position > 45000) ||
-          (!local && ahead < 5000)) {
-        return;
-      }
+    } else if (!inWindow || position < 2000 || (!local && ahead < 5000)) {
+      return;
     }
     _tracePreload('schedule');
     _preloader.prepare(
@@ -1351,7 +1351,7 @@ class PlaybackSession extends ChangeNotifier {
         seasons: detail.seasons,
       );
       _skipRange = store.dramaSkip(detail.drama.id);
-      _resetSkipEpisodeState();
+      _resetEpisodeState();
       _dropQueuedNext();
       _openedIndex = -1;
       _index = index;
@@ -1660,7 +1660,7 @@ class PlaybackSession extends ChangeNotifier {
     _pendingError = false;
     _errorTimer?.cancel();
     _health.reset();
-    _resetSkipEpisodeState();
+    _resetEpisodeState();
     if (recovery == null) {
       _recovery.reset();
       _playIntent = playWhenReady;
@@ -1853,7 +1853,7 @@ class PlaybackSession extends ChangeNotifier {
     _errorTimer?.cancel();
     _health.reset();
     _recovery.reset();
-    _resetSkipEpisodeState();
+    _resetEpisodeState();
     _playIntent = playWhenReady;
     _requestedStart = 0;
     _resumePosition = introSeconds.toDouble();
@@ -2032,7 +2032,7 @@ class PlaybackSession extends ChangeNotifier {
     _errorTimer?.cancel();
     _health.reset();
     _recovery.reset();
-    _resetSkipEpisodeState();
+    _resetEpisodeState();
     _playIntent = playWhenReady;
     _requestedStart = 0;
     _resumePosition = introSeconds.toDouble();

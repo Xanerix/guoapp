@@ -236,11 +236,14 @@ func TestVideoDiskBudgetAndDirectoryLoss(t *testing.T) {
 
 func TestVideoDiskSegmentCountLimit(t *testing.T) {
 	idx := &videoIndex{byKey: make(map[string][]*videoSegment)}
-	for i := range videoMaxSegments + 1 {
+	for i := range videoBaseSegments + 1 {
 		s := &videoSegment{videoSegmentHeader: videoSegmentHeader{Key: fmt.Sprintf("%064x", i), Length: 1}, size: 1}
 		idx.add(s)
-		idx.trim(1 << 20)
 	}
+	if removed := idx.trim(10 << 30); len(removed) != 0 {
+		t.Fatal("large cache unexpectedly limited to 8192 segments")
+	}
+	idx.trim(1 << 20)
 	if len(idx.byKey) != 8192 || idx.byKey[strings.Repeat("0", 64)] != nil {
 		t.Fatal("segment count exceeded or wrong eviction order")
 	}

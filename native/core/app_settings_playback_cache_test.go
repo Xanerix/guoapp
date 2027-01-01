@@ -39,6 +39,23 @@ func TestPlaybackCacheResourceSettings(t *testing.T) {
 		t.Fatalf("reloaded settings = %+v", engine.settings)
 	}
 
+	engine.videoCache = newVideoCache(dir)
+	for _, limit := range []int64{1, 750, 5120, 10240, 12345, (1 << 43) - 1} {
+		settings = engine.settings
+		settings.PlaybackCacheMiB = limit
+		if _, err := engine.saveResourceSettings(settings); err != nil {
+			t.Fatalf("save %d MiB: %v", limit, err)
+		}
+		engine.loadResourceSettings()
+		if engine.settings.PlaybackCacheMiB != limit || engine.videoCache.limit != limit<<20 {
+			t.Fatalf("limit %d MiB: reloaded %d MiB, applied %d bytes", limit, engine.settings.PlaybackCacheMiB, engine.videoCache.limit)
+		}
+	}
+	settings.PlaybackCacheMiB = 1 << 43
+	if _, err := engine.saveResourceSettings(settings); err == nil || engine.videoCache.limit <= 0 {
+		t.Fatal("overflowing byte limit was accepted or disabled the cache")
+	}
+
 	settings = engine.settings
 	settings.ProxyMode = "auto"
 	if _, err := engine.saveResourceSettings(settings); err != nil {

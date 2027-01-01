@@ -280,14 +280,12 @@ void main() {
         ),
         isTrue,
       );
+      final transition = await native.onQueueTransition.first.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(transition.auto, isTrue);
       await until(() => session.index == 1);
       expect(native.opens, 1);
-      expect(
-        repository.diagnostics.any(
-          (line) => line.contains('queue transition index=1 auto=true'),
-        ),
-        isTrue,
-      );
     },
     skip: !enabled,
   );
