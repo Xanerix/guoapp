@@ -194,6 +194,10 @@ class AndroidVideoController extends PlatformVideoController {
       'VideoOutputManager.Create',
       {
         'handle': handle.toString(),
+        if (configuration.androidUseSurfaceTexture &&
+            configuration.vo == 'mediacodec_embed' &&
+            configuration.hwdec == 'mediacodec')
+          'surfaceTexture': true,
       },
     );
 
@@ -273,9 +277,17 @@ class AndroidVideoController extends PlatformVideoController {
                     );
                     final int id = call.arguments['id'];
                     final int wid = call.arguments['wid'];
-                    _controllers[handle]?.rect.value = rect;
-                    _controllers[handle]?.id.value = id;
-                    _controllers[handle]?.wid.value = wid;
+                    final controller = _controllers[handle];
+                    if (controller == null) break;
+                    controller.rect.value = rect;
+                    controller.id.value = id;
+                    if (controller.configuration.androidUseSurfaceTexture &&
+                        wid != 0 &&
+                        controller.wid.value == wid) {
+                      await controller.widListener();
+                    } else {
+                      controller.wid.value = wid;
+                    }
                     break;
                   }
                 case 'VideoOutput.WaitUntilFirstFrameRenderedNotify':

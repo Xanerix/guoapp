@@ -461,6 +461,19 @@ void main() {
     });
   });
 
+  test('Android video output stays on this device across restores', () async {
+    final store = await _open();
+    expect(store.androidVideoOutput, AndroidVideoOutput.auto);
+    await store.setAndroidVideoOutput(AndroidVideoOutput.compatible);
+    final backup = await store.exportBackup();
+    expect(backup, isNot(contains('androidVideoOutput')));
+    final restarted = await restartStore(store);
+    expect(restarted.androidVideoOutput, AndroidVideoOutput.compatible);
+    await restarted.setAndroidVideoOutput(AndroidVideoOutput.standard);
+    await restarted.importBackup(backup);
+    expect(restarted.androidVideoOutput, AndroidVideoOutput.standard);
+  });
+
   test('frame refresh is local and notifies app config', () async {
     final store = await _open();
     expect(store.frameKeepAlive, isFalse);

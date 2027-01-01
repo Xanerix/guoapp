@@ -80,6 +80,8 @@ class PlaybackSession extends ChangeNotifier {
     required this._player,
     this._standby,
     this._hasVideoTexture,
+    this._androidVideoOutput,
+    this._mpvSurface,
     this._nativeFallback,
     required int index,
     double position = 0,
@@ -90,6 +92,7 @@ class PlaybackSession extends ChangeNotifier {
        _index = index,
        _epoch = store.profileEpoch {
     final preferences = store.playbackPreferences;
+    _initialDecoder = preferences.televisionDecoder;
     _speed = preferences.speed;
     _quality = preferences.quality;
     _danmakuEnabled = preferences.danmaku;
@@ -309,7 +312,7 @@ class PlaybackSession extends ChangeNotifier {
       return 'backend=exoplayer software=${platform.software} low_memory=${platform.lowMemory}';
     }
     final backend = platform is NativePlayer ? 'mpv' : platform.runtimeType;
-    return 'backend=$backend decoder=${store.playbackPreferences.televisionDecoder.name}';
+    return 'backend=$backend decoder=${_decoder.name}';
   }
 
   String get _playbackSummary {
@@ -427,6 +430,10 @@ class PlaybackSession extends ChangeNotifier {
     unawaited(_recordVideoDiagnostic('mpv player=$role $line'));
   }
 
+  String _outputSummary(Object? surface) => _androidVideoOutput == null
+      ? ''
+      : 'output=${_androidVideoOutput.name} surface=${surface ?? 'unknown'} ';
+
   Future<void> _logVideoOutput(VideoParams parameters) async {
     final platform = player.platform;
     if (!player.state.playing ||
@@ -447,8 +454,9 @@ class PlaybackSession extends ChangeNotifier {
       }
       if (info != null) {
         final plan = _plan;
+        final output = _outputSummary(info['surface']);
         await _recordVideoDiagnostic(
-          'backend=${info['backend']} software=${info['software']} '
+          'backend=${info['backend']} ${output}software=${info['software']} '
           'low_memory=${info['lowMemory']} index=$_index '
           'decrypt=${plan?.decryptedUrl.isNotEmpty ?? false} '
           'local=${plan?.local ?? false} '
@@ -462,7 +470,7 @@ class PlaybackSession extends ChangeNotifier {
     }
     if (platform is! NativePlayer) return;
     _videoOutputSession = session;
-    final decoder = store.playbackPreferences.televisionDecoder.name;
+    final decoder = _decoder.name;
     final values = <String, String>{};
     for (final name in [
       'hwdec',
@@ -481,8 +489,11 @@ class PlaybackSession extends ChangeNotifier {
         return;
       }
     }
+    final output = Platform.isAndroid
+        ? 'backend=mpv ${_outputSummary(_mpvSurface?.call(player))}'
+        : '';
     await _recordVideoDiagnostic(
-      'decoder=$decoder index=$_index hwdec=${values['hwdec-current']} '
+      '${output}decoder=$decoder index=$_index hwdec=${values['hwdec-current']} '
       'hwdec_option=${values['hwdec']} '
       'vo=${values['current-vo']} codec=${values['video-codec']} '
       'fps=${values['container-fps']} format=${parameters.pixelformat} '
@@ -497,6 +508,12 @@ class PlaybackSession extends ChangeNotifier {
   Player? _standby;
   final Player Function()? _nativeFallback;
   final bool Function(Player)? _hasVideoTexture;
+  late final TelevisionDecoder _initialDecoder;
+  TelevisionDecoder get _decoder => Platform.isAndroid
+      ? _initialDecoder
+      : store.playbackPreferences.televisionDecoder;
+  final AndroidVideoOutput? _androidVideoOutput;
+  final String? Function(Player)? _mpvSurface;
   bool _tempChecked = false;
   bool _engineFellBack = false;
   late final DanmakuController danmaku;
@@ -1627,7 +1644,7 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _configure(Player target, PlaybackPlan plan) async {
     final platform = target.platform;
     if (platform is! NativePlayer) return;
-    final decoder = store.playbackPreferences.televisionDecoder;
+    final decoder = _decoder;
     final hwdec = switch (decoder) {
       TelevisionDecoder.software => 'no',
       TelevisionDecoder.hardwareDirect when Platform.isAndroid => 'mediacodec',

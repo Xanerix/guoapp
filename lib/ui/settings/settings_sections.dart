@@ -402,6 +402,9 @@ class SettingsSection extends StatelessWidget {
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final preferences = store.playbackPreferences;
     final television = AppScope.of(context).television;
+    final canChooseOutput = preferences.androidEngine.supportsVideoOutput(
+      preferences.televisionDecoder,
+    );
     final admin = store.profile.admin;
     final resource = editor.settings;
     final editable = resource != null && !editor.saving;
@@ -511,6 +514,24 @@ class SettingsSection extends StatelessWidget {
             ),
           ),
           if (Platform.isAndroid) ...[
+            ValueTile<AndroidVideoOutput>(
+              title: tr('视频输出方式'),
+              subtitle: canChooseOutput
+                  ? tr('有绿边可选「兼容」，下次播放生效')
+                  : tr('仅支持 ExoPlayer 硬解优先或 mpv 硬解直通'),
+              options: {
+                AndroidVideoOutput.auto: tr('自动'),
+                AndroidVideoOutput.standard: tr('标准'),
+                AndroidVideoOutput.compatible: tr('兼容'),
+              },
+              value: store.androidVideoOutput,
+              onChanged: canChooseOutput
+                  ? (value) => saveSetting(
+                      context,
+                      () => store.setAndroidVideoOutput(value),
+                    )
+                  : null,
+            ),
             const _RenderingTile(),
             SwitchTile(
               title: tr('持续刷新界面'),

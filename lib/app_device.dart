@@ -66,6 +66,9 @@ class AppDevice {
     }
   }
 
+  static bool _prefersSurfaceTexture = false;
+  static bool get prefersSurfaceTexture => _prefersSurfaceTexture;
+
   static var _televisionMode = false;
   static var _phoneMode = false;
   static var _orientation = PlayerOrientation.auto;
@@ -90,6 +93,14 @@ class AppDevice {
       if (television is! bool) return fallback;
       final version = data?['version'];
       final compatible = data?['compatibleRendering'];
+      final model = data?['model']?.toString().trim().toUpperCase();
+      final brand = data?['brand']?.toString().trim();
+      final soc = data?['soc']?.toString().trim().toUpperCase();
+      _prefersSurfaceTexture =
+          (soc == 'H726' || soc == 'ALLWINNER H726') &&
+          (model == '海精灵 S1' ||
+              model == '海精灵S1' ||
+              (brand == '海精灵' && model == 'S1'));
       return AppDevice(
         television: television,
         version: version is String && version.isNotEmpty

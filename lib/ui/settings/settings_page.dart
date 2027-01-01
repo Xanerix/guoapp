@@ -858,6 +858,12 @@ class _DesktopSettingsDialogState extends State<_DesktopSettingsDialog> {
       title: tr('解码方式'),
       keywords: tr('硬解 软解 兼容 播放'),
     ),
+    if (Platform.isAndroid)
+      (
+        group: SettingsGroup.playback,
+        title: tr('视频输出方式'),
+        keywords: tr('绿边 绿线 硬解 直通 兼容 播放'),
+      ),
     (
       group: SettingsGroup.playback,
       title: tr('自动播放下一集'),

@@ -901,6 +901,9 @@ class LocalStore extends ChangeNotifier {
   bool get historyTab => _backupFlag('historyTab');
   bool get exploreBanner => _backupFlag('exploreBanner');
   bool get pureBlack => _backupFlag('pureBlack');
+  AndroidVideoOutput get androidVideoOutput =>
+      AndroidVideoOutput.values.asNameMap()[_settings['androidVideoOutput']] ??
+      AndroidVideoOutput.auto;
   bool get frameKeepAlive => _settings['frameKeepAlive'] == true;
   DockPreferences get dockPreferences =>
       _cachedDock ??= DockPreferences.fromJson(_map(_settings['dock']));
@@ -1305,6 +1308,8 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setExploreBanner(bool value) => _setting('exploreBanner', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setAndroidVideoOutput(AndroidVideoOutput value) =>
+      _setting('androidVideoOutput', value.name);
   Future<void> setFrameKeepAlive(bool value) =>
       _setting('frameKeepAlive', value);
   Future<void> setDockPreferences(DockPreferences value) =>

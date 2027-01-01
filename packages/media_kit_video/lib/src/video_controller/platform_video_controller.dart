@@ -120,6 +120,7 @@ class VideoControllerConfiguration {
   /// * [vo] == gpu : `true`
   /// * [vo] != gpu : `false`
   final bool? androidAttachSurfaceAfterVideoParameters;
+  final bool androidUseSurfaceTexture;
 
   /// {@macro video_controller_configuration}
   const VideoControllerConfiguration({
@@ -130,6 +131,7 @@ class VideoControllerConfiguration {
     this.scale = 1.0,
     this.enableHardwareAcceleration = true,
     this.androidAttachSurfaceAfterVideoParameters,
+    this.androidUseSurfaceTexture = false,
   });
 
   /// Returns a copy of this class with the given fields replaced by the new values.
@@ -141,6 +143,7 @@ class VideoControllerConfiguration {
     int? height,
     bool? enableHardwareAcceleration,
     bool? androidAttachSurfaceAfterVideoParameters,
+    bool? androidUseSurfaceTexture,
   }) =>
       VideoControllerConfiguration(
         vo: vo ?? this.vo,
@@ -153,5 +156,7 @@ class VideoControllerConfiguration {
         androidAttachSurfaceAfterVideoParameters:
             androidAttachSurfaceAfterVideoParameters ??
                 this.androidAttachSurfaceAfterVideoParameters,
+        androidUseSurfaceTexture:
+            androidUseSurfaceTexture ?? this.androidUseSurfaceTexture,
       );
 }

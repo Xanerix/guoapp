@@ -27,7 +27,28 @@ const danmakuColors = [
   0xFF8CF08C,
 ];
 
-enum AndroidPlayerEngine { exoplayer, mpv }
+enum AndroidPlayerEngine {
+  exoplayer,
+  mpv;
+
+  bool supportsVideoOutput(TelevisionDecoder decoder) => switch (this) {
+    exoplayer => decoder != TelevisionDecoder.software,
+    mpv => decoder == TelevisionDecoder.hardwareDirect,
+  };
+}
+
+enum AndroidVideoOutput {
+  auto,
+  standard,
+  compatible;
+
+  bool useSurfaceTexture({required bool devicePrefersTexture}) =>
+      switch (this) {
+        auto => devicePrefersTexture,
+        standard => false,
+        compatible => true,
+      };
+}
 
 enum TelevisionDecoder { optimized, hardware, software, hardwareDirect }
 

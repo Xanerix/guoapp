@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as path;
 
 import '../../android_exo_player.dart';
+import '../../app_device.dart';
 import '../../core_bridge.dart';
 import '../../ios_mpv_queue_player.dart';
 import '../../local_store.dart';
@@ -49,7 +50,11 @@ Player _mpvPlayer() {
   );
 }
 
-Player _exoPlayer({required bool software, required bool lowMemory}) {
+Player _exoPlayer({
+  required bool software,
+  required bool lowMemory,
+  required bool surfaceTexture,
+}) {
   final configuration = const PlayerConfiguration();
   return Player(
     configuration: configuration,
@@ -57,6 +62,7 @@ Player _exoPlayer({required bool software, required bool lowMemory}) {
       configuration: configuration,
       software: software,
       lowMemory: lowMemory,
+      surfaceTexture: surfaceTexture,
     ),
   );
 }
@@ -85,15 +91,23 @@ class PlaybackHandle {
     final Player main;
     final Player? standby;
     final useExoPlayer = _usesExoPlayer(preferences);
+    final output = Platform.isAndroid ? store.androidVideoOutput : null;
+    final surfaceTexture =
+        output?.useSurfaceTexture(
+          devicePrefersTexture: AppDevice.prefersSurfaceTexture,
+        ) ??
+        false;
+    Player createMpv() => _mpv(decoder, surfaceTexture: surfaceTexture);
     if (useExoPlayer) {
       main = _exoPlayer(
         software: decoder == TelevisionDecoder.software,
         lowMemory: television,
+        surfaceTexture: surfaceTexture,
       );
       standby = null;
     } else {
-      main = _mpv(decoder);
-      standby = preopen && !Platform.isIOS ? _mpv(decoder) : null;
+      main = createMpv();
+      standby = preopen && !Platform.isIOS ? createMpv() : null;
     }
     session = PlaybackSession(
       repository: repository,
@@ -102,7 +116,17 @@ class PlaybackHandle {
       player: main,
       standby: standby,
       hasVideoTexture: (player) => _videos[player]?.id.value != null,
-      nativeFallback: useExoPlayer ? () => _mpv(decoder) : null,
+      androidVideoOutput: output,
+      mpvSurface: (player) {
+        final video = _videos[player];
+        if (video?.id.value == null) return null;
+        final config = video?.notifier.value?.configuration;
+        if (config == null) return null;
+        return config.androidUseSurfaceTexture
+            ? 'SurfaceTexture'
+            : 'SurfaceProducer';
+      },
+      nativeFallback: useExoPlayer ? createMpv : null,
       index: index,
       position: position,
       autoplay: autoplay,
@@ -116,13 +140,15 @@ class PlaybackHandle {
 
   VideoController? video(Player player) => _videos[player];
 
-  Player _mpv(TelevisionDecoder decoder) {
+  Player _mpv(TelevisionDecoder decoder, {required bool surfaceTexture}) {
     final player = _mpvPlayer();
     final configuration =
-        Platform.isAndroid && decoder == TelevisionDecoder.hardwareDirect
-        ? const VideoControllerConfiguration(
+        Platform.isAndroid &&
+            AndroidPlayerEngine.mpv.supportsVideoOutput(decoder)
+        ? VideoControllerConfiguration(
             vo: 'mediacodec_embed',
             hwdec: 'mediacodec',
+            androidUseSurfaceTexture: surfaceTexture,
           )
         : VideoControllerConfiguration(
             enableHardwareAcceleration:

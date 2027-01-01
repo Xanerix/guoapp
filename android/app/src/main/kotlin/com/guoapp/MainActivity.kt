@@ -483,6 +483,9 @@ class MainActivity : FlutterActivity() {
                                     "television" to isTelevisionDevice(),
                                     "version" to version,
                                     "compatibleRendering" to compatibleRendering(),
+                                    "brand" to Build.BRAND,
+                                    "model" to Build.MODEL,
+                                    "soc" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else Build.UNKNOWN,
                                 ),
                             )
                         }

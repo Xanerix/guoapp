@@ -1268,6 +1268,15 @@ const englishTexts = <String, String>{
       'The app must restart for this to take effect; ongoing downloads will be interrupted.',
   '立即重启': 'Restart now',
   '兼容渲染模式未能保存，请重试': 'Couldn\'t save compatible rendering. Please try again',
+  '视频输出方式': 'Video output',
+  '绿边 绿线 硬解 直通 兼容 播放':
+      'green edges green lines hardware passthrough compatible playback',
+  '标准': 'Standard',
+  '兼容': 'Compatible',
+  '有绿边可选「兼容」，下次播放生效':
+      'Try Compatible if you see green edges. Applies next playback',
+  '仅支持 ExoPlayer 硬解优先或 mpv 硬解直通':
+      'Available with ExoPlayer hardware first or mpv hardware passthrough',
   '兼容渲染': 'Compatible rendering',
   '关闭 Impeller 改用 Skia，需重启生效':
       'Uses Skia instead of Impeller; requires restart',
