@@ -33,10 +33,8 @@ class FollowState {
   bool get hasUpdates =>
       newEpisodes > 0 || seriesSeasons.values.any((notice) => !notice.read);
 
-  String? get updateBadge => formatUpdateBadge(
-    newEpisodes: newEpisodes,
-    unreadSeasons: unreadSeasons,
-  );
+  String? get updateBadge =>
+      formatUpdateBadge(newEpisodes: newEpisodes, unreadSeasons: unreadSeasons);
 
   FollowState copyWith({
     int? knownEpisodes,
@@ -213,8 +211,9 @@ class FollowState {
         seasons[notice.id] = notice;
       }
     }
-    final catalogEntries =
-        rawCatalog == null ? const <SeriesSeasonEntry>[] : <SeriesSeasonEntry>[];
+    final catalogEntries = rawCatalog == null
+        ? const <SeriesSeasonEntry>[]
+        : <SeriesSeasonEntry>[];
     if (rawCatalog != null) {
       if (rawCatalog is! List || rawCatalog.length > 200) {
         throw FormatException(tr('系列目录无效'));
@@ -377,10 +376,7 @@ List<SeriesSeasonEntry> catalogFromDramaSeasons(List<DramaSeason> seasons) {
   return normalized.length >= 2 ? normalized : const [];
 }
 
-bool sameSeriesCatalog(
-  List<SeriesSeasonEntry> a,
-  List<SeriesSeasonEntry> b,
-) {
+bool sameSeriesCatalog(List<SeriesSeasonEntry> a, List<SeriesSeasonEntry> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;

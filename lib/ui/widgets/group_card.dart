@@ -87,11 +87,7 @@ class SettingsTile extends StatelessWidget {
                       color: colors.surfaceContainerHighest,
                       shape: smoothShape(9),
                     ),
-                    child: Icon(
-                      icon,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
-                    ),
+                    child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
                   ),
                 Expanded(
                   child: Column(

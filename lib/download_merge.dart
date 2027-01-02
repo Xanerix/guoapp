@@ -277,9 +277,9 @@ class DownloadMerge extends ChangeNotifier {
             duration: duration,
             progress: (value) {
               if (totalDuration > 0 && duration > 0) {
-                progress = ((completedDuration + duration * value) /
-                        totalDuration)
-                    .clamp(0, 1);
+                progress =
+                    ((completedDuration + duration * value) / totalDuration)
+                        .clamp(0, 1);
               } else {
                 progress = ((step + value) / _audioNormalize.length).clamp(
                   0,

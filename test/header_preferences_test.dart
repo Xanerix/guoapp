@@ -17,10 +17,7 @@ void main() {
 
     test('copyWith updates style and clamps opacity', () {
       const initial = HeaderPreferences();
-      final updated = initial.copyWith(
-        style: HeaderStyle.solid,
-        opacity: 0.55,
-      );
+      final updated = initial.copyWith(style: HeaderStyle.solid, opacity: 0.55);
       expect(updated.style, HeaderStyle.solid);
       expect(updated.opacity, 0.55);
 
@@ -49,15 +46,9 @@ void main() {
         HeaderPreferences.isValidBackupJson(const HeaderPreferences().toJson()),
         isTrue,
       );
-      expect(
-        HeaderPreferences.isValidBackupJson({'style': 'solid'}),
-        isTrue,
-      );
+      expect(HeaderPreferences.isValidBackupJson({'style': 'solid'}), isTrue);
       expect(HeaderPreferences.isValidBackupJson('not-a-map'), isFalse);
-      expect(
-        HeaderPreferences.isValidBackupJson({'style': 'glass'}),
-        isFalse,
-      );
+      expect(HeaderPreferences.isValidBackupJson({'style': 'glass'}), isFalse);
       expect(
         HeaderPreferences.isValidBackupJson({
           'opacity': headerOpacityMin - 0.01,
@@ -70,53 +61,53 @@ void main() {
         }),
         isFalse,
       );
-      expect(
-        HeaderPreferences.isValidBackupJson({'opacity': '0.8'}),
-        isFalse,
-      );
+      expect(HeaderPreferences.isValidBackupJson({'opacity': '0.8'}), isFalse);
     });
   });
 
   group('LocalStore header preferences', () {
-    test('persists changes, emits appConfig and supports backup roundtrip', () async {
-      final store = await openStore(const {}, null, temporaryFiles());
-      expect(store.headerPreferences, const HeaderPreferences());
+    test(
+      'persists changes, emits appConfig and supports backup roundtrip',
+      () async {
+        final store = await openStore(const {}, null, temporaryFiles());
+        expect(store.headerPreferences, const HeaderPreferences());
 
-      var configNotifications = 0;
-      store.appConfig.addListener(() => configNotifications++);
+        var configNotifications = 0;
+        store.appConfig.addListener(() => configNotifications++);
 
-      const custom = HeaderPreferences(
-        style: HeaderStyle.solid,
-        opacity: 0.62,
-      );
-      await store.setHeaderPreferences(custom);
-      expect(store.headerPreferences, custom);
-      expect(configNotifications, 1);
+        const custom = HeaderPreferences(
+          style: HeaderStyle.solid,
+          opacity: 0.62,
+        );
+        await store.setHeaderPreferences(custom);
+        expect(store.headerPreferences, custom);
+        expect(configNotifications, 1);
 
-      final restarted = await restartStore(store);
-      expect(restarted.headerPreferences, custom);
+        final restarted = await restartStore(store);
+        expect(restarted.headerPreferences, custom);
 
-      final exported = await restarted.exportBackup();
-      final decoded = jsonDecode(exported) as Map<String, dynamic>;
-      expect(decoded['header'], custom.toJson());
+        final exported = await restarted.exportBackup();
+        final decoded = jsonDecode(exported) as Map<String, dynamic>;
+        expect(decoded['header'], custom.toJson());
 
-      await restarted.setHeaderPreferences(const HeaderPreferences());
-      expect(restarted.headerPreferences, const HeaderPreferences());
+        await restarted.setHeaderPreferences(const HeaderPreferences());
+        expect(restarted.headerPreferences, const HeaderPreferences());
 
-      await restarted.importBackup(exported);
-      expect(restarted.headerPreferences, custom);
+        await restarted.importBackup(exported);
+        expect(restarted.headerPreferences, custom);
 
-      final legacy = jsonDecode(exported) as Map<String, dynamic>
-        ..remove('header');
-      await restarted.importBackup(jsonEncode(legacy));
-      expect(restarted.headerPreferences, custom);
+        final legacy = jsonDecode(exported) as Map<String, dynamic>
+          ..remove('header');
+        await restarted.importBackup(jsonEncode(legacy));
+        expect(restarted.headerPreferences, custom);
 
-      final invalid = jsonDecode(exported) as Map<String, dynamic>;
-      invalid['header'] = {'style': 'invalid-style'};
-      await expectLater(
-        restarted.importBackup(jsonEncode(invalid)),
-        throwsFormatException,
-      );
-    });
+        final invalid = jsonDecode(exported) as Map<String, dynamic>;
+        invalid['header'] = {'style': 'invalid-style'};
+        await expectLater(
+          restarted.importBackup(jsonEncode(invalid)),
+          throwsFormatException,
+        );
+      },
+    );
   });
 }

@@ -12,12 +12,7 @@ import 'webdav_sync_data.dart';
 const _maxBodyBytes = 16 * 1024;
 
 class LanWebDavServer {
-  LanWebDavServer._(
-    this._server,
-    this.token,
-    this.addresses,
-    this._initial,
-  ) {
+  LanWebDavServer._(this._server, this.token, this.addresses, this._initial) {
     _server.listen(_handle, onError: (_, _) {});
   }
 
@@ -116,7 +111,9 @@ class LanWebDavServer {
       await _respond(request, HttpStatus.badRequest, tr('提交格式无效'));
       return;
     }
-    final url = decoded['url'] is String ? (decoded['url'] as String).trim() : '';
+    final url = decoded['url'] is String
+        ? (decoded['url'] as String).trim()
+        : '';
     final directory = decoded['directory'] is String
         ? (decoded['directory'] as String).trim()
         : appSlug;

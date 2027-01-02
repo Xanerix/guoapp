@@ -106,70 +106,75 @@ void main() {
     expect(repository.detailRequests, 0);
   });
 
-  test('loading newly added seasons in details updates catalog without creating unread notices', () async {
-    final s1 = drama('s1', title: '长歌 第一季', episodes: 60);
-    final s2 = drama('s2', title: '长歌 第二季', episodes: 50);
-    final s3 = drama('s3', title: '长歌 第三季', episodes: 40);
-    final store = await openStore();
-    await store.toggleFavorite(s1);
-    await store.observeFollowSeasons(
-      s1.id,
-      [
+  test(
+    'loading newly added seasons in details updates catalog without creating unread notices',
+    () async {
+      final s1 = drama('s1', title: '长歌 第一季', episodes: 60);
+      final s2 = drama('s2', title: '长歌 第二季', episodes: 50);
+      final s3 = drama('s3', title: '长歌 第三季', episodes: 40);
+      final store = await openStore();
+      await store.toggleFavorite(s1);
+      await store.observeFollowSeasons(s1.id, [
         DramaSeason(number: 1, drama: s1),
         DramaSeason(number: 2, drama: s2),
-      ],
-      baseline: true,
-    );
+      ], baseline: true);
 
-    final repository = FakeRepository()
-      ..details[s1.id] = dramaDetail(s1, count: 60)
-      ..seasonLists[s1.id] = [
+      final repository = FakeRepository()
+        ..details[s1.id] = dramaDetail(s1, count: 60)
+        ..seasonLists[s1.id] = [
+          DramaSeason(number: 1, drama: s1),
+          DramaSeason(number: 2, drama: s2),
+          DramaSeason(number: 3, drama: s3),
+        ];
+      _open(repository, store, s1);
+      await pumpEventQueue();
+
+      final state = store.following(s1.id)!;
+      expect(state.seriesCatalog.length, 3);
+      expect(state.hasUpdates, isFalse);
+      expect(state.seriesSeasons[s3.id]?.read, isTrue);
+    },
+  );
+
+  test(
+    'single-season follow opened in details seeds baseline so later season 2 notifies',
+    () async {
+      final s1 = drama('s1', title: '独季新剧', episodes: 60);
+      final s2 = drama('s2', title: '独季新剧 第二季', episodes: 50);
+      final store = await openStore();
+      final repository = FakeRepository()
+        ..details[s1.id] = dramaDetail(s1, count: 60);
+      _open(repository, store, s1);
+      await pumpEventQueue();
+
+      await store.toggleFavorite(s1);
+      await pumpEventQueue();
+      final seeded = store.following(s1.id)!;
+      expect(seeded.seasonsSeeded, isTrue);
+      expect(seeded.seasonsCataloged, isTrue);
+
+      await store.observeFollowSeasons(s1.id, [
         DramaSeason(number: 1, drama: s1),
         DramaSeason(number: 2, drama: s2),
-        DramaSeason(number: 3, drama: s3),
-      ];
-    _open(repository, store, s1);
-    await pumpEventQueue();
+      ]);
+      expect(store.following(s1.id)?.hasUpdates, isTrue);
+      expect(store.following(s1.id)?.updateBadge, '第2季已上线');
+    },
+  );
 
-    final state = store.following(s1.id)!;
-    expect(state.seriesCatalog.length, 3);
-    expect(state.hasUpdates, isFalse);
-    expect(state.seriesSeasons[s3.id]?.read, isTrue);
-  });
+  test(
+    'failed season request in details does not seed single-season baseline',
+    () async {
+      final s1 = drama('s1', title: '超时剧', episodes: 60);
+      final store = await openStore();
+      await store.toggleFavorite(s1);
+      final repository = FakeRepository()
+        ..details[s1.id] = dramaDetail(s1, count: 60)
+        ..seasonFailure = '站源超时';
+      _open(repository, store, s1);
+      await pumpEventQueue();
 
-  test('single-season follow opened in details seeds baseline so later season 2 notifies', () async {
-    final s1 = drama('s1', title: '独季新剧', episodes: 60);
-    final s2 = drama('s2', title: '独季新剧 第二季', episodes: 50);
-    final store = await openStore();
-    final repository = FakeRepository()
-      ..details[s1.id] = dramaDetail(s1, count: 60);
-    _open(repository, store, s1);
-    await pumpEventQueue();
-
-    await store.toggleFavorite(s1);
-    await pumpEventQueue();
-    final seeded = store.following(s1.id)!;
-    expect(seeded.seasonsSeeded, isTrue);
-    expect(seeded.seasonsCataloged, isTrue);
-
-    await store.observeFollowSeasons(s1.id, [
-      DramaSeason(number: 1, drama: s1),
-      DramaSeason(number: 2, drama: s2),
-    ]);
-    expect(store.following(s1.id)?.hasUpdates, isTrue);
-    expect(store.following(s1.id)?.updateBadge, '第2季已上线');
-  });
-
-  test('failed season request in details does not seed single-season baseline', () async {
-    final s1 = drama('s1', title: '超时剧', episodes: 60);
-    final store = await openStore();
-    await store.toggleFavorite(s1);
-    final repository = FakeRepository()
-      ..details[s1.id] = dramaDetail(s1, count: 60)
-      ..seasonFailure = '站源超时';
-    _open(repository, store, s1);
-    await pumpEventQueue();
-
-    expect(store.following(s1.id)?.seasonsSeeded, isFalse);
-  });
+      expect(store.following(s1.id)?.seasonsSeeded, isFalse);
+    },
+  );
 }

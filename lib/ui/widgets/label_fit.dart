@@ -13,10 +13,9 @@ bool labelFits(BuildContext context, String text, double width) {
   final painter = TextPainter(
     text: TextSpan(
       text: text,
-      style: DefaultTextStyle.of(context).style.copyWith(
-        fontSize: television ? 13 : 12,
-        height: 1.3,
-      ),
+      style: DefaultTextStyle.of(
+        context,
+      ).style.copyWith(fontSize: television ? 13 : 12, height: 1.3),
     ),
     textScaler: scaler,
     textDirection: TextDirection.ltr,

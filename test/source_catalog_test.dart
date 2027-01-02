@@ -29,8 +29,10 @@ class _EarlyFailureRepository extends FakeRepository {
       Future<List<RankingBoard>>.error(StateError('boards failed'));
 
   @override
-  Future<List<CatalogCategory>> categories(String source, {bool force = false}) =>
-      Future<List<CatalogCategory>>.error(StateError('remote failed'));
+  Future<List<CatalogCategory>> categories(
+    String source, {
+    bool force = false,
+  }) => Future<List<CatalogCategory>>.error(StateError('remote failed'));
 }
 
 void main() {
@@ -165,14 +167,15 @@ void main() {
     expect(repository.catalogRequests, ['huangdou||剧名|1', 'hongguo||剧名|2']);
   });
 
-  test('early concurrent failures do not become unhandled zone errors', () async {
-    final unhandled = <Object>[];
-    final repository = _EarlyFailureRepository();
-    final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
-    Object? caught;
+  test(
+    'early concurrent failures do not become unhandled zone errors',
+    () async {
+      final unhandled = <Object>[];
+      final repository = _EarlyFailureRepository();
+      final catalog = SourceCatalog(repository, SourceSite.byId('hongguo'));
+      Object? caught;
 
-    await runZonedGuarded(
-      () async {
+      await runZonedGuarded(() async {
         final loading = catalog.loadCategories();
         await Future<void>.delayed(Duration.zero);
         repository.cachedCompleter.complete(CatalogPage(const []));
@@ -181,34 +184,39 @@ void main() {
         } catch (error) {
           caught = error;
         }
-      },
-      (error, _) => unhandled.add(error),
-    );
+      }, (error, _) => unhandled.add(error));
 
-    expect(unhandled, isEmpty);
-    expect(caught, isA<StateError>());
-  });
+      expect(unhandled, isEmpty);
+      expect(caught, isA<StateError>());
+    },
+  );
 
-  test('search forwards selected search category and parses source metadata', () async {
-    final site = SourceSite.fromJson({
-      'id': 'hongguo',
-      'name': '红果',
-      'description': '短剧',
-      'available': true,
-      'search': true,
-      'searchCategories': [
-        {'id': 'short_play', 'name': '短剧'},
-        {'id': 'listen', 'name': '听书'},
-        {'id': 'novel', 'name': '小说'},
-        {'id': '', 'name': '忽略'},
-      ],
-    });
-    expect(
-      [for (final item in site.searchCategories) '${item.id}:${item.name}'],
-      ['short_play:短剧', 'listen:听书', 'novel:小说'],
-    );
-    final repository = _TopicRepository();
-    await SourceCatalog(repository, site).search('斗破', page: 2, category: 'novel');
-    expect(repository.catalogRequests, ['hongguo|novel|斗破|2']);
-  });
+  test(
+    'search forwards selected search category and parses source metadata',
+    () async {
+      final site = SourceSite.fromJson({
+        'id': 'hongguo',
+        'name': '红果',
+        'description': '短剧',
+        'available': true,
+        'search': true,
+        'searchCategories': [
+          {'id': 'short_play', 'name': '短剧'},
+          {'id': 'listen', 'name': '听书'},
+          {'id': 'novel', 'name': '小说'},
+          {'id': '', 'name': '忽略'},
+        ],
+      });
+      expect(
+        [for (final item in site.searchCategories) '${item.id}:${item.name}'],
+        ['short_play:短剧', 'listen:听书', 'novel:小说'],
+      );
+      final repository = _TopicRepository();
+      await SourceCatalog(
+        repository,
+        site,
+      ).search('斗破', page: 2, category: 'novel');
+      expect(repository.catalogRequests, ['hongguo|novel|斗破|2']);
+    },
+  );
 }

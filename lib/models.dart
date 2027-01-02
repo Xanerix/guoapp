@@ -40,11 +40,12 @@ class SourceSite {
     entryLabel: json['entryName'] as String? ?? '',
     available: json['available'] == true,
     pagedSearch: json['search'] == true,
-    searchCategories: List.unmodifiable([
-      for (final raw in json['searchCategories'] as List? ?? const [])
-        if (raw is Map)
-          CatalogCategory.fromJson(_jsonMap(raw)),
-    ].where((item) => item.id.isNotEmpty && item.name.isNotEmpty)),
+    searchCategories: List.unmodifiable(
+      [
+        for (final raw in json['searchCategories'] as List? ?? const [])
+          if (raw is Map) CatalogCategory.fromJson(_jsonMap(raw)),
+      ].where((item) => item.id.isNotEmpty && item.name.isNotEmpty),
+    ),
     searchSuggestions: json['suggestions'] == true,
     recommends: json['recommendations'] == true,
     danmaku: json['danmaku'] == true,

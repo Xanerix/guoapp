@@ -46,9 +46,12 @@ void main() {
       start: const Duration(seconds: 90),
     );
     expect(skipped, contains('start=90'));
-    expect(
-      IOSMpvQueuePlayer.loadfileCommand('video', skipped, 'mpv 0.42.0'),
-      ['loadfile', 'video', 'append', '-1', skipped],
-    );
+    expect(IOSMpvQueuePlayer.loadfileCommand('video', skipped, 'mpv 0.42.0'), [
+      'loadfile',
+      'video',
+      'append',
+      '-1',
+      skipped,
+    ]);
   });
 }

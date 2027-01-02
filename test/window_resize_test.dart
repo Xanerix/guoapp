@@ -16,15 +16,76 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fakes.dart';
 
 final _pngBytes = Uint8List.fromList(const <int>[
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-  0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
-  0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
-  0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
-  0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
-  0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0xF8,
+  0xCF,
+  0xC0,
+  0xF0,
+  0x1F,
+  0x00,
+  0x05,
+  0x00,
+  0x01,
+  0xFF,
+  0x89,
+  0x99,
+  0x3D,
+  0x1D,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
 ]);
 
 class _ResizeTestRepository extends FakeRepository {
@@ -90,11 +151,10 @@ void main() {
         ),
       );
       expect((formBuilds, roomyBuilds, wideSearchBuilds), (1, 1, 1));
-      expect((latestForm, latestRoomy, latestWideSearch), (
-        FormFactor.window,
-        true,
-        true,
-      ));
+      expect(
+        (latestForm, latestRoomy, latestWideSearch),
+        (FormFactor.window, true, true),
+      );
 
       for (final width in [1150.0, 1080.0, 960.0, 901.0]) {
         tester.view.physicalSize = Size(width, 760);
@@ -193,29 +253,30 @@ void main() {
     },
   );
 
-  testWidgets('labelFits accurately evaluates varying widths with cached width', (
-    tester,
-  ) async {
-    late bool narrow;
-    late bool wide;
-    await tester.pumpWidget(
-      AppScope(
-        repository: _ResizeTestRepository(),
-        child: MaterialApp(
-          home: Builder(
-            builder: (context) {
-              const text = '看到第 12 集 / 共 80 集';
-              narrow = labelFits(context, text, 40);
-              wide = labelFits(context, text, 300);
-              return const SizedBox.shrink();
-            },
+  testWidgets(
+    'labelFits accurately evaluates varying widths with cached width',
+    (tester) async {
+      late bool narrow;
+      late bool wide;
+      await tester.pumpWidget(
+        AppScope(
+          repository: _ResizeTestRepository(),
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) {
+                const text = '看到第 12 集 / 共 80 集';
+                narrow = labelFits(context, text, 40);
+                wide = labelFits(context, text, 300);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
-      ),
-    );
-    expect(narrow, isFalse);
-    expect(wide, isTrue);
-  });
+      );
+      expect(narrow, isFalse);
+      expect(wide, isTrue);
+    },
+  );
 
   testWidgets(
     'WindowFrameKeeper debounces bursts of move/resize and flushes on close',

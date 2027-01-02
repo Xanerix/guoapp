@@ -630,15 +630,18 @@ const englishTexts = <String, String>{
   '仓库已停用或移除': 'Repository disabled or removed',
   '仓库已停用，点击切换或添加': 'Disabled. Select or add a repository',
   '仓库里没有兼容的模块。': 'No compatible modules in this repository.',
-  '修改地址不会更改已安装模块的更新来源。': 'Editing the URL will not change the update source of installed modules.',
+  '修改地址不会更改已安装模块的更新来源。':
+      'Editing the URL will not change the update source of installed modules.',
   '切换或添加仓库': 'Select or add a repository',
   '原来源': 'Previous source',
   '启用仓库': 'Enable repository',
   '备份模块来源无效': 'Invalid module source in backup',
   '安装全部未安装站源': 'Install all missing sources',
   '已停用 · {0}': 'Disabled · {0}',
-  '已安装相同 ID 的模块，更新来源不同。': 'A module with this ID is installed from another source.',
-  '已安装的模块会保留，停止检查这个仓库的更新。': 'Installed modules will be kept. Updates from this repository will stop.',
+  '已安装相同 ID 的模块，更新来源不同。':
+      'A module with this ID is installed from another source.',
+  '已安装的模块会保留，停止检查这个仓库的更新。':
+      'Installed modules will be kept. Updates from this repository will stop.',
   '已添加这个仓库地址': 'This repository URL has already been added',
   '当前仓库列出 {0} 个模块，{1} 个未安装': '{0} modules listed, {1} not installed',
   '所选仓库未订阅': 'Not subscribed to the selected repository',
@@ -649,7 +652,8 @@ const englishTexts = <String, String>{
   '最多可订阅 {0} 个仓库': 'You can subscribe to up to {0} repositories',
   '未找到原仓库，请手动安装：{0}': 'Original repository unavailable. Install manually: {0}',
   '未绑定仓库': 'No linked repository',
-  '本机订阅保留，新增仓库需另行确认后才会访问。': 'Local subscriptions are kept. New repositories are contacted only after you confirm.',
+  '本机订阅保留，新增仓库需另行确认后才会访问。':
+      'Local subscriptions are kept. New repositories are contacted only after you confirm.',
   '模块信息已变化，请刷新后重试': 'Module details changed. Refresh and try again.',
   '添加仓库': 'Add repository',
   '添加备份中的仓库？': 'Add repositories from the backup?',
@@ -657,10 +661,13 @@ const englishTexts = <String, String>{
   '移除 {0}？': 'Remove {0}?',
   '索引地址': 'Index URL',
   '编辑仓库': 'Edit repository',
-  '请填写不含账号、密码或片段的 HTTPS 索引地址': 'Enter an HTTPS index URL without credentials or a fragment',
+  '请填写不含账号、密码或片段的 HTTPS 索引地址':
+      'Enter an HTTPS index URL without credentials or a fragment',
   '跳过': 'Skip',
-  '输入可信仓库的 index.json 地址，即可浏览并安装模块。': 'Enter the index.json URL of a trusted repository to browse and install modules.',
-  '仅添加信任的仓库。仓库提供的模块会在应用内运行。': 'Only add repositories you trust. Their modules run in the app.',
+  '输入可信仓库的 index.json 地址，即可浏览并安装模块。':
+      'Enter the index.json URL of a trusted repository to browse and install modules.',
+  '仅添加信任的仓库。仓库提供的模块会在应用内运行。':
+      'Only add repositories you trust. Their modules run in the app.',
   '内置': 'Built-in',
   '手动': 'Manual',
   '{0} 已安装': '{0} installed',

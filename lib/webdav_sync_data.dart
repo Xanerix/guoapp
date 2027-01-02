@@ -227,8 +227,8 @@ class SyncMeta {
     Iterable<String>? activeFavoriteIds,
     Set<String>? activeSearchKeys,
   }) {
-    final cutoff = (now ?? DateTime.now()).millisecondsSinceEpoch -
-        _tombstoneMaxAgeMs;
+    final cutoff =
+        (now ?? DateTime.now()).millisecondsSinceEpoch - _tombstoneMaxAgeMs;
     final keptFavUpdated = activeFavoriteIds == null
         ? Map<String, int>.of(favoriteUpdatedAt)
         : {
@@ -343,11 +343,8 @@ class SyncSnapshot {
   final SyncMeta meta;
   final DateTime? updatedAt;
 
-  static SyncSnapshot empty() => const SyncSnapshot(
-    history: [],
-    favorites: [],
-    followStates: {},
-  );
+  static SyncSnapshot empty() =>
+      const SyncSnapshot(history: [], favorites: [], followStates: {});
 
   String get fingerprint =>
       sha256.convert(utf8.encode(_canonicalPayload(this))).toString();
@@ -664,19 +661,20 @@ SyncMergeResult mergeSyncSnapshots(
   ];
   final mergedSearchKeys = {for (final item in mergedSearchEntries) item.key};
 
-  final mergedMeta = SyncMeta(
-    favoriteUpdatedAt: mergedFavUpdated,
-    favoriteDeletedAt: mergedFavDeleted,
-    historyDeletedAt: historyDeletedAt,
-    historyClearedAt: clearedAt,
-    searchUpdatedAt: mergedSearchUpdated,
-    searchDeletedAt: searchDeletedAt,
-    searchClearedAt: searchClearedAt,
-  ).prune(
-    now: timestamp,
-    activeFavoriteIds: mergedFavoriteIds,
-    activeSearchKeys: mergedSearchKeys,
-  );
+  final mergedMeta =
+      SyncMeta(
+        favoriteUpdatedAt: mergedFavUpdated,
+        favoriteDeletedAt: mergedFavDeleted,
+        historyDeletedAt: historyDeletedAt,
+        historyClearedAt: clearedAt,
+        searchUpdatedAt: mergedSearchUpdated,
+        searchDeletedAt: searchDeletedAt,
+        searchClearedAt: searchClearedAt,
+      ).prune(
+        now: timestamp,
+        activeFavoriteIds: mergedFavoriteIds,
+        activeSearchKeys: mergedSearchKeys,
+      );
 
   final merged = SyncSnapshot(
     history: mergedHistoryList,

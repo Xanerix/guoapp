@@ -102,10 +102,7 @@ void main() {
       final skeletonState = tester.state(find.byType(DramaGridSkeleton));
 
       repository.pendingRecommendations.single.complete(
-        CatalogPage([
-          drama('e1', title: '剧一'),
-          drama('e2', title: '剧二'),
-        ]),
+        CatalogPage([drama('e1', title: '剧一'), drama('e2', title: '剧二')]),
       );
       await tester.pump();
 

@@ -30,26 +30,23 @@ void main() {
       );
     });
 
-    test('falls back to zero for invalid JSON types and non-finite numbers', () {
-      expect(
-        DramaSkipRange.fromJson({
-          'intro': 'bad',
-          'outro': double.nan,
-        }),
-        DramaSkipRange.none,
-      );
-      expect(
-        DramaSkipRange.fromJson({
-          'intro': double.infinity,
-          'outro': -12.4,
-        }),
-        DramaSkipRange.none,
-      );
-      expect(
-        DramaSkipRange.fromJson({'intro': 89.6, 'outro': 15.2}),
-        const DramaSkipRange(introSeconds: 90, outroSeconds: 15),
-      );
-    });
+    test(
+      'falls back to zero for invalid JSON types and non-finite numbers',
+      () {
+        expect(
+          DramaSkipRange.fromJson({'intro': 'bad', 'outro': double.nan}),
+          DramaSkipRange.none,
+        );
+        expect(
+          DramaSkipRange.fromJson({'intro': double.infinity, 'outro': -12.4}),
+          DramaSkipRange.none,
+        );
+        expect(
+          DramaSkipRange.fromJson({'intro': 89.6, 'outro': 15.2}),
+          const DramaSkipRange(introSeconds: 90, outroSeconds: 15),
+        );
+      },
+    );
   });
 
   group('effectiveIntroSeconds', () {
@@ -58,18 +55,9 @@ void main() {
       expect(effectiveIntroSeconds(introSeconds: -5, durationSeconds: 600), 0);
       expect(effectiveIntroSeconds(introSeconds: 90, durationSeconds: 600), 90);
       expect(effectiveIntroSeconds(introSeconds: 90, durationSeconds: 0), 90);
-      expect(
-        effectiveIntroSeconds(introSeconds: 95, durationSeconds: 100),
-        0,
-      );
-      expect(
-        effectiveIntroSeconds(introSeconds: 120, durationSeconds: 100),
-        0,
-      );
-      expect(
-        effectiveIntroSeconds(introSeconds: 94, durationSeconds: 100),
-        94,
-      );
+      expect(effectiveIntroSeconds(introSeconds: 95, durationSeconds: 100), 0);
+      expect(effectiveIntroSeconds(introSeconds: 120, durationSeconds: 100), 0);
+      expect(effectiveIntroSeconds(introSeconds: 94, durationSeconds: 100), 94);
     });
   });
 

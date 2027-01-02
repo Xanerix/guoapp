@@ -8,7 +8,9 @@ class FakeSeamlessPlatform extends PlatformPlayer
   FakeSeamlessPlatform() : super(configuration: const PlayerConfiguration());
 
   final queued =
-      <({String url, Map<String, String> headers, String tag, Duration start})>[];
+      <
+        ({String url, Map<String, String> headers, String tag, Duration start})
+      >[];
   var clearCalls = 0;
   var advanceCalls = 0;
   var speedBytesPerSecond = 0;

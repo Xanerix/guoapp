@@ -132,58 +132,64 @@ void main() {
     );
   });
 
-  test('missing or 0:1 sample aspect ratio matches 1:1 without re-encoding', () async {
-    final executor = _Executor()
-      ..sars.addAll({
-        '/videos/1.mp4': '1:1',
-        '/videos/2.mp4': null,
-        '/videos/3.mp4': '0:1',
-      });
-    final merge = DownloadMerge(_LocalRepository(), executor: executor);
-    addTearDown(merge.dispose);
+  test(
+    'missing or 0:1 sample aspect ratio matches 1:1 without re-encoding',
+    () async {
+      final executor = _Executor()
+        ..sars.addAll({
+          '/videos/1.mp4': '1:1',
+          '/videos/2.mp4': null,
+          '/videos/3.mp4': '0:1',
+        });
+      final merge = DownloadMerge(_LocalRepository(), executor: executor);
+      addTearDown(merge.dispose);
 
-    await merge.prepare([
-      downloadJob(show, 1),
-      downloadJob(show, 2),
-      downloadJob(show, 3),
-    ]);
-    await merge.write('saf:1.mp4');
+      await merge.prepare([
+        downloadJob(show, 1),
+        downloadJob(show, 2),
+        downloadJob(show, 3),
+      ]);
+      await merge.write('saf:1.mp4');
 
-    expect(executor.runs, hasLength(1));
-    expect(executor.runs.single.take(4), ['-f', 'concat', '-safe', '0']);
-  });
+      expect(executor.runs, hasLength(1));
+      expect(executor.runs.single.take(4), ['-f', 'concat', '-safe', '0']);
+    },
+  );
 
-  test('only episodes with different audio profile are normalized before concat', () async {
-    final executor = _Executor()
-      ..audios['/videos/2.mp4'] = {
-        'codec_type': 'audio',
-        'codec_name': 'aac',
-        'profile': 'HE-AACv2',
-        'sample_rate': '44100',
-        'channels': 2,
-      };
-    final merge = DownloadMerge(_LocalRepository(), executor: executor);
-    addTearDown(merge.dispose);
+  test(
+    'only episodes with different audio profile are normalized before concat',
+    () async {
+      final executor = _Executor()
+        ..audios['/videos/2.mp4'] = {
+          'codec_type': 'audio',
+          'codec_name': 'aac',
+          'profile': 'HE-AACv2',
+          'sample_rate': '44100',
+          'channels': 2,
+        };
+      final merge = DownloadMerge(_LocalRepository(), executor: executor);
+      addTearDown(merge.dispose);
 
-    await merge.prepare([
-      downloadJob(show, 1),
-      downloadJob(show, 2),
-      downloadJob(show, 3),
-    ]);
-    await merge.write('saf:1.mp4');
+      await merge.prepare([
+        downloadJob(show, 1),
+        downloadJob(show, 2),
+        downloadJob(show, 3),
+      ]);
+      await merge.write('saf:1.mp4');
 
-    expect(executor.runs, hasLength(2));
-    final normalize = executor.runs.first;
-    expect(normalize.sublist(0, 2), ['-i', '/videos/2.mp4']);
-    expect(normalize, containsAllInOrder(['-c:v', 'copy', '-c:a', 'aac']));
-    expect(normalize, containsAllInOrder(['-profile:a', 'aac_low']));
-    expect(normalize, containsAllInOrder(['-ar', '44100', '-ac', '2']));
-    final normalizedPath = normalize.last;
-    expect(executor.runs.last.take(4), ['-f', 'concat', '-safe', '0']);
-    expect(executor.concatFiles.single, contains("file '/videos/1.mp4'"));
-    expect(executor.concatFiles.single, contains("file '$normalizedPath'"));
-    expect(executor.concatFiles.single, contains("file '/videos/3.mp4'"));
-  });
+      expect(executor.runs, hasLength(2));
+      final normalize = executor.runs.first;
+      expect(normalize.sublist(0, 2), ['-i', '/videos/2.mp4']);
+      expect(normalize, containsAllInOrder(['-c:v', 'copy', '-c:a', 'aac']));
+      expect(normalize, containsAllInOrder(['-profile:a', 'aac_low']));
+      expect(normalize, containsAllInOrder(['-ar', '44100', '-ac', '2']));
+      final normalizedPath = normalize.last;
+      expect(executor.runs.last.take(4), ['-f', 'concat', '-safe', '0']);
+      expect(executor.concatFiles.single, contains("file '/videos/1.mp4'"));
+      expect(executor.concatFiles.single, contains("file '$normalizedPath'"));
+      expect(executor.concatFiles.single, contains("file '/videos/3.mp4'"));
+    },
+  );
 
   test('non-LC audio formats normalize all episodes to AAC-LC', () async {
     final executor = _Executor()

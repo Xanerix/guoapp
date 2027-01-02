@@ -312,13 +312,7 @@ class ExploreHero extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 1 * k,
                   children: [
-                    _title(
-                      drama.title,
-                      metrics,
-                      1,
-                      size: 19 * k,
-                      height: 1.2,
-                    ),
+                    _title(drama.title, metrics, 1, size: 19 * k, height: 1.2),
                     Text(
                       translation,
                       maxLines: 1,
