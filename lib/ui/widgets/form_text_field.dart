@@ -51,7 +51,10 @@ class FormTextField extends StatelessWidget {
               : url
               ? TextInputType.url
               : keyboardType,
-          enableSuggestions: !obscure && !url && !multiline,
+          enableSuggestions:
+              !obscure &&
+              !multiline &&
+              (!url || defaultTargetPlatform == TargetPlatform.android),
           autocorrect: !obscure && !url && !multiline,
           inputFormatters: [
             if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
