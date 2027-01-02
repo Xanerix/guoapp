@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -522,6 +524,63 @@ module.exports = {
 	}
 	if evilHits.Load() != 0 {
 		t.Fatalf("undeclared redirect target was contacted %d times", evilHits.Load())
+	}
+}
+
+func TestPublicNetworkOnlyFakeIP(t *testing.T) {
+	const host = "raw.githubusercontent.com"
+	for _, tc := range []struct {
+		name     string
+		answers  []string
+		wantDial string
+	}{
+		{"system DNS", []string{"198.18.1.11"}, "198.18.1.11:443"},
+		{"mapped IPv4", []string{"::ffff:198.19.1.2"}, "198.19.1.2:443"},
+		{"public and fake", []string{"1.1.1.1", "198.18.1.11"}, "1.1.1.1:443"},
+		{"private", []string{"198.18.1.11", "192.168.1.1"}, ""},
+		{"loopback", []string{"198.18.1.11", "::1"}, ""},
+		{"other reserved", []string{"198.18.1.11", "198.51.100.1"}, ""},
+		{"scoped", []string{"::ffff:198.18.1.11%eth0"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dialed string
+			dial := dialPublicSafeWithLookup(func(_ context.Context, _, address string) (net.Conn, error) {
+				dialed = address
+				return nil, nil
+			}, func(_ context.Context, network, name string) ([]netip.Addr, error) {
+				if network != "ip" || name != host {
+					t.Fatalf("unexpected lookup: %s %s", network, name)
+				}
+				var addresses []netip.Addr
+				for _, answer := range tc.answers {
+					addresses = append(addresses, netip.MustParseAddr(answer))
+				}
+				return addresses, nil
+			})
+			_, err := dial(withPublicNetworkOnly(t.Context()), "tcp", host+":443")
+			if dialed != tc.wantDial || (err == nil) != (tc.wantDial != "") {
+				t.Fatalf("dialed %q, want %q, error: %v", dialed, tc.wantDial, err)
+			}
+		})
+	}
+}
+
+func TestFakeIPRejectedAsLiteralAndCDNAddress(t *testing.T) {
+	dial := dialPublicSafeContext(func(_ context.Context, _, address string) (net.Conn, error) {
+		t.Fatalf("unexpected dial: %s", address)
+		return nil, nil
+	})
+	for _, ip := range []string{"198.18.1.11", "::ffff:198.19.1.2"} {
+		address := net.JoinHostPort(ip, "443")
+		if _, err := dial(withPublicNetworkOnly(t.Context()), "tcp", address); err == nil {
+			t.Errorf("allowed literal %s", ip)
+		}
+		if validModuleResourceURL("https://" + address + "/index.json") {
+			t.Errorf("allowed module URL with %s", ip)
+		}
+		if validateCDNAddresses([]string{ip}) == nil {
+			t.Errorf("allowed CDN address %s", ip)
+		}
 	}
 }
 

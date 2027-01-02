@@ -836,7 +836,13 @@ func wrapPublicSafeProxy(proxy func(*http.Request) (*url.URL, error)) func(*http
 	}
 }
 
-func dialPublicSafeContext(base func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+type dialContextFunc func(context.Context, string, string) (net.Conn, error)
+
+func dialPublicSafeContext(base dialContextFunc) dialContextFunc {
+	return dialPublicSafeWithLookup(base, net.DefaultResolver.LookupNetIP)
+}
+
+func dialPublicSafeWithLookup(base dialContextFunc, lookup func(context.Context, string, string) ([]netip.Addr, error)) dialContextFunc {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		guard := publicNetworkState(ctx)
 		if guard == nil || guard.isAllowedProxy(address) {
@@ -852,7 +858,7 @@ func dialPublicSafeContext(base func(context.Context, string, string) (net.Conn,
 			}
 			return base(ctx, network, net.JoinHostPort(addr.Unmap().String(), port))
 		}
-		resolved, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		resolved, err := lookup(ctx, "ip", host)
 		if err != nil {
 			return nil, err
 		}
@@ -861,7 +867,7 @@ func dialPublicSafeContext(base func(context.Context, string, string) (net.Conn,
 		}
 		valid := make([]netip.Addr, 0, len(resolved))
 		for _, addr := range resolved {
-			if err := validatePublicAddr(addr); err != nil {
+			if err := validateSystemDNSAddr(addr); err != nil {
 				return nil, fmt.Errorf("域名 %s 解析到%w", host, err)
 			}
 			valid = append(valid, addr.Unmap())
