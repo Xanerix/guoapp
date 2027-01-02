@@ -169,7 +169,7 @@ jobs:
       - &checkout-hongguo
         uses: actions/checkout@v4
         with:
-          repository: guoapp-modules/hongguo
+          repository: Xanerix/hongguo
           ssh-key: ${{ secrets.HONGGUO_DEPLOY_KEY }}
           path: bundled-modules/hongguo
       - &setup-python

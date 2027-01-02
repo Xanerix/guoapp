@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: 某个站源搜不到、播不了、分类不对，请到 [guoapp-modules](https://github.com/orgs/guoapp-modules/repositories) 对应的模块仓库提。
+      value: 应用和内置红果的问题请在这里反馈。第三方站源的搜索、播放或分类问题请联系对应模块的维护者。
   - type: textarea
     id: description
     attributes:

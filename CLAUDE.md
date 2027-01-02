@@ -15,4 +15,4 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 站源
 
-本体仅内置 `红果` 站源，站源是运行时加载的 JS 模块，由 GitHub 组织 `guoapp-modules` 统一管理。
+本体仅内置和维护 `红果` 站源，来自私有仓库 `Xanerix/hongguo`，保留独立云更新。其他站源由用户订阅第三方仓库或手动安装。

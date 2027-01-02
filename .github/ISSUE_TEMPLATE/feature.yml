@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: 提交前请先看 [使用说明](https://github.com/Xanerix/guoapp#使用说明) 和设置，确认没有类似的功能或选项。想要新站源请到 [guoapp-modules/index](https://github.com/guoapp-modules/index/issues/new/choose) 提。
+      value: 提交前请先看 [使用说明](https://github.com/Xanerix/guoapp#使用说明) 和设置，确认没有类似的功能或选项。本项目仅维护内置红果，不受理新增站源或模块上架申请。
   - type: textarea
     id: description
     attributes:
